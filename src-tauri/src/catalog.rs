@@ -93,7 +93,7 @@ pub struct Catalog {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netserver: Option<NetServer>,
     pub items: Vec<Item>,
-    /// Items voor Flashr 0.2.4 en nieuwer. Apart, want oudere versies kunnen niet uitpakken
+    /// Items voor Flashr 0.2.5 en nieuwer. Apart, want oudere versies kunnen niet uitpakken
     /// en openen bij een item zonder vaste link het Windows-venster.
     #[serde(default, skip_serializing)]
     pub more_items: Vec<Item>,

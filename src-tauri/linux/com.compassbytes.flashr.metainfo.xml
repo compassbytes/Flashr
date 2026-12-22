@@ -75,7 +75,7 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.4" date="2026-12-22">
+    <release version="0.2.5" date="2026-12-22">
       <description>
         <ul>
           <li>27 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.</li>
@@ -90,12 +90,12 @@
           <li xml:lang="fr">Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.</li>
           <li xml:lang="es">Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.</li>
           <li xml:lang="it">Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.</li>
-          <li>Portable keeps its settings in a folder next to it. Clearer Secure Boot steps and a proper Fedora store entry.</li>
-          <li xml:lang="nl">Portable bewaart instellingen in een map ernaast. Duidelijkere Secure Boot-stappen en een nette vermelding in de Fedora-winkel.</li>
-          <li xml:lang="de">Portable speichert Einstellungen in einem Ordner daneben. Klarere Secure-Boot-Schritte und ein sauberer Eintrag im Fedora-Softwarezentrum.</li>
-          <li xml:lang="fr">La version portable garde ses réglages dans un dossier à côté. Étapes Secure Boot plus claires et fiche soignée dans la logithèque Fedora.</li>
-          <li xml:lang="es">La versión portable guarda sus ajustes en una carpeta al lado. Pasos de Secure Boot más claros y ficha correcta en la tienda de Fedora.</li>
-          <li xml:lang="it">La versione portatile salva le impostazioni in una cartella accanto. Passaggi Secure Boot più chiari e scheda corretta nello store di Fedora.</li>
+          <li>New window shape around the logo, and a clearer blue button to add your own file.</li>
+          <li xml:lang="nl">Nieuwe venstervorm rond het logo en een duidelijkere blauwe knop voor je eigen bestand.</li>
+          <li xml:lang="de">Neue Fensterform rund ums Logo und ein klarerer blauer Knopf für eigene Dateien.</li>
+          <li xml:lang="fr">Nouvelle forme de fenêtre autour du logo et bouton bleu plus visible pour ajouter votre fichier.</li>
+          <li xml:lang="es">Nueva forma de ventana alrededor del logo y un botón azul más claro para añadir tu archivo.</li>
+          <li xml:lang="it">Nuova forma della finestra attorno al logo e pulsante blu più chiaro per aggiungere un tuo file.</li>
         </ul>
       </description>
     </release>
