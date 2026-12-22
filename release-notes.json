@@ -1,31 +1,31 @@
 {
   "en": [
-    "New background squares on Home and every page: they float, light up and make room for your mouse.",
+    "Windows can now go to your offline folder too, and a red badge on About tells you about a new version.",
     "The portable version now keeps its settings and history in a folder next to it.",
     "Clear steps for the one-time Secure Boot screen, and the right name and icon in the Fedora software store."
   ],
   "nl": [
-    "Nieuwe vierkantjes op Home en elke pagina: ze zweven, lichten op en wijken voor je muis.",
+    "Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.",
     "De portable versie bewaart instellingen en geschiedenis nu in een map ernaast.",
     "Duidelijke stappen voor het eenmalige Secure Boot-scherm, en de juiste naam en het logo in de Fedora-softwarewinkel."
   ],
   "de": [
-    "Neue Quadrate auf Home und jeder Seite: Sie schweben, leuchten auf und weichen der Maus aus.",
+    "Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.",
     "Die portable Version speichert Einstellungen und Verlauf jetzt in einem Ordner daneben.",
     "Klare Schritte für den einmaligen Secure-Boot-Bildschirm, dazu richtiger Name und Symbol im Fedora-Softwarezentrum."
   ],
   "fr": [
-    "Nouveaux carrés sur l'accueil et chaque page : ils flottent, s'illuminent et s'écartent de la souris.",
+    "Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.",
     "La version portable garde maintenant ses réglages et son historique dans un dossier à côté.",
     "Étapes claires pour l'écran Secure Boot unique, et le bon nom avec l'icône dans la logithèque Fedora."
   ],
   "es": [
-    "Nuevos cuadros en Inicio y en cada página: flotan, se iluminan y se apartan del ratón.",
+    "Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.",
     "La versión portable guarda ahora sus ajustes e historial en una carpeta al lado.",
     "Pasos claros para la pantalla única de Secure Boot, y nombre e icono correctos en la tienda de software de Fedora."
   ],
   "it": [
-    "Nuovi quadrati nella Home e in ogni pagina: fluttuano, si illuminano e si spostano dal mouse.",
+    "Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.",
     "La versione portatile ora salva impostazioni e cronologia in una cartella accanto.",
     "Passaggi chiari per la schermata unica di Secure Boot, e nome e icona giusti nello store software di Fedora."
   ]

@@ -144,10 +144,12 @@ export async function ownFiles(diskId: string): Promise<string[]> {
   if (isDemo) return diskId === "3" ? ["Win11_25H2_Dutch_x64.iso"] : [];
   return invoke("own_files", { diskId });
 }
-export async function winDownload(diskId: string, product: string, session: string, sku: string, onP: (p: number) => void): Promise<string> {
-  if (isDemo) { for (let i = 1; i <= 20; i++) { await sleep(250); onP(i / 20); } return product === "win11" ? "Win11_25H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; }
+export async function winDownload(diskId: string, product: string, session: string, sku: string, onP: (p: number) => void, toLibrary = false): Promise<string> {
+  if (isDemo) { demoStop = false; for (let i = 1; i <= 20; i++) { await sleep(250); if (demoStop) throw new Error("Cancelled"); onP(i / 20); }
+    if (toLibrary) { const file = product === "win11" ? "Win11_26H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; demoLibrary.push({ id: product, file, path: file, sizeBytes: 7_800_000_000 }); }
+    return product === "win11" ? "Win11_25H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; }
   const un = await listen<{ done: number; total: number }>("win-progress", (e) => onP(e.payload.done / Math.max(1, e.payload.total)));
-  try { return await invoke("win_download", { diskId, product, session, sku }); } finally { un(); }
+  try { return await invoke("win_download", { diskId, product, session, sku, toLibrary }); } finally { un(); }
 }
 
 let demoStop = false;
@@ -278,7 +280,7 @@ export async function onFileDrop(cb: (e: { type: "over" | "drop" | "leave"; path
 }
 
 export type Smart = { supported: boolean; temperature?: number | null; wear?: number | null; readErrors?: number | null; writeErrors?: number | null; powerOnHours?: number | null };
-export type LibraryFile = { id: string | null; file: string; sizeBytes: number };
+export type LibraryFile = { id: string | null; file: string; path: string; sizeBytes: number };
 
 export async function smartInfo(diskId: string): Promise<Smart> {
   if (isDemo) { await sleep(700); return diskId === "3" ? { supported: true, temperature: 34, wear: 6, readErrors: 0, writeErrors: 0, powerOnHours: 412 } : { supported: false }; }
@@ -305,7 +307,7 @@ export async function openPath(path: string) {
 }
 
 const demoLibrary: LibraryFile[] = [
-  { id: "debian", file: "debian-13.8.0-amd64-netinst.iso", sizeBytes: 800_000_000 },
+  { id: "debian", file: "debian-13.8.0-amd64-netinst.iso", path: "debian-13.8.0-amd64-netinst.iso", sizeBytes: 800_000_000 },
 ];
 export async function libraryList(): Promise<LibraryFile[]> {
   if (isDemo) return [...demoLibrary];
@@ -313,9 +315,15 @@ export async function libraryList(): Promise<LibraryFile[]> {
 }
 /** Vooruit downloaden naar de offline map. */
 export async function libraryFetch(ids: string[], onP: (p: number) => void): Promise<void> {
-  if (isDemo) { for (let i = 1; i <= 16; i++) { await sleep(200); onP(i / 16); } ids.forEach((id) => demoLibrary.push({ id, file: id + ".iso", sizeBytes: 2_000_000_000 })); return; }
+  if (isDemo) { for (let i = 1; i <= 16; i++) { await sleep(200); onP(i / 16); } ids.forEach((id) => demoLibrary.push({ id, file: id + ".iso", path: id + ".iso", sizeBytes: 2_000_000_000 })); return; }
   const un = await listen<{ progress: number }>("lib-progress", (e) => onP(e.payload.progress));
   try { await invoke("library_fetch", { ids }); } finally { un(); }
+}
+/** Eigen Windows-ISO (7 of 8.1) in de offline map zetten. */
+export async function libraryAdd(product: string, path: string, onP: (p: number) => void): Promise<void> {
+  if (isDemo) { demoStop = false; for (let i = 1; i <= 16; i++) { await sleep(200); if (demoStop) throw new Error("Cancelled"); onP(i / 16); } const file = product + "_own.iso"; demoLibrary.push({ id: product, file, path: file, sizeBytes: 3_200_000_000 }); return; }
+  const un = await listen<{ done: number; total: number }>("win-progress", (e) => onP(e.payload.done / Math.max(1, e.payload.total)));
+  try { await invoke("library_add", { product, path }); } finally { un(); }
 }
 export async function libraryRemove(file: string): Promise<void> {
   if (isDemo) { const i = demoLibrary.findIndex((f) => f.file === file); if (i >= 0) demoLibrary.splice(i, 1); return; }

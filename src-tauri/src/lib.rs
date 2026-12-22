@@ -216,8 +216,16 @@ async fn win_languages(product: String) -> Result<windl::WinLangs, String> {
 }
 
 #[tauri::command]
-async fn win_download(app: tauri::AppHandle, disk_id: String, product: String, session: String, sku: String) -> Result<String, String> {
-    windl::download(app, &disk_id, &product, &session, &sku).await
+async fn win_download(app: tauri::AppHandle, disk_id: String, product: String, session: String, sku: String, to_library: bool) -> Result<String, String> {
+    windl::download(app, &disk_id, &product, &session, &sku, to_library).await
+}
+
+/// Eigen Windows 7/8.1-ISO in de offline map zetten.
+#[tauri::command]
+async fn library_add(app: tauri::AppHandle, product: String, path: String) -> Result<(), String> {
+    use tauri::Emitter;
+    let a = app.clone();
+    builder::library_add(&app, &product, &path, move |d, t| { let _ = a.emit("win-progress", serde_json::json!({ "done": d, "total": t })); }).await
 }
 
 #[tauri::command]
@@ -321,7 +329,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![check_updates, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
+        .invoke_handler(tauri::generate_handler![check_updates, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
             cancel_check, stick_status, update_stick, get_catalog, list_disks, platform, start_build, installed_items, remove_item, remove_own])
         .run(tauri::generate_context!())
         .expect("Flashr could not start");

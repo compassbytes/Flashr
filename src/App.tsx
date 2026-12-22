@@ -99,6 +99,9 @@ function MainApp() {
   // "Wat is nieuw" opent alleen via Over Flashr, nooit vanzelf bij het starten
   const [news, setNews] = useState(false);
   const [appUpd, setAppUpd] = useState<api.AppUpdate | null>(null);
+  // Blijft staan na "Later": stip bij Over en een knop op die pagina
+  const [waiting, setWaiting] = useState<api.AppUpdate | null>(null);
+  useEffect(() => { if (appUpd) setWaiting(appUpd); }, [appUpd]);
   // Het hoofdvenster laadt al tijdens het opstartscherm, vóórdat de updatecheck klaar is.
   // Daarom ook luisteren naar het moment dat de check iets vindt (anders verscheen de update nooit).
   // De update gebeurt in het opstartscherm. Lukte dat niet (overgeslagen of fout), dan hier nog aanbieden.
@@ -161,7 +164,7 @@ function MainApp() {
           <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
           <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
           <span className="dock-fill" />
-          <NavBtn icon="info" label={t.navAbout} active={page === "about"} onClick={() => go("about")} />
+          <NavBtn icon="info" dot={!!waiting} label={waiting ? `${t.navAbout} · ${fill(t.spNew, { v: waiting.version })}` : t.navAbout} active={page === "about"} onClick={() => go("about")} />
           <div className="lang-wrap">
             <button className={"nav-btn lang-btn" + (langOpen ? " open" : "")} onClick={() => setLangOpen(!langOpen)}>
               <span className="lang-code">{lang.toUpperCase()}</span>{!langOpen && <span className="tip">{t.navLang}</span>}
@@ -187,7 +190,7 @@ function MainApp() {
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
             {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
             {page === "catalog" && catalog && <CatalogPage catalog={catalog} onNew={() => go("wizard")} onOwn={async () => { setAllSticks(await api.listDisks().catch(() => [])); setDropped([]); }} />}
-            {page === "about" && catalog && <About catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
+            {page === "about" && catalog && <About waiting={waiting} onUpdate={() => setAppUpd(waiting)} catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
           </main>
           {dragging && <div className="drop-zone"><div><Icon name="plus" /><h2>{t.dropTitle}</h2><span>{t.dropSub}</span></div></div>}
           {dropped && <DropFlow paths={dropped} sticks={allSticks} onClose={() => { setDropped(null); setHomeKey((k) => k + 1); }} />}
@@ -271,10 +274,10 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
   );
 }
 
-function NavBtn(p: { icon: string; label: string; active: boolean; onClick: () => void }) {
+function NavBtn(p: { icon: string; label: string; active: boolean; dot?: boolean; onClick: () => void }) {
   return (
     <button className={"nav-btn" + (p.active ? " active" : "")} onClick={p.onClick}>
-      <Icon name={p.icon} /><span className="tip">{p.label}</span>
+      <Icon name={p.icon} />{p.dot && <span className="nav-badge">1</span>}<span className="tip">{p.label}</span>
     </button>
   );
 }
@@ -1726,10 +1729,13 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const action = (item: Item, big?: boolean) => {
     const cls = "get" + (big ? " big" : "");
     if (isLib) {
-      if (item.manual != null) return <span className={cls + " queued"} title={t.libNoWin}>{t.libStickOnly}</span>;
+      if (item.manual && item.group === "Tools") return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
       if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
       if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
+      // Windows: taal kiezen (nog een taal erbij mag), 7/8.1: eigen ISO in de map zetten
+      if (item.manual) return <button className={cls + (libIds.has(item.id) ? " done" : "")} onClick={(e) => { e.stopPropagation(); setWin(item); }}>{libIds.has(item.id) ? <><Icon name="check" /><em>{t.libHave}</em></> : <><Icon name="download" />{t.libGet}</>}</button>;
       if (libIds.has(item.id)) return <span className={cls + " done"}><Icon name="check" /><em>{t.libHave}</em></span>;
+      if (item.manual != null) return <button className={cls} title={t.msOld} onClick={async (e) => { e.stopPropagation(); const [p] = await api.pickIsos(item.name); if (p) startWinLibrary(item, t.libChip, (on) => api.libraryAdd(item.id, p, on)); }}>{t.ownIsoBtn}</button>;
       return <button className={cls} onClick={(e) => { e.stopPropagation(); install([item.id]); }}><Icon name="download" />{t.libGet}</button>;
     }
     // Windows: geen directe download; officiële pagina openen of eigen ISO slepen
@@ -1740,6 +1746,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       // Windows 10/11: Flashr haalt de ISO zelf bij Microsoft; 7/8.1: eigen ISO
       if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
       if (item.manual) return <button className={cls} disabled={!target} onClick={(e) => { e.stopPropagation(); setWin(item); }}>{t.get}</button>;
+      if (target && libIds.has(item.id)) return <button className={cls} onClick={(e) => { e.stopPropagation(); setWin(item); }}>{t.get}</button>;
       return <button className={cls} onClick={(e) => { e.stopPropagation(); setToast({ text: t.msOld, kind: "ok" }); onOwn(); }}>{t.ownIsoBtn}</button>;
     }
     if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
@@ -2073,7 +2080,7 @@ function UpdateCard() {
   );
 }
 
-function About({ catalog, onNews, lang, setLang }: { catalog: Catalog; onNews: () => void; lang: Lang; setLang: (l: Lang) => void }) {
+function About({ catalog, waiting, onUpdate, onNews, lang, setLang }: { waiting: api.AppUpdate | null; onUpdate: () => void; catalog: Catalog; onNews: () => void; lang: Lang; setLang: (l: Lang) => void }) {
   const t = useT();
   return (
     <div className="page about">
@@ -2093,6 +2100,7 @@ function About({ catalog, onNews, lang, setLang }: { catalog: Catalog; onNews: (
       </section>
       <div className="ab-cols">
         <div>
+          {waiting && <button className="card panel upd-card" onClick={onUpdate}><span className="upd-dot"><Icon name="refresh" /></span><strong>{fill(t.spNew, { v: waiting.version })}</strong><span className="arrow"><Icon name="chevR" /></span></button>}
           <UpdateCard />
           <LibraryCard catalog={catalog} />
         </div>
@@ -2346,7 +2354,7 @@ function InstallWatch({ items, disk, onClose }: { items: Item[]; disk?: UsbDisk;
           <StickScene disk={disk} f={p} />
           {done && <span className="ready-badge small"><Icon name="check" /></span>}
         </div>
-        <h2>{done ? fill(t.addDone, { n: names, s: stick }) : fill(t.ipBusy, { n: names })}</h2>
+        <h2>{done ? fill(stick === t.libChip ? t.libDone : t.addDone, { n: names, s: stick }) : fill(t.ipBusy, { n: names })}</h2>
         {!done && <>
           <div className="up-bar"><span style={{ width: `${pc(p)}%` }} /><em>{pc(p)}%</em></div>
           <p className="muted small put-msg">{wait ? t.queued : mine?.msg ?? stick}</p>
@@ -2805,15 +2813,27 @@ async function runInstall(catalog: Catalog, target: string, stick: string, ids: 
   } catch (e) { catJob = { ...catJob!, state: "error", err: String(e), doneAt: Date.now() }; }
   catPing();
 }
-/** Windows: eerst de ISO bij Microsoft ophalen (0-80%), dan als eigen bestand op de stick zetten. */
-function startWinInstall(item: Item, target: string, stick: string, session: string, sku: string) {
-  enqueue(item.name, [item.id], stick, () => runWinInstall(item, target, stick, session, sku));
+/** Windows naar de offline map: van Microsoft of een eigen ISO. */
+function startWinLibrary(item: Item, folder: string, fetch: (on: (p: number) => void) => Promise<unknown>) {
+  enqueue(item.name, [item.id], folder, async () => {
+    catJob = { target: LIB, stick: folder, ids: [item.id], names: item.name, version: item.version, p: 0, state: "busy", isUpdate: false, lib: true };
+    catPing();
+    try {
+      await fetch((p) => { if (catJob) { catJob.p = p; catPing(); } });
+      catJob = { ...catJob!, p: 1, state: "ok", doneAt: Date.now() };
+    } catch (e) { catJob = { ...catJob!, state: "error", err: String(e), doneAt: Date.now() }; }
+    catPing();
+  });
 }
-async function runWinInstall(item: Item, target: string, stick: string, session: string, sku: string) {
+/** Windows: eerst de ISO bij Microsoft ophalen (0-80%), dan als eigen bestand op de stick zetten. */
+function startWinInstall(item: Item, target: string, stick: string, get: (on: (p: number) => void) => Promise<string>) {
+  enqueue(item.name, [item.id], stick, () => runWinInstall(item, target, stick, get));
+}
+async function runWinInstall(item: Item, target: string, stick: string, get: (on: (p: number) => void) => Promise<string>) {
   catJob = { target, stick, ids: [item.id], names: item.name, version: item.version, p: 0, state: "busy", isUpdate: false };
   catPing();
   try {
-    const path = await api.winDownload(target, item.id, session, sku, (p) => { if (catJob) { catJob.p = p * 0.8; catPing(); } });
+    const path = await get((p) => { if (catJob) { catJob.p = p * 0.8; catPing(); } });
     await api.startBuild(
       { diskId: target, itemIds: [], customIsos: [path], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0 },
       (p) => { if (catJob && p.step === "custom" && p.state === "running") { catJob.p = 0.8 + p.progress * 0.2; catPing(); } },
@@ -2831,7 +2851,11 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
   const [err, setErr] = useState<string | null>(null);
   const [sku, setSku] = useState("");
   const [own, setOwn] = useState<string[]>([]);
-  useEffect(() => { if (target) api.ownFiles(target).then(setOwn).catch(() => setOwn([])); }, [target]);
+  const lib = target === LIB;
+  // Wat er al in de offline map staat, kan zonder internet op een stick
+  const [saved, setSaved] = useState<api.LibraryFile[]>([]);
+  useEffect(() => { api.libraryList().then((l) => { const f = l.filter((x) => x.id === item.id); setSaved(f); if (lib) setOwn(f.map((x) => x.file)); }).catch(() => {}); }, [item.id, lib]);
+  useEffect(() => { if (target && !lib) api.ownFiles(target).then(setOwn).catch(() => setOwn([])); }, [target]);
   // Microsoft-namen zijn bv. Win11_25H2_Dutch_x64.iso: zelfde versie + taal staat er al op?
   const onStick = (language: string) => {
     const pre = item.id === "win11" ? "win11_" : "win10_";
@@ -2840,6 +2864,7 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
   };
   const queued = queuedIds().has(item.id) || (catJob?.state === "busy" && catJob.ids.includes(item.id));
   useEffect(() => {
+    if (!item.manual) return;
     api.winLanguages(item.id).then((d) => {
       setData(d);
       const want = ({ nl: "Dutch", de: "German", fr: "French", es: "Spanish", it: "Italian" } as Record<string, string>)[document.documentElement.lang] ?? "English International";
@@ -2849,21 +2874,27 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
   return createPortal(
     <div className="sheet-back center" onClick={onClose}>
       <div className="dialog win-dlg" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-head"><AppIcon item={item} size={44} /><div className="grow"><h2>{item.name}</h2><span className="muted small">{fill(t.winSub, { s: stick || "USB" })}</span></div></div>
-        {!data && !err && <p className="muted">{t.winLoading}</p>}
+        <div className="dialog-head"><AppIcon item={item} size={44} /><div className="grow"><h2>{item.name}</h2><span className="muted small">{lib ? t.winLibSub : item.manual ? fill(t.winSub, { s: stick || "USB" }) : t.winSaved}</span></div></div>
+        {!lib && !onPick && saved.length > 0 && <div className="fam-list">
+          {item.manual && <span className="small strong">{t.winSaved}</span>}
+          {saved.map((f) => <div key={f.file} className="fam-row"><AppIcon item={item} size={34} /><div className="grow"><strong className="win-file">{f.file}</strong></div>
+            {own.includes(f.file) ? <span className="get done"><Icon name="check" /><em>{t.onStick}</em></span>
+              : <button className="get" disabled={queued} onClick={() => { startWinInstall(item, target, stick, async () => f.path); onClose(); }}>{t.get}</button>}</div>)}
+        </div>}
+        {item.manual && !data && !err && <p className="muted">{t.winLoading}</p>}
         {err && <><ErrorNote err={err} /><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button className="btn" onClick={() => { setErr(null); setTries((n) => n + 1); }}><Icon name="refresh" /> {t.tryAgain}</button><button className="btn" onClick={() => item.manual && api.openLink(item.manual)}>{t.msPage}</button></div></>}
         {data && <>
           <label className="small strong">{t.winLang}</label>
           <select className="text-in" value={sku} onChange={(e) => setSku(e.target.value)}>
-            {data.langs.map((l) => <option key={l.id} value={l.id}>{(l.label || l.language) + (onStick(l.language) ? ` (${t.winHave})` : "")}</option>)}
+            {data.langs.map((l) => <option key={l.id} value={l.id}>{(l.label || l.language) + (onStick(l.language) ? ` (${lib ? t.libHave.toLowerCase() : t.winHave})` : "")}</option>)}
           </select>
-          {data.langs.some((l) => l.id === sku && onStick(l.language)) && <p className="small warn">{fill(t.winAlready, { s: stick })}</p>}
+          {!lib && data.langs.some((l) => l.id === sku && onStick(l.language)) && <p className="small warn">{fill(t.winAlready, { s: stick })}</p>}
           {queued && <p className="small warn">{t.winQueued}</p>}
           <p className="muted small">{t.winNote}</p>
         </>}
         <div className="dialog-foot">
           <button className="btn ghost" onClick={onClose}>{t.cancel}</button>
-          {data && <button className="btn primary" disabled={!sku || queued || data.langs.some((l) => l.id === sku && onStick(l.language))} onClick={() => { if (onPick) onPick(data.session, sku, data.langs.find((l) => l.id === sku)?.label ?? ""); else startWinInstall(item, target, stick, data.session, sku); onClose(); }}>{onPick ? t.winPick : t.winGo}</button>}
+          {data && <button className="btn primary" disabled={!sku || queued || data.langs.some((l) => l.id === sku && onStick(l.language))} onClick={() => { if (onPick) onPick(data.session, sku, data.langs.find((l) => l.id === sku)?.label ?? ""); else if (lib) startWinLibrary(item, stick, (on) => api.winDownload("", item.id, data.session, sku, on, true)); else startWinInstall(item, target, stick, (on) => api.winDownload(target, item.id, data.session, sku, on)); onClose(); }}>{onPick ? t.winPick : lib ? t.libGet : t.winGo}</button>}
         </div>
       </div>
     </div>, document.querySelector(".body") ?? document.body);
@@ -3354,7 +3385,7 @@ function LibraryCard({ catalog }: { catalog: Catalog }) {
   const [q, setQ] = useState("");
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [seeded, setSeeded] = useState(false);
-  const kind = (f: api.LibraryFile, item?: Item) => !item ? (/^win.*\.iso$/i.test(f.file) ? "win" : "own") : item.category === "tool" ? (item.sub === "drivers" ? "drivers" : "tools") : "os";
+  const kind = (f: api.LibraryFile, item?: Item) => !item ? (/^win.*\.iso$/i.test(f.file) ? "win" : "own") : item.group === "Windows" ? "win" : item.category === "tool" ? (item.sub === "drivers" ? "drivers" : "tools") : "os";
   const ORDER = ["os", "win", "tools", "drivers", "own"];
   const needle = q.trim().toLowerCase();
   const rows = files.map((f) => ({ f, item: catalog.items.find((i) => i.id === f.id) }))
@@ -3391,7 +3422,7 @@ function LibraryCard({ catalog }: { catalog: Catalog }) {
               {!shut && list.map(({ f, item }) => (
                 <div key={f.file} className="mini-row full">
                   {item ? <AppIcon item={item} size={30} /> : <span className="blob-icon"><Icon name="usb" /></span>}
-                  <div className="grow"><span>{item ? `${item.name} ${item.version}` : f.file}</span><span className="muted small">{gb(f.sizeBytes)}</span></div>
+                  <div className="grow"><span>{item && item.group !== "Windows" ? `${item.name} ${item.version}` : f.file}</span><span className="muted small">{gb(f.sizeBytes)}</span></div>
                   <button className="round-btn" title={t.removeIt} onClick={async () => { await api.libraryRemove(f.file); setFiles(await api.libraryList()); }}><Icon name="close" /></button>
                 </div>
               ))}

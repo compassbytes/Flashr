@@ -143,11 +143,12 @@ async fn link(c: &reqwest::Client, product: &str, session: &str, sku: &str) -> R
     Err(last)
 }
 
-pub async fn download(app: AppHandle, disk_id: &str, product: &str, session: &str, sku: &str) -> Result<String, String> {
+pub async fn download(app: AppHandle, disk_id: &str, product: &str, session: &str, sku: &str, to_library: bool) -> Result<String, String> {
     crate::util::STOP.store(false, std::sync::atomic::Ordering::Relaxed);
     let a2 = app.clone();
     let mut last = std::time::Instant::now();
-    download_with(&app, disk_id, product, session, sku, None, move |d, t| {
+    let lib = if to_library { Some(crate::builder::library_dir(&app)?) } else { None };
+    download_with(&app, disk_id, product, session, sku, lib.as_deref(), move |d, t| {
         if (last.elapsed().as_millis() > 400 || d == t) && t > 0 {
             last = std::time::Instant::now();
             let _ = a2.emit("win-progress", serde_json::json!({ "done": d, "total": t }));
@@ -177,6 +178,11 @@ pub async fn download_with(app: &AppHandle, disk_id: &str, product: &str, sessio
     if let Ok(Some(root)) = crate::builder::mount_of(disk_id).await {
         if root.join(crate::catalog::own_dir(&file)).join(&file).exists() { return Err(format!("ALREADY:{file}")); }
     }
+    // Naar een stick, en al in de offline map: die gebruiken
+    if to_dir.is_none() { if let Some(p) = crate::builder::windows_in_library(app, &file) {
+        on_p(1, 1);
+        return Ok(p.to_string_lossy().to_string());
+    } }
     let dest = match to_dir { Some(d) => d.join(&file), None => crate::builder::cache_dir(app)?.join("windows").join(&file) };
     // Staat dezelfde ISO al compleet in de offline map (met eigen controlegetal)? Dan niet opnieuw downloaden.
     if to_dir.is_some() && dest.exists() && std::fs::read_to_string(crate::util::sidecar(&dest)).map(|h| h.trim().len() == 64).unwrap_or(false) {

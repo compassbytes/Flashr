@@ -78,12 +78,12 @@
     <release version="0.2.4" date="2026-12-22">
       <description>
         <ul>
-          <li>New background squares on Home and every page: they float, light up and make room for your mouse.</li>
-          <li xml:lang="nl">Nieuwe vierkantjes op Home en elke pagina: ze zweven, lichten op en wijken voor je muis.</li>
-          <li xml:lang="de">Neue Quadrate auf Home und jeder Seite: Sie schweben, leuchten auf und weichen der Maus aus.</li>
-          <li xml:lang="fr">Nouveaux carrés sur l'accueil et chaque page : ils flottent, s'illuminent et s'écartent de la souris.</li>
-          <li xml:lang="es">Nuevos cuadros en Inicio y en cada página: flotan, se iluminan y se apartan del ratón.</li>
-          <li xml:lang="it">Nuovi quadrati nella Home e in ogni pagina: fluttuano, si illuminano e si spostano dal mouse.</li>
+          <li>Windows can now go to your offline folder too, and a red badge on About tells you about a new version.</li>
+          <li xml:lang="nl">Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.</li>
+          <li xml:lang="de">Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.</li>
+          <li xml:lang="fr">Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.</li>
+          <li xml:lang="es">Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.</li>
+          <li xml:lang="it">Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.</li>
           <li>The portable version now keeps its settings and history in a folder next to it.</li>
           <li xml:lang="nl">De portable versie bewaart instellingen en geschiedenis nu in een map ernaast.</li>
           <li xml:lang="de">Die portable Version speichert Einstellungen und Verlauf jetzt in einem Ordner daneben.</li>

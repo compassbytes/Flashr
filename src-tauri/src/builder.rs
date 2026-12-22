@@ -1147,7 +1147,48 @@ pub fn library_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LibraryFile { pub id: Option<String>, pub file: String, pub size_bytes: u64 }
+pub struct LibraryFile { pub id: Option<String>, pub file: String, pub path: String, pub size_bytes: u64 }
+
+/// Welke Windows is dit? Microsoft noemt de bestanden bv. Win11_26H2_Dutch_x64.iso.
+fn windows_id(file: &str) -> Option<&'static str> {
+    let n = file.to_lowercase();
+    if !n.ends_with(".iso") { return None; }
+    [("win11", "win11"), ("win10", "win10"), ("win8.1", "win81"), ("win81", "win81"), ("win7", "win7")]
+        .into_iter().find(|(p, _)| n.starts_with(p)).map(|(_, id)| id)
+}
+
+/// Staat deze Windows-ISO al compleet (met controlegetal) in de offline map?
+pub(crate) fn windows_in_library(app: &AppHandle, file: &str) -> Option<PathBuf> {
+    let p = library_dir(app).ok()?.join(file);
+    let whole = std::fs::read_to_string(crate::util::sidecar(&p)).map(|h| h.trim().len() == 64).unwrap_or(false);
+    (whole && p.is_file()).then_some(p)
+}
+
+/// Eigen Windows-ISO (7 en 8.1 biedt Microsoft niet meer aan) naar de offline map kopiëren en nalezen.
+pub async fn library_add(app: &AppHandle, product: &str, path: &str, on_p: impl FnMut(u64, u64)) -> Result<(), String> {
+    crate::util::STOP.store(false, Ordering::Relaxed);
+    let prefix = match product { "win7" => "Win7", "win81" => "Win8.1", _ => return Err("Unknown choice.".into()) };
+    let src = Path::new(path);
+    let name = src.file_name().unwrap_or_default().to_string_lossy().to_string();
+    if !name.to_lowercase().ends_with(".iso") { return Err("Please choose an ISO file.".into()); }
+    let file = if windows_id(&name) == Some(product) { name } else { format!("{prefix}_{name}") };
+    if windows_in_library(app, &file).is_some() { return Ok(()); }
+    let dir = library_dir(app)?;
+    let (to, part) = (dir.join(&file), dir.join(format!("{file}.part")));
+    if src == to {
+        let sum = crate::util::sha256_file(&to).await?;
+        return std::fs::write(crate::util::sidecar(&to), sum).map_err(|e| e.to_string());
+    }
+    crate::util::ensure_room(&dir, std::fs::metadata(src).map_err(|e| e.to_string())?.len()).await?;
+    let res = async {
+        let sum = crate::util::copy_hashed(src, &part, on_p).await?;
+        if crate::util::sha256_file(&part).await? != sum { return Err(format!("{file} was damaged while copying. Please try again.")); }
+        std::fs::rename(&part, &to).map_err(|e| e.to_string())?;
+        std::fs::write(crate::util::sidecar(&to), sum).map_err(|e| e.to_string())
+    }.await;
+    if res.is_err() { let _ = std::fs::remove_file(&part); }
+    res
+}
 
 /// Vooruit downloaden naar de offline map (zonder stick). Controleert elke download met de officiële checksum.
 #[derive(Serialize)]
@@ -1302,7 +1343,8 @@ pub fn library(app: &AppHandle) -> Result<Vec<LibraryFile>, String> {
         let file = e.file_name().to_string_lossy().to_string();
         if file.ends_with(".part") || file.ends_with("sha256") { continue; }
         let size_bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
-        out.push(LibraryFile { id: cat.items.iter().find(|i| i.file == file).map(|i| i.id.clone()), file, size_bytes });
+        let id = cat.items.iter().find(|i| i.file == file).map(|i| i.id.clone()).or_else(|| windows_id(&file).map(String::from));
+        out.push(LibraryFile { id, path: e.path().to_string_lossy().to_string(), file, size_bytes });
     }
     Ok(out)
 }
@@ -1534,5 +1576,15 @@ mod update_tests {
         assert!(crate::util::only_this_file("Download failed: HTTP status client error (404 Not Found) for url (https://x)"));
         assert!(!crate::util::only_this_file("Connection lost: x"));
         assert!(!crate::util::only_this_file("Not enough space on this PC"));
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    #[test]
+    fn knows_windows_by_file_name() {
+        for (f, id) in [("Win11_26H2_Dutch_x64.iso", Some("win11")), ("win10_22H2.ISO", Some("win10")), ("Win8.1_en.iso", Some("win81")), ("Win7_x.iso", Some("win7")), ("Win7_x.iso.part", None), ("debian.iso", None)] {
+            assert_eq!(super::windows_id(f), id, "{f}");
+        }
     }
 }
