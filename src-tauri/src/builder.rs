@@ -11,8 +11,57 @@ use tauri::{AppHandle, Emitter, Manager};
 pub(crate) static THEME: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr");
 pub(crate) static THEME_DARK: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-dark");
 pub(crate) static THEME_NAVY: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-navy");
+/// Skins (kerst, ruimte, ...): alleen wat anders is dan de stijl waarop ze bouwen. Zie tools/build_theme.py.
+static SKINS: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/skins");
 const STYLES: [&str; 3] = ["light", "dark", "navy"];
-fn norm_style(s: &str) -> &'static str { STYLES.iter().find(|x| **x == s).copied().unwrap_or("light") }
+fn norm_style(s: &str) -> &str { if STYLES.contains(&s) || skin(s).is_some() { s } else { "light" } }
+fn skin(s: &str) -> Option<&'static Dir<'static>> { SKINS.dirs().find(|d| d.path().to_str() == Some(s)) }
+
+/// Alles wat bij een uiterlijk van het bootmenu hoort: de basisstijl en eventueel een skin eroverheen.
+pub(crate) struct Look { pub base: &'static Dir<'static>, pub mute: String, skin: Option<&'static Dir<'static>> }
+
+pub(crate) fn look(style: &str) -> Look {
+    let of = |s: &str| match s { "dark" => (&THEME_DARK, "#A5ABB5"), "navy" => (&THEME_NAVY, "#A9BBD8"), _ => (&THEME, "#566176") };
+    let Some(dir) = skin(style) else { let (base, mute) = of(style); return Look { base, mute: mute.into(), skin: None } };
+    let info: serde_json::Value = dir.get_file(dir.path().join("skin.json")).and_then(|f| serde_json::from_slice(f.contents()).ok()).unwrap_or_default();
+    let (base, mute) = of(info["base"].as_str().unwrap_or("light"));
+    Look { base, mute: info["mute"].as_str().unwrap_or(mute).into(), skin: Some(dir) }
+}
+
+/// Plek van het bredere versielabel (netchip.webp) in de achtergrond voor netboot.
+const NET_CHIP: (i64, i64) = (1524, 72);
+
+impl Look {
+    /// Een bestand uit het thema: eerst uit de skin, anders uit de basisstijl.
+    pub fn file(&self, name: &str) -> Option<&'static [u8]> {
+        self.skin.and_then(|d| d.get_file(d.path().join(name))).or_else(|| self.base.get_file(name)).map(|f| f.contents())
+    }
+
+    /// Gemiddelde kleur van de hoek rechtsonder in de achtergrond.
+    fn corner(&self) -> String {
+        let bytes = self.file("background.webp").or_else(|| self.file("background.png")).unwrap_or_default();
+        let Ok(img) = image::load_from_memory(bytes).map(|i| i.to_rgb8()) else { return "#808080".into() };
+        let (w, h) = img.dimensions();
+        let (mut sum, mut n) = ([0u32; 3], 0);
+        for y in h.saturating_sub(28)..h { for x in w.saturating_sub(30)..w { let p = img.get_pixel(x, y); for i in 0..3 { sum[i] += p[i] as u32; } n += 1; } }
+        let c = sum.map(|v| v / n.max(1));
+        format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+    }
+
+    /// De achtergrond van een skin als PNG, want GRUB leest geen WebP. None = de basisstijl heeft zijn eigen PNG.
+    pub fn background(&self, net: bool) -> Option<Result<Vec<u8>, String>> {
+        let dir = self.skin?;
+        let read = |name: &str| dir.get_file(dir.path().join(name)).ok_or_else(|| format!("{name} is missing"))
+            .and_then(|f| image::load_from_memory_with_format(f.contents(), image::ImageFormat::WebP).map_err(|e| e.to_string())).map(|i| i.to_rgb8());
+        Some((|| {
+            let mut big = read("background.webp")?;
+            if net { image::imageops::replace(&mut big, &read("netchip.webp")?, NET_CHIP.0, NET_CHIP.1); }
+            let mut out = std::io::Cursor::new(Vec::new());
+            big.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+            Ok(out.into_inner())
+        })())
+    }
+}
 
 /// Bootmenu-stijl op de stick (light/dark/navy), bewaard in flashr.json. Licht is standaard.
 pub(crate) fn stick_style(root: &Path) -> String {
@@ -574,11 +623,11 @@ fn write_theme(root: &Path) -> Result<(), String> {
     // Oude iconen eerst weg: een achtergebleven vtoyiso.png zou alle eigen iconen verdringen
     let _ = std::fs::remove_dir_all(base.join("icons"));
     std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-    let theme = match stick_style(root).as_str() { "dark" => &THEME_DARK, "navy" => &THEME_NAVY, _ => &THEME };
+    let theme = look(&stick_style(root));
     // Alle bestanden, ook in submappen (icons/)
-    fn put(dir: &include_dir::Dir, base: &Path) -> Result<(), String> {
-        for f in dir.files() {
-            let dest = base.join(f.path());
+    fn put(dir: &include_dir::Dir, base: &Path, top: &Path) -> Result<(), String> {
+        for f in dir.files().filter(|f| !matches!(f.path().extension().and_then(|e| e.to_str()), Some("webp" | "json"))) {
+            let dest = base.join(f.path().strip_prefix(top).unwrap_or(f.path()));
             if let Some(p) = dest.parent() { std::fs::create_dir_all(p).map_err(|e| e.to_string())?; }
             // Versienummer in het bootmenu invullen
             let bytes = if f.path().file_name().map_or(false, |n| n == "theme.txt") {
@@ -586,14 +635,20 @@ fn write_theme(root: &Path) -> Result<(), String> {
             } else { f.contents().to_vec() };
             std::fs::write(&dest, bytes).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
         }
-        for d in dir.dirs() { put(d, base)?; }
+        for d in dir.dirs() { put(d, base, top)?; }
         Ok(())
     }
-    put(theme, &base)
+    put(theme.base, &base, Path::new(""))?;
+    if let Some(dir) = theme.skin { put(dir, &base, dir.path())?; }
+    if let Some(png) = theme.background(false) {
+        let dest = base.join("background.png");
+        std::fs::write(&dest, png?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
+    }
+    Ok(())
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "26";
+pub const THEME_VERSION: &str = "27";
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");
@@ -714,9 +769,11 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
             // Kan het scherm geen 1920x1080? Dan de dichtstbijzijnde resolutie kiezen in plaats van tekstmodus
             "resolution_fit": 1,
             "display_mode": "GUI",
-            "ventoy_left": "9%",
+            // Het regeltje "ventoy.net" gaat nooit helemaal van het scherm: Ventoy schuift het terug. In de hoek
+            // rechtsonder blijven drie tekens over, en die krijgen de kleur van de achtergrond.
+            "ventoy_left": "105%",
             "ventoy_top": "105%",
-            "ventoy_color": "#BBC3D1",
+            "ventoy_color": look(&stick_style(root)).corner(),
             "fonts": [
                 "/ventoy/theme/flashr/inter-regular-18.pf2",
                 "/ventoy/theme/flashr/inter-regular-24.pf2",
@@ -725,7 +782,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         },
         "menu_alias": aliases,
         "menu_class": classes,
-        "menu_tip": { "left": "29%", "top": "16%", "color": match stick_style(root).as_str() { "dark" => "#A5ABB5", "navy" => "#A9BBD8", _ => "#566176" }, "tips": tips },
+        "menu_tip": { "left": "29%", "top": "16%", "color": look(&stick_style(root)).mute, "tips": tips },
         "control": [
             { "VTOY_FILT_DOT_UNDERSCORE_FILE": "1" },
             { "VTOY_DEFAULT_MENU_MODE": if tree { "1" } else { "0" } },
@@ -1586,5 +1643,32 @@ mod library_tests {
         for (f, id) in [("Win11_26H2_Dutch_x64.iso", Some("win11")), ("win10_22H2.ISO", Some("win10")), ("Win8.1_en.iso", Some("win81")), ("Win7_x.iso", Some("win7")), ("Win7_x.iso.part", None), ("debian.iso", None)] {
             assert_eq!(super::windows_id(f), id, "{f}");
         }
+    }
+
+    #[test]
+    fn every_skin_is_complete() {
+        use crate::builder::*;
+        assert_eq!(SKINS.dirs().count(), 20);
+        for d in SKINS.dirs() {
+            let id = d.path().to_str().unwrap();
+            let root = std::env::temp_dir().join(format!("flashr-skin-{id}-{}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            set_style(&root, id);
+            assert_eq!(stick_style(&root), id);
+            write_theme(&root).unwrap();
+            let t = root.join("ventoy/theme/flashr");
+            let png = std::fs::read(t.join("background.png")).unwrap();
+            assert_eq!(png, look(id).background(false).unwrap().unwrap(), "{id}");
+            let img = image::load_from_memory(&look(id).background(true).unwrap().unwrap()).unwrap();
+            assert_eq!((img.width(), img.height()), (1920, 1080), "{id}");
+            // GRUB hangt op een ontbrekend bestand als het thema over het netwerk komt
+            for part in ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"] { assert!(t.join(format!("select_{part}.png")).exists(), "{id} {part}"); }
+            assert!(t.join("icons/netserver.png").exists());
+            assert!(!t.join("background.webp").exists() && !t.join("skin.json").exists());
+            let txt = std::fs::read_to_string(t.join("theme.txt")).unwrap();
+            assert!(txt.contains(&format!("({id})")) && !txt.contains("@FLASHR_VERSION@"));
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+        assert_eq!(norm_style("nope"), "light");
     }
 }

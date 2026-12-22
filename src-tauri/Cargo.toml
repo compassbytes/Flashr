@@ -36,6 +36,7 @@ include_dir = "0.7"
 md-5 = "0.10"
 flate2 = "1"
 bzip2 = "0.6"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 
@@ -47,6 +48,14 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Achtergronden van de skins omzetten duurt zonder optimalisatie te lang (tests en tauri dev)
+[profile.dev.package]
+image = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
 
 # Portable Flashr = één exe: WebView2-loader ingebakken i.p.v. WebView2Loader.dll ernaast
 [patch.crates-io]

@@ -1,0 +1,62 @@
+# Flashr boot menu (newyear), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#11131C"
+terminal-font: "Inter Regular 18"
+terminal-box: "terminal_box_*.png"
+terminal-left: "10%"
+terminal-top: "12%"
+terminal-width: "80%"
+terminal-height: "76%"
+
++ boot_menu {
+    left = 27%
+    top = 25%+2
+    width = 68%+6
+    height = 56%+4
+    item_font = "Inter Regular 24"
+    item_color = "#FFF6E0"
+    selected_item_font = "Inter SemiBold Regular 24"
+    selected_item_color = "#FFFFFF"
+    selected_item_pixmap_style = "select_*.png"
+    item_height = 74
+    item_padding = 2
+    item_spacing = 10
+    icon_width = 52
+    icon_height = 52
+    item_icon_space = 22
+    scrollbar = true
+    scrollbar_width = 8
+    scrollbar_slice = "center"
+    scrollbar_thumb_overlay = true
+    scrollbar_left_pad = 0
+    scrollbar_right_pad = 12
+    scrollbar_top_pad = 14
+    scrollbar_bottom_pad = 14
+    scrollbar_frame = "scrollbar_frame_*.png"
+    scrollbar_thumb = "scrollbar_thumb_*.png"
+}
+
+# Keys (F1 help, F2 browse, ...)
++ hbox {
+    left = 28%+10
+    top = 87%+9
+    width = 66%
+    height = 34
+    + label { text = "@VTOY_HOTKEY_TIP@" color = "#C9BFA6" font = "Inter Regular 24" align = "left" }
+}
+
+# Countdown, only when a timeout is set
++ label { id = "__timeout__" left = 82% top = 88%+1 width = 12% height = 30 text = "Boot in %d s" color = "#FFD98A" font = "Inter Regular 18" align = "right" }
+
+# Shown when an ISO runs from memory
++ hbox {
+    left = 76%
+    top = 16%+4
+    width = 18%
+    height = 30
+    + label { text = "@VTOY_MEM_DISK@" color = "#FFD98A" font = "Inter Regular 18" align = "right" }
+}
+
+# Flashr version, filled in when the stick is written
++ label { left = 83% top = 8%+3 width = 134 height = 24 text = "Flashr @FLASHR_VERSION@" color = "#FFD98A" font = "Inter Regular 18" align = "left" }

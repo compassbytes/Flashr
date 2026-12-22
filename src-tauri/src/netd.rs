@@ -833,11 +833,11 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(f) = p.strip_prefix("grub/theme/nb/") {
         return match SAFE_FONTS.iter().find(|x| x.0 == f) { Some(x) => send_bytes(c, "application/octet-stream", x.1, head), None => not_found(c) };
     }
-    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", GRUB_BG[look_idx(s)], head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
+    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", &net_background(s), head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
     if let Some(t) = p.strip_prefix("grub/theme/") {
-        let Some(f) = theme_dir(s).get_file(t) else { return not_found(c) };
-        if t == "theme.txt" { return send_bytes(c, "text/plain", net_theme(s, peer, &String::from_utf8_lossy(f.contents())).as_bytes(), head); }
-        return send_bytes(c, "application/octet-stream", f.contents(), head);
+        let Some(f) = look(s).file(t) else { return not_found(c) };
+        if t == "theme.txt" { return send_bytes(c, "text/plain", net_theme(s, peer, &String::from_utf8_lossy(f)).as_bytes(), head); }
+        return send_bytes(c, "application/octet-stream", f, head);
     }
     if let Some(n) = p.strip_prefix("pick/").and_then(|x| x.parse::<usize>().ok()) {
         let name = s.items.lock().unwrap().get(n).map(|x| clean(&x.c.name)).unwrap_or_default();
@@ -1114,9 +1114,17 @@ fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
     s.cfg.default.filter(|d| *d < len).map(|d| (d, s.cfg.timeout))
 }
 
-fn look_idx(s: &Srv) -> usize { match s.opts.lock().unwrap().look.as_str() { "dark" => 1, "navy" => 2, _ => 0 } }
-fn theme_dir(s: &Srv) -> &'static include_dir::Dir<'static> {
-    match look_idx(s) { 1 => &crate::builder::THEME_DARK, 2 => &crate::builder::THEME_NAVY, _ => &crate::builder::THEME }
+fn look(s: &Srv) -> crate::builder::Look { crate::builder::look(&s.opts.lock().unwrap().look) }
+/// Achtergrond van het netwerkmenu. Die van een skin wordt één keer omgezet en dan bewaard.
+fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
+    static LAST: Mutex<Option<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(None);
+    let name = s.opts.lock().unwrap().look.clone();
+    let mut last = LAST.lock().unwrap();
+    if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
+    let plain = GRUB_BG[match name.as_str() { "dark" => 1, "navy" => 2, _ => 0 }];
+    let png = std::sync::Arc::new(crate::builder::look(&name).background(true).and_then(|r| r.ok()).unwrap_or_else(|| plain.to_vec()));
+    *last = Some((name, png.clone()));
+    png
 }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
@@ -1135,7 +1143,7 @@ fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
         }
     }
     // Het netwerkmenu heeft geen tips per regel: vaste ondertitel op die plek
-    let mute = ["#566176", "#A5ABB5", "#A9BBD8"][look_idx(s)];
+    let mute = look(s).mute;
     t + &format!("\n+ label {{ left = 28%+17 top = 16% width = 50% height = 30 text = \"Everything this Flashr server offers.\" color = \"{mute}\" font = \"Inter Regular {}\" align = \"left\" }}\n", if safe { 13 } else { 24 })
 }
 

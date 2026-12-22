@@ -712,9 +712,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 </div>
                 <div className="opt-group">
                   <span>{t.bsTitle}</span>
-                  <div className="choice-row">
-                    {api.BOOT_STYLES.map((b) => <button key={b} className={"look" + (bootStyle === b ? " on" : "")} title={bsNote(t, b)} onClick={() => setBootStyle(b)}><img src={LOOKS[b]} alt="" />{bsName(t, b)}</button>)}
-                  </div>
+                  <LookPicker value={bootStyle} set={setBootStyle} tiles />
                 </div>
                 <label className="check"><input type="checkbox" checked={secureBoot} onChange={(e) => setSecureBoot(e.target.checked)} /> {t.secureBoot} <Help text={t.hSb} /></label>
                 {mode === "fresh" && (
@@ -2201,9 +2199,42 @@ function StickIcon({ disk, size = 64 }: { disk: UsbDisk; size?: number }) {
   );
 }
 
-const LOOKS: Record<api.BootStyle, string> = { light: lookLight, dark: lookDark, navy: lookNavy };
-const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLight, dark: t.bsDark, navy: t.bsNavy })[b];
-const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN, navy: t.bsNavyN })[b];
+const SKIN_IMG = import.meta.glob("./assets/skins/*.webp", { eager: true, import: "default" }) as Record<string, string>;
+const lookImg = (b: api.BootStyle) => ({ light: lookLight, dark: lookDark, navy: lookNavy } as Record<string, string>)[b] ?? SKIN_IMG[`./assets/skins/${b}.webp`];
+const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle): string => ({ light: t.bsLight, dark: t.bsDark, navy: t.bsNavy, ...t.skin })[b] ?? b;
+const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN, navy: t.bsNavyN } as Record<string, string>)[b] ?? bsName(t, b);
+
+/** Uiterlijk van het bootmenu kiezen: de gekozen stijl met voorbeeld, en een venster met alle skins. */
+function LookPicker({ value, set, tiles, disabled }: { value: api.BootStyle; set: (b: api.BootStyle) => void; tiles?: boolean; disabled?: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  }, [open]);
+  const tile = (b: api.BootStyle, go: () => void) => <button key={b} type="button" className={"look" + (value === b ? " on" : "")} aria-pressed={value === b} title={bsNote(t, b)} disabled={disabled} onClick={go}><img src={lookImg(b)} alt="" loading="lazy" />{bsName(t, b)}</button>;
+  const own = api.LOOK_GROUPS.flashr as readonly api.BootStyle[];
+  return <>
+    {tiles
+      ? <div className="choice-row">
+          {own.map((b) => tile(b, () => set(b)))}
+          {own.includes(value)
+            ? <button type="button" className="look more" onClick={() => setOpen(true)}><span className="look-mix">{(["christmas", "space", "retro", "ocean"] as const).map((b) => <img key={b} src={lookImg(b)} alt="" />)}</span>{t.skMore}</button>
+            : tile(value, () => setOpen(true))}
+        </div>
+      : <button type="button" className="look-btn" disabled={disabled} onClick={() => setOpen(true)}><img src={lookImg(value)} alt="" /><strong>{bsName(t, value)}</strong><Icon name="arrow" /></button>}
+    {open && <Overlay>
+      <div className="sheet-back center" onClick={() => setOpen(false)}>
+        <div className="dialog look-dlg" role="dialog" aria-label={t.skTitle} onClick={(e) => e.stopPropagation()}>
+          <button className="round-btn sheet-x" onClick={() => setOpen(false)} aria-label={t.close}><Icon name="close" /></button>
+          <div className="dialog-head"><span className="action-icon big"><Icon name="sparkle" /></span><div className="grow"><h2>{t.skTitle}</h2><span className="muted small">{t.skSub}</span></div></div>
+          {(Object.keys(api.LOOK_GROUPS) as api.LookGroup[]).map((g) => <section key={g}><h3>{t.skGroup[g]}</h3><div className="look-grid">{api.LOOK_GROUPS[g].map((b) => tile(b, () => { set(b); setOpen(false); }))}</div></section>)}
+        </div>
+      </div>
+    </Overlay>}
+  </>;
+}
 
 /** Aansporing om te doneren als een stick klaar is: sluit met ×, Esc, klik ernaast of "Misschien later". */
 function DonatePopup({ onClose }: { onClose: () => void }) {
@@ -2261,9 +2292,7 @@ function StickUpdateCard({ disk }: { disk: UsbDisk }) {
         <span className="muted small">{t.updEngine} {st.engine ?? "?"}{st.engine !== st.engineLatest ? ` → ${st.engineLatest}` : ""} · {t.updTheme} v{st.theme ?? "?"}{st.theme !== st.themeLatest ? ` → v${st.themeLatest}` : ""}</span>
         {need && <span className="muted small">{t.updStickSub}</span>}
         <div className="bs-row"><span className="muted small">{t.bsTitle}</span>
-          <div className="seg">
-            {api.BOOT_STYLES.map((b) => <button key={b} className={style === b ? "on" : ""} disabled={busy} onClick={() => setStyle(b)}>{bsName(t, b)}</button>)}
-          </div>
+          <LookPicker value={style} set={setStyle} disabled={busy} />
         </div>
         {msg && <span className="ok-text small">{msg}</span>}
       </div>
@@ -3805,8 +3834,7 @@ function NbControl(p: { st: api.NbState | null; pr: NbPrefs; set: (x: Partial<Nb
         <div className="nb-row"><div className="grow"><strong>{n.pause}</strong><span className="muted small">{n.pauseSub}</span></div>
           <button className={"switch" + (pr.paused ? " on" : "")} aria-pressed={pr.paused} onClick={() => set({ paused: !pr.paused })}><span /></button></div>
         <label className="nb-field">{n.banner}<input maxLength={80} placeholder={n.bannerPh} value={pr.banner} onChange={(e) => set({ banner: e.target.value })} /></label>
-        <label className="nb-field">{t.bsTitle}<select value={pr.look ?? "light"} onChange={(e) => set({ look: e.target.value })}>
-          {(["light", "dark", "navy"] as const).map((k) => <option key={k} value={k}>{k === "light" ? t.bsLight : k === "dark" ? t.bsDark : t.bsNavy}</option>)}</select></label>
+        <div className="nb-field">{t.bsTitle}<LookPicker value={(pr.look ?? "light") as api.BootStyle} set={(b) => set({ look: b })} /></div>
         <label className="nb-field">{n.pinT}<span className="muted small">{n.pinSub}</span><input maxLength={12} placeholder={n.pinPh} value={pr.pin} onChange={(e) => set({ pin: e.target.value.replace(/[^a-zA-Z0-9]/g, "") })} /></label>
         <label className="nb-field">{n.autoT}<span className="muted small">{n.autoSub}</span>
           <select value={pr.stopAfter} onChange={(e) => { const m = Number(e.target.value); set({ stopAfter: m }); if (st?.running) api.nbStopAfter(m); }}>

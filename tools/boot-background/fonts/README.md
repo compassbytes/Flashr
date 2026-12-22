@@ -1,0 +1,1 @@
+Fonts for the headings in the boot menu skins, all under the SIL Open Font License 1.1 (Chakra Petch, Creepster, Fredoka, JetBrains Mono, Orbitron, Pacifico, Playfair Display, Press Start 2P, Architects Daughter), except Mountains of Christmas, which is under the Apache License 2.0. They are only used to draw the pictures.
