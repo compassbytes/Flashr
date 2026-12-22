@@ -791,6 +791,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                   <div><b>2</b><span>{many ? t.rdyT2N : t.rdyT2}</span></div>
                   <div><b>3</b><span>{many ? t.rdyT3N : t.rdyT3}</span></div>
                 </div>
+                {secureBoot && <p className="muted small ready-sb">{t.rdySb}</p>}
                 <button className="btn ghost small donate-again" onClick={() => setDnOpen(true)}><Icon name="gift" /> {t.donate}</button>
                 {dnOpen && <DonatePopup onClose={() => setDnOpen(false)} />}
               </div>

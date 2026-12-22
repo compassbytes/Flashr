@@ -412,6 +412,7 @@ html:has(.stick-splash:only-child) body, #root:has(> .stick-splash) { background
 .ready-list span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--win); border: 1.5px solid var(--line); font-size: 13px; font-weight: 600; }
 .ready-tips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; margin-top: 8px; }
 .ready-tips div { padding: 14px; border-radius: 20px; background: var(--win); text-align: left; display: flex; flex-direction: column; gap: 4px; }
+.ready-sb { margin: 4px 0 0; max-width: 640px; }
 .ready-tips b { font-size: 22px; font-family: "Sora", sans-serif; color: var(--blue); }
 .ready .target-chip { align-self: center; }
 .dot-btn.min:hover, .dot-btn.max:hover, .dot-btn.close:hover { color: #fff; }

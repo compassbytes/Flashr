@@ -40,8 +40,8 @@ fn linux_kind() -> &'static str {
 }
 
 /// Windows: geïnstalleerd via de installer (uninstall.exe staat naast Flashr). Anders = portable exe.
-/// (Vroeger keek dit naar een map "flashr-data"; de losse portable exe heeft die niet, en kreeg dan de installer.)
-fn installed_windows() -> bool {
+/// (Niet naar een map "flashr-data" kijken: die kan ontbreken als de map alleen-lezen is.)
+pub(crate) fn installed_windows() -> bool {
     std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("uninstall.exe").exists())).unwrap_or(false)
 }
 
@@ -62,7 +62,7 @@ pub fn cleanup_old() {
         std::thread::sleep(std::time::Duration::from_secs(2));
     });
 }
-fn old_path(e: &std::path::Path) -> std::path::PathBuf { let mut o = e.as_os_str().to_os_string(); o.push(".old"); o.into() }
+pub(crate) fn old_path(e: &std::path::Path) -> std::path::PathBuf { let mut o = e.as_os_str().to_os_string(); o.push(".old"); o.into() }
 
 /// Portable (exe of AppImage): nieuwe versie op de plek van de oude zetten en opnieuw starten.
 fn replace_self(app: &AppHandle, new: &std::path::Path) -> Result<String, String> {

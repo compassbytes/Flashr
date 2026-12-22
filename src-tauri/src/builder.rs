@@ -1393,10 +1393,10 @@ pub(crate) fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     }
 }
 
-/// Map waar Flashr de motor (Ventoy) en tijdelijke bestanden bewaart.
+/// Map waar Flashr de motor (Ventoy) en tijdelijke bestanden bewaart (portable op een USB-stick: op de pc).
 pub fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    match crate::portable::dir() {
-        Some(d) => Ok(d.join("cache")),
+    match crate::portable::cache_dir() {
+        Some(d) => Ok(d),
         None => app.path().app_cache_dir().map_err(|e| e.to_string()),
     }
 }

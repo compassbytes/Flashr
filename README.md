@@ -26,7 +26,7 @@ Get Flashr from [flashr.compassbytes.com](https://flashr.compassbytes.com) or fr
 - Windows 10 and 11: installer, or one portable `.exe`
 - Linux: `.rpm`, `.deb` and AppImage
 
-**Uninstall:** Windows Settings > Apps > Flashr, or remove the `flashr` package on Linux. The portable version is a single file you can delete. Saved downloads and settings can remain in your user folder.
+**Uninstall:** Windows Settings > Apps > Flashr, or remove the `flashr` package on Linux. For the portable version, delete the file and the `flashr-data` folder next to it. Saved downloads and settings can remain in your user folder.
 
 ## Before you start
 
