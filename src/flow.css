@@ -236,9 +236,9 @@ button.card:hover:not(:disabled) { transform: none; border-color: color-mix(in s
 .stick-splash { display: grid; place-items: center; animation: sp-in .75s cubic-bezier(.2, 1.1, .3, 1) backwards; } .stick-splash::before { display: none; }
 .stick-splash .stick-view { grid-area: 1 / 1; width: 510px; filter: drop-shadow(0 10px 8px rgba(5, 12, 30, .3)); } .stick-splash .sv-win { align-items: center; padding: 0; background: #070a10; border-radius: 16px; }
 .sp-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #0b63e5, #1fb6f0); border-radius: 16px; animation: sp-load 4.8s .5s ease-in-out forwards; }
-.sp-word { position: relative; display: flex; align-items: center; gap: 8px; margin: auto; } .sp-word svg { width: 38px; fill: #fff; } .sp-word img { height: 38px; filter: brightness(0) invert(1); }
+.sp-word { position: relative; display: flex; align-items: center; margin: auto; } .sp-word svg { width: 46px; margin-right: -9px; fill: #fff; } .sp-word img { height: 38px; filter: brightness(0) invert(1); }
 /* the text sits in the lip under the body of the stick */
-.sp-status { grid-area: 1 / 1; transform: translate(-20px, 75px); color: #fff; font: 600 11.5px/1 Inter; white-space: nowrap; pointer-events: none; }
+.sp-status { grid-area: 1 / 1; transform: translate(-20px, 75px); color: #fff; font: 600 11.5px/1 Inter, "Segoe UI", sans-serif; white-space: nowrap; pointer-events: none; }
 @keyframes sp-load { 10% { width: 12%; } 20% { width: 16%; } 32% { width: 37%; } 45% { width: 42%; } 58% { width: 66%; } 72% { width: 71%; } 86% { width: 93%; } 93% { width: 95%; } to { width: 100%; } }
 .stick-splash.leaving { animation: sp-out .45s cubic-bezier(.5, 0, .1, 1) both; } @keyframes sp-in { from { transform: translateX(150px); opacity: 0; } } @keyframes sp-out { to { transform: scale(1.3); opacity: 0; } }
 
