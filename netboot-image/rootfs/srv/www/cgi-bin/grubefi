@@ -1,0 +1,4 @@
+#!/bin/sh
+# GRUB met het IP van deze pc erin (vaste plek van 16 tekens): terugval als DHCP in GRUB niet lukt.
+F=/run/grubx64.efi; O=$(cat /lib/flashr/grub/cipoff)
+head -c $O $F; printf '%s________________' "$REMOTE_ADDR" | head -c 16; tail -c +$((O + 17)) $F

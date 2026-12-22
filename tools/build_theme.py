@@ -273,16 +273,17 @@ def background():
     # ---- kop + status-chip ----
     d.text(k(560, 262)[0:2], "What do you want to boot?", font=sora(44 * S), fill=NAVYC, anchor="ls")
     d.text(k(562, 304)[0:2], os.environ.get("FLASHR_SUB", "Everything on this stick, checked by Flashr."), font=reg(22 * S), fill=GREY, anchor="ls")
-    cw = 178
-    d.rounded_rectangle(k(1560, 222, 1560 + cw, 266), radius=22 * S, fill=CHIP, outline=CHIP_EDGE, width=2 * S)
-    d.ellipse(k(1577, 234, 1597, 254), fill=CHIP_DOT)
-    d.ellipse(k(1581, 238, 1593, 250), fill=(34, 179, 94))
+    cw = int(os.environ.get("FLASHR_CHIPW", "178"))  # netboot: bredere chip voor servernaam + IP
+    cx0 = 1738 - cw
+    d.rounded_rectangle(k(cx0, 222, cx0 + cw, 266), radius=22 * S, fill=CHIP, outline=CHIP_EDGE, width=2 * S)
+    d.ellipse(k(cx0 + 17, 234, cx0 + 37, 254), fill=CHIP_DOT)
+    d.ellipse(k(cx0 + 21, 238, cx0 + 33, 250), fill=(34, 179, 94))
     # stipjes rond de versie-chip, vervagend richting de kop (alleen in het bootmenu)
     dl = Image.new("RGBA", img.size, (0, 0, 0, 0))
     dd = ImageDraw.Draw(dl)
     for gx in range(1000, 1822, 22):
         for gy in range(176, 322, 22):
-            if 1550 <= gx <= 1748 and 212 <= gy <= 276: continue
+            if cx0 - 10 <= gx <= 1748 and 212 <= gy <= 276: continue
             f = max(0.0, (gx - 1000) / 820) ** 1.8 * (1 - abs(gy - 244) / 110)
             if f <= 0.02: continue
             dd.ellipse(k(gx - 2.2, gy - 2.2, gx + 2.2, gy + 2.2), fill=DOTS + (int(150 * f),))

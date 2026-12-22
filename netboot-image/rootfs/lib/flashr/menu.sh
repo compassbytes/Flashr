@@ -77,9 +77,40 @@ build_menu() {
   done < /run/isos
   ITEMS=$(grep -c . /run/items)
   write_ipxe
+  write_grub
+}
+# iPXE-regels om systeem $n te starten (variabelen uit de lus over /run/items)
+boot_lines() {
+  if [ "$kind" = sanboot ]; then
+    echo "sanboot --no-describe http://\${srv}/f/$n.iso || goto failed"
+  elif [ "$kind" = windows ]; then
+    . /srv/www/win/$n/paths
+    echo "kernel http://\${srv}/wimboot gui || goto failed"
+    echo "initrd --name winpeshl.ini http://\${srv}/win/$n/winpeshl.ini || goto failed"
+    echo "initrd --name flashr.cmd http://\${srv}/win/$n/flashr.cmd || goto failed"
+    echo "initrd --name BCD http://\${srv}/m/$n$BCD || goto failed"
+    echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI || goto failed"
+    echo "initrd --name boot.wim http://\${srv}/m/$n$WIM || goto failed"
+  else
+    il=""; j=0; for x in $i; do j=$((j+1)); il="$il initrd=i$j"; done
+    echo "kernel http://\${srv}/m/$n$k$il $a || goto failed"
+    j=0; for x in $i; do j=$((j+1)); echo "initrd --name i$j http://\${srv}/m/$n$x || goto failed"; done
+  fi
+}
+# Grootte en geschat geheugen (Ubuntu, Fedora en Debian live laden de ISO in het RAM)
+need_of() {
+  sz=$(stat -L -c %s /srv/www/f/$1.iso 2>/dev/null || echo 0)
+  awk -v s="$sz" -v kind="$2" -v a="$3" 'BEGIN { g = s / 1073741824; r = 0
+    if (kind == "windows") r = 4
+    else if (kind == "linux" && (a ~ / url=/ || a ~ /root=live:/)) r = g + 1.5
+    else if (kind == "linux" && (a ~ /fetch=/ || a ~ /archiso_http_srv=/)) r = g + 1
+    else if (kind == "linux" && a ~ /inst\.repo=/) r = 3
+    o = (g >= 1) ? sprintf("%.1f GB", g) : sprintf("%d MB", s / 1048576)
+    if (r > 0) { r = (r == int(r)) ? r : int(r) + 1; if (r < 2) r = 2; o = o ", " r " GB RAM" }
+    print o }'
 }
 write_ipxe() {
-  o=/srv/www/menu.ipxe
+  o=/srv/www/menu.ipxe; mkdir -p /srv/www/boot
   {
     echo '#!ipxe'
     echo "set srv $SRV"
@@ -105,7 +136,7 @@ write_ipxe() {
       echo "menu $(folder_title $fo)"
       grep "^$fo|" /run/items | while IFS='|' read -r _ name kind n k i a; do
         case $kind in
-          linux|windows) echo "item s$n $name" ;;
+          linux|windows) echo "item s$n $name   ($(need_of $n $kind "$a"))" ;;
           try) echo "item s$n $name  (may not work over the network)" ;;
           sanboot) echo "item s$n $name  (whole ISO, older PCs only)" ;;
         esac
@@ -114,23 +145,10 @@ write_ipxe() {
       echo 'choose sel || goto top'; echo 'goto ${sel}'
     done
     while IFS='|' read -r _ name kind n k i a; do
-      echo ":s$n"
-      if [ "$kind" = sanboot ]; then
-        echo "sanboot --no-describe http://\${srv}/f/$n.iso || goto failed"
-      elif [ "$kind" = windows ]; then
-        . /srv/www/win/$n/paths
-        echo "kernel http://\${srv}/wimboot gui || goto failed"
-        echo "initrd --name winpeshl.ini http://\${srv}/win/$n/winpeshl.ini || goto failed"
-        echo "initrd --name flashr.cmd http://\${srv}/win/$n/flashr.cmd || goto failed"
-        echo "initrd --name BCD http://\${srv}/m/$n$BCD || goto failed"
-        echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI || goto failed"
-        echo "initrd --name boot.wim http://\${srv}/m/$n$WIM || goto failed"
-      else
-        il=""; j=0; for x in $i; do j=$((j+1)); il="$il initrd=i$j"; done
-        echo "kernel http://\${srv}/m/$n$k$il $a || goto failed"
-        j=0; for x in $i; do j=$((j+1)); echo "initrd --name i$j http://\${srv}/m/$n$x || goto failed"; done
-      fi
-      echo 'boot || goto failed'
+      echo ":s$n"; boot_lines; echo 'boot || goto failed'
+      # los opstartscript per systeem, voor de keuze uit het grafische menu
+      { echo '#!ipxe'; echo "set srv $SRV"; boot_lines; echo 'boot || goto failed'; echo ':failed'
+        echo 'echo Starting failed. Press a key to go back to the menu.'; echo 'prompt'; echo "chain --replace http://$SRV/menu.ipxe"; } > /srv/www/boot/$n.ipxe
     done < /run/items
     echo ':failed'
     echo 'echo Starting failed. Press a key to go back to the menu.'

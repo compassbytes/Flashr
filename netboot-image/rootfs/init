@@ -9,6 +9,7 @@ exec </dev/tty1 >/dev/tty1 2>>/run/flashr.log
 . /lib/flashr/ui.sh
 . /lib/flashr/net.sh
 . /lib/flashr/menu.sh
+. /lib/flashr/gfx.sh
 CMDLINE=$(cat /proc/cmdline)
 case "$CMDLINE" in *flashr.hostnic*) (sleep 40; ip link set eth1 up; ip addr add 10.0.2.15/24 dev eth1) & ;; esac
 case "$CMDLINE" in *flashr.debug*) setsid sh -c 'exec sh </dev/tty2 >/dev/tty2 2>&1' & ;; esac

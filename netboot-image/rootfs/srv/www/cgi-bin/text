@@ -1,0 +1,3 @@
+#!/bin/sh
+. /run/srv; ip=$REMOTE_ADDR; rm -f /run/gtry/$ip
+printf '#!ipxe\nchain --replace http://%s/menu.ipxe\n' "$S"

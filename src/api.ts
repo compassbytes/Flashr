@@ -512,7 +512,7 @@ export interface NbSession { ip: string; name: string; start: number; secs: numb
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
 export interface NbIface { name: string; ip: string }
 export interface NbStart { ip: string; iface: string | null; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
-export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string> }
+export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look?: string }
 export interface NbHealth { free: number | null; portFree: boolean; cache: string }
 export interface NbWin { product: "win10" | "win11"; lang: string }
 

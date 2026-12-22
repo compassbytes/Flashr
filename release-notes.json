@@ -1,32 +1,32 @@
 {
   "en": [
-    "Netboot is sturdier: odd network requests can no longer stop the server, and only files from the offered ISOs can be fetched.",
-    "The netboot log explains why a PC gets stuck (Secure Boot, another boot server, 32-bit UEFI).",
-    "A failed graphical menu retries once in a safe screen mode."
+    "Fixed: Linux picked in the graphical netboot menu crashed on UEFI PCs.",
+    "The netboot menu can be Light, Dark or Navy and shows size, memory, server name and address.",
+    "Netboot is sturdier and the log explains why a PC gets stuck."
   ],
   "nl": [
-    "Netboot is steviger: rare netwerkverzoeken laten de server niet meer stoppen en alleen bestanden uit de aangeboden ISO's zijn op te halen.",
-    "Het netboot-logboek legt uit waarom een pc blijft hangen (Secure Boot, andere bootserver, 32-bit UEFI).",
-    "Mislukt het grafische menu, dan probeert Flashr het eerst nog eens in een veilige schermstand."
+    "Opgelost: Linux gekozen in het grafische netboot-menu liep vast op UEFI-pc's.",
+    "Het netboot-menu kan Licht, Donker of Navy zijn en toont grootte, geheugen, servernaam en adres.",
+    "Netboot is steviger en het logboek legt uit waarom een pc blijft hangen."
   ],
   "de": [
-    "Netboot ist robuster: seltsame Netzwerkanfragen stoppen den Server nicht mehr, und nur Dateien aus den angebotenen ISOs sind abrufbar.",
-    "Das Netboot-Protokoll erklärt, warum ein PC hängt (Secure Boot, anderer Bootserver, 32-Bit-UEFI).",
-    "Klappt das grafische Menü nicht, versucht Flashr es einmal im sicheren Bildmodus."
+    "Behoben: Linux aus dem grafischen Netboot-Menü stürzte auf UEFI-PCs ab.",
+    "Das Netboot-Menü gibt es in Hell, Dunkel oder Navy, mit Größe, Speicher, Servername und Adresse.",
+    "Netboot ist robuster und das Protokoll erklärt, warum ein PC hängt."
   ],
   "fr": [
-    "Netboot est plus solide : des requêtes étranges n'arrêtent plus le serveur, et seuls les fichiers des ISO proposées sont accessibles.",
-    "Le journal Netboot explique pourquoi un PC bloque (Secure Boot, autre serveur, UEFI 32 bits).",
-    "Si le menu graphique échoue, Flashr réessaie une fois en mode d'affichage sûr."
+    "Corrigé : Linux choisi dans le menu Netboot graphique plantait sur les PC UEFI.",
+    "Le menu Netboot existe en Clair, Sombre ou Navy et affiche taille, mémoire, nom et adresse du serveur.",
+    "Netboot est plus solide et le journal explique pourquoi un PC bloque."
   ],
   "es": [
-    "Netboot es más robusto: peticiones raras ya no detienen el servidor y solo se pueden pedir archivos de las ISO ofrecidas.",
-    "El registro de Netboot explica por qué se queda un PC (Secure Boot, otro servidor, UEFI de 32 bits).",
-    "Si falla el menú gráfico, Flashr lo intenta una vez en un modo de pantalla seguro."
+    "Corregido: Linux elegido en el menú gráfico de Netboot fallaba en PC con UEFI.",
+    "El menú de Netboot puede ser Claro, Oscuro o Navy y muestra tamaño, memoria, nombre y dirección del servidor.",
+    "Netboot es más robusto y el registro explica por qué se queda un PC."
   ],
   "it": [
-    "Netboot è più solido: richieste strane non fermano più il server e si possono scaricare solo file delle ISO offerte.",
-    "Il registro Netboot spiega perché un PC si blocca (Secure Boot, altro server, UEFI a 32 bit).",
-    "Se il menu grafico non va, Flashr riprova una volta in una modalità video sicura."
+    "Risolto: Linux scelto nel menu grafico Netboot si bloccava sui PC UEFI.",
+    "Il menu Netboot può essere Chiaro, Scuro o Navy e mostra dimensione, memoria, nome e indirizzo del server.",
+    "Netboot è più solido e il registro spiega perché un PC si blocca."
   ]
 }

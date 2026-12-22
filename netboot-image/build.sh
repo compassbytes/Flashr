@@ -24,11 +24,20 @@ for d in rtl_nic tigon bnx2 bnx2x; do [ -d $W/fw/lib/firmware/$d ] && cp -r $W/f
 # lettertypes (groot voor hoge resolutie)
 zcat /usr/share/consolefonts/Uni2-TerminusBold32x16.psf.gz > $R/lib/flashr/font32.psf
 zcat /usr/share/consolefonts/Uni2-TerminusBold24x12.psf.gz > $R/lib/flashr/font24.psf
+# eigen kleine webserver (rustup target add x86_64-unknown-linux-musl)
+rustc -O -C panic=abort -C strip=symbols --edition 2021 --target x86_64-unknown-linux-musl $S/httpd.rs -o $R/bin/flashr-httpd
 # iPXE en menu-achtergrond
-cp $W/ipxe-src/src/bin/undionly.kpxe $W/ipxe-src/src/bin-x86_64-efi/ipxe.efi $W/ipxe-src/src/bin-x86_64-efi/snponly.efi $R/lib/flashr/ipxe/
+# zelfde iPXE en GRUB als de app (src-tauri/netboot), plus achtergronden en kleine letters voor het grafische menu
+N=$S/../src-tauri/netboot
+cp $N/undionly.kpxe $N/ipxe.efi $N/snponly.efi $R/lib/flashr/ipxe/
+mkdir -p $R/lib/flashr/grub
+cp $N/grubx64.efi $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $R/lib/flashr/grub/
+for s in light dark navy; do cp $N/grub-bg-$s.png $R/lib/flashr/grub/bg-$s.png; done
+grep -obUa FLASHRSRV_______________ $N/grubx64.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/srvoff
+grep -obUa FLASHRCIP_______ $N/grubx64.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/cipoff
 mkdir -p $R/srv/www; cp $S/assets/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot
 sed -i 's/\r*$/\r/' $R/lib/flashr/flashr.cmd
-chmod +x $R/init $R/lib/flashr/*.sh
+chmod +x $R/init $R/lib/flashr/*.sh $R/srv/www/cgi-bin/*
 # ISO
 I=$W/iso; rm -rf $I; mkdir -p $I/boot/grub
 cp $W/kroot/boot/vmlinuz-$V $I/boot/vmlinuz

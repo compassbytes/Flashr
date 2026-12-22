@@ -1,0 +1,10 @@
+#!/bin/sh
+# Schermstand per pc: mislukte het eerder, dan 1024x768 met kleinere letters.
+f=$(cat /run/gfail/$REMOTE_ADDR 2>/dev/null || echo 0)
+if [ "$f" -ge 1 ]; then
+  for x in inter-regular-16 inter-semibold-16 inter-regular-13; do echo "loadfont (http,\$srv)/grub/theme/nb/$x.pf2"; done
+  echo 'set gfxmode=1024x768,800x600,auto'; t=safe.txt
+else
+  echo 'set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto'; t=theme.txt
+fi
+echo 'terminal_output gfxterm'; echo "set theme=(http,\$srv)/grub/theme/$t"; echo 'export theme'

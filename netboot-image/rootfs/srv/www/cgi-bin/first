@@ -1,0 +1,26 @@
+#!/bin/sh
+# Eerste script voor iPXE: gekozen systeem starten, anders het grafische menu (of het tekstmenu).
+. /run/srv; ip=$REMOTE_ADDR; mkdir -p /run/pick /run/gtry /run/gfail
+echo '#!ipxe'
+if [ -f /run/pick/$ip ]; then
+  n=$(cat /run/pick/$ip); rm -f /run/pick/$ip /run/gtry/$ip
+  case $n in local) echo 'exit' ;; *) echo "chain --replace http://$S/boot/$n.ipxe" ;; esac; exit 0
+fi
+if [ -f /run/gtry/$ip ]; then
+  rm -f /run/gtry/$ip; f=$(( $(cat /run/gfail/$ip 2>/dev/null || echo 0) + 1 )); echo $f > /run/gfail/$ip
+  echo "gfx: $ip graphical menu did not work ($f)" >> /run/flashr.log
+fi
+f=$(cat /run/gfail/$ip 2>/dev/null || echo 0)
+if [ "$f" -ge 2 ] || [ ! -f /srv/www/grub/menu.cfg ]; then echo "chain --replace http://$S/menu.ipxe"; exit 0; fi
+: > /run/gtry/$ip
+cat <<E
+prompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||
+iseq \${platform} efi || goto bios
+chain --autofree http://$S/cgi-bin/grubefi ||
+chain --replace http://$S/cgi-bin/first
+:text
+chain --replace http://$S/cgi-bin/text
+:bios
+iseq \${platform} pcbios && set netX.dhcp/next-server $S ; iseq \${platform} pcbios && set netX/next-server $S ; iseq \${platform} pcbios && chain --replace http://$S/grub/core.0 ||
+chain --replace http://$S/cgi-bin/text
+E

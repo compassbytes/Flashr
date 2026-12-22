@@ -17,7 +17,10 @@ static SNP_EFI: &[u8] = include_bytes!("../netboot/snponly.efi");
 static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
 static BG: &[u8] = include_bytes!("../netboot/bg.png");
 static GRUB_EFI: &[u8] = include_bytes!("../netboot/grubx64.efi");
-static GRUB_BG: &[u8] = include_bytes!("../netboot/grub-bg.png");
+static GRUB_BG: [&[u8]; 3] = [include_bytes!("../netboot/grub-bg-light.png"), include_bytes!("../netboot/grub-bg-dark.png"), include_bytes!("../netboot/grub-bg-navy.png")];
+/// Kleinere letters voor de veilige schermstand (1024x768).
+static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!("../netboot/fonts/inter-regular-16.pf2")),
+    ("inter-semibold-16.pf2", include_bytes!("../netboot/fonts/inter-semibold-16.pf2")), ("inter-regular-13.pf2", include_bytes!("../netboot/fonts/inter-regular-13.pf2"))];
 static GRUB_PXE: &[u8] = include_bytes!("../netboot/core.0");
 static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
 
@@ -47,6 +50,8 @@ struct Opts {
     #[serde(default)] autos: HashMap<String, usize>,
     /// Per pc (IP) het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
     #[serde(default)] styles: HashMap<String, String>,
+    /// Uiterlijk van het grafische menu: "light", "dark" (grafiet) of "navy", zoals op een stick.
+    #[serde(default)] look: String,
 }
 #[derive(Deserialize, Clone)]
 struct CItem { name: String, folder: String, #[serde(default)] path: Option<String>, #[serde(default)] size: u64, #[serde(default)] windows: bool,
@@ -776,14 +781,13 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "grub/menu.cfg" { return send_bytes(c, "text/plain", grub_menu(s, peer).as_bytes(), head); }
     if p == "ipxe.lkrn" { return send_bytes(c, "application/octet-stream", IPXE_LKRN, head); }
     if p == "ipxe.efi" { return send_bytes(c, "application/octet-stream", IPXE_EFI, head); }
-    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", GRUB_BG, head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
+    if let Some(f) = p.strip_prefix("grub/theme/nb/") {
+        return match SAFE_FONTS.iter().find(|x| x.0 == f) { Some(x) => send_bytes(c, "application/octet-stream", x.1, head), None => not_found(c) };
+    }
+    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", GRUB_BG[look_idx(s)], head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
     if let Some(t) = p.strip_prefix("grub/theme/") {
-        let Some(f) = crate::builder::THEME.get_file(t) else { return not_found(c) };
-        if t == "theme.txt" {
-            let txt = String::from_utf8_lossy(f.contents()).replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back")
-                .replace("@VTOY_MEM_DISK@", "").replace("Flashr @FLASHR_VERSION@", "Flashr network").replace("@FLASHR_VERSION@", "network");
-            return send_bytes(c, "text/plain", txt.as_bytes(), head);
-        }
+        let Some(f) = theme_dir(s).get_file(t) else { return not_found(c) };
+        if t == "theme.txt" { return send_bytes(c, "text/plain", net_theme(s, peer, &String::from_utf8_lossy(f.contents())).as_bytes(), head); }
         return send_bytes(c, "application/octet-stream", f.contents(), head);
     }
     if let Some(n) = p.strip_prefix("pick/").and_then(|x| x.parse::<usize>().ok()) {
@@ -898,7 +902,7 @@ fn menu(s: &Srv, peer: &str) -> String {
     let label = |i: usize, x: &Item| -> String {
         let n = clean(&x.c.name);
         match &x.st {
-            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"), _ => n },
+            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (server is downloading it: {:.0}%)", p * 100.0),
             _ if x.c.path.is_none() => format!("{n}  (server downloads it first, {})", gb(x.c.size)),
             _ => { let _ = i; n }
@@ -995,6 +999,7 @@ fn drop_log(s: &Srv, m: String) {
 
 /// Eerste script voor iPXE: heeft deze pc net iets gekozen in het grafische menu, dan dat starten;
 /// anders het grafische menu laden (lukt dat niet: het tekstmenu).
+/// --autofree: anders blijft GRUB als los bestand in iPXE staan en plakt die het voor de initrd (kernel panic).
 fn first_script(s: &Srv, peer: &str) -> String {
     let srv = s.srv();
     if let Some(t) = pick_script(s, peer) { return t; }
@@ -1015,7 +1020,7 @@ fn first_script(s: &Srv, peer: &str) -> String {
     s.gstage.lock().unwrap().remove(peer);
     if style == "text" || (style != "gfx" && s.textonly.lock().unwrap().contains(peer)) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
     let ip = srv.split(':').next().unwrap_or("");
-    format!("#!ipxe\nprompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||\niseq ${{platform}} efi || goto bios\nchain http://{srv}/grub/grubx64.efi ||\nchain --replace http://{srv}/after.ipxe\n:text\nchain --replace http://{srv}/menu.ipxe\n:bios\niseq ${{platform}} pcbios && set netX.dhcp/next-server {ip} ; iseq ${{platform}} pcbios && set netX/next-server {ip} ; iseq ${{platform}} pcbios && chain --replace http://{srv}/grub/core.0 ||\nchain --replace http://{srv}/menu.ipxe\n")
+    format!("#!ipxe\nprompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||\niseq ${{platform}} efi || goto bios\nchain --autofree http://{srv}/grub/grubx64.efi ||\nchain --replace http://{srv}/after.ipxe\n:text\nchain --replace http://{srv}/menu.ipxe\n:bios\niseq ${{platform}} pcbios && set netX.dhcp/next-server {ip} ; iseq ${{platform}} pcbios && set netX/next-server {ip} ; iseq ${{platform}} pcbios && chain --replace http://{srv}/grub/core.0 ||\nchain --replace http://{srv}/menu.ipxe\n")
 }
 
 /// Keuze die deze pc net in het grafische menu maakte (max 3 min oud).
@@ -1052,6 +1057,47 @@ fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
     s.cfg.default.filter(|d| *d < len).map(|d| (d, s.cfg.timeout))
 }
 
+fn look_idx(s: &Srv) -> usize { match s.opts.lock().unwrap().look.as_str() { "dark" => 1, "navy" => 2, _ => 0 } }
+fn theme_dir(s: &Srv) -> &'static include_dir::Dir<'static> {
+    match look_idx(s) { 1 => &crate::builder::THEME_DARK, 2 => &crate::builder::THEME_NAVY, _ => &crate::builder::THEME }
+}
+fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
+
+/// Stickthema voor het netwerk: servernaam + IP in de chip, en in de veilige schermstand kleiner.
+fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
+    let safe = safe_gfx(s, peer);
+    let host: String = gq(&s.host).chars().take(10).collect();
+    let chip = if safe || host.is_empty() { s.cfg.ip.to_string() } else { format!("{host}  {}", s.cfg.ip) };
+    let mut t = txt.replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back").replace("@VTOY_MEM_DISK@", "")
+        .replace("left = 83%+12", "left = 75%+43").replace("width = 196", "width = 250").replace("Flashr @FLASHR_VERSION@", &chip);
+    if safe {
+        for (a, b) in [("Inter Regular 24", "Inter Regular 16"), ("Inter SemiBold Regular 24", "Inter SemiBold Regular 16"), ("Inter Regular 18", "Inter Regular 13"),
+            ("item_height = 48", "item_height = 32"), ("item_padding = 14", "item_padding = 6"), ("item_spacing = 22", "item_spacing = 24"),
+            ("icon_width = 44", "icon_width = 28"), ("icon_height = 44", "icon_height = 28"), ("item_icon_space = 18", "item_icon_space = 10"), ("height = 34", "height = 22")] {
+            t = t.replace(a, b);
+        }
+    }
+    t
+}
+
+/// Grootte en geschat geheugen: Ubuntu, Fedora en Debian live laden (een deel van) de ISO in het RAM.
+fn need(x: &Item) -> String {
+    let (size, ram) = match &x.st {
+        St::Ready(r) => (r.size, match &r.boot {
+            Boot::Linux { args, .. } if args.contains(" url=") || args.contains("root=live:") => Some(r.size as f64 / 1073741824.0 + 1.5),
+            Boot::Linux { args, .. } if args.contains("fetch=") || args.contains("archiso_http_srv=") => Some(r.size as f64 / 1073741824.0 + 1.0),
+            Boot::Linux { args, .. } if args.contains("inst.repo=") => Some(3.0),
+            Boot::Windows { .. } => Some(4.0),
+            Boot::WinPe { .. } => Some(2.0),
+            _ => None,
+        }),
+        _ => (x.c.size, None),
+    };
+    let mut o = if size > 0 { gb(size) } else { String::new() };
+    if let Some(r) = ram { o += &format!("{}{} GB RAM", if o.is_empty() { "" } else { ", " }, r.ceil().max(2.0) as u64); }
+    o
+}
+
 fn gq(t: &str) -> String { t.chars().filter(|c| !"\"\\$`'\n\r{}".contains(*c)).collect() }
 
 fn grub_menu(s: &Srv, peer: &str) -> String {
@@ -1068,7 +1114,8 @@ fn grub_menu(s: &Srv, peer: &str) -> String {
         o += &format!("loadfont (http,$srv)/grub/theme/{}\n", f.path().display());
     }
     // Mislukte het eerder op deze pc, dan een veilige schermstand (geen wissel naar hoge resolutie).
-    let safe = s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0;
+    let safe = safe_gfx(s, peer);
+    if safe { for (f, _) in SAFE_FONTS { o += &format!("loadfont (http,$srv)/grub/theme/nb/{f}\n"); } }
     o += if safe { "set gfxmode=1024x768,800x600,auto\n" } else { "set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto\n" };
     o += "terminal_output gfxterm\ncat (http,$srv)/grub/stage/gfx\nset theme=(http,$srv)/grub/theme/theme.txt\nexport theme\n";
     let dt = default_for(s, peer, it.len());
@@ -1083,7 +1130,7 @@ fn grub_menu(s: &Srv, peer: &str) -> String {
     let label = |x: &Item| -> String {
         let n = gq(&x.c.name);
         match &x.st {
-            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs)"), _ => n },
+            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (downloading {:.0}%)", p * 100.0),
             _ if x.c.path.is_none() => format!("{n}  (downloads first, {})", gb(x.c.size)),
             _ => n,

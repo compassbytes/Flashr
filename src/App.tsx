@@ -3264,10 +3264,10 @@ function LibraryCard({ catalog }: { catalog: Catalog }) {
 
 /* ---------- Netboot: deze pc als netwerkserver (zoals een serverpaneel) ---------- */
 type NbPrefs = { nic: string; port: number; whole: boolean; hidden: string[]; def: string | null; timeout: number; macs: string; fw: boolean; disk: string | null; notify: api.NbNotify; win: api.NbWin[];
-  favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles?: Record<string, string>; stopAfter: number; winSet?: boolean };
+  favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles?: Record<string, string>; look?: string; stopAfter: number; winSet?: boolean };
 const NB_DEF: NbPrefs = { nic: "", port: 8080, whole: true, hidden: [], def: null, timeout: 10, macs: "", fw: true, disk: null, notify: { boot: true, dl: true, stuck: true }, win: [],
   favs: [], pin: "", banner: "", paused: false, autos: {}, stopAfter: 0 };
-const nbMenuOf = (p: NbPrefs): api.NbMenu => ({ favs: p.favs, pin: p.pin, banner: p.banner, paused: p.paused, autos: p.autos, styles: p.styles ?? {} });
+const nbMenuOf = (p: NbPrefs): api.NbMenu => ({ favs: p.favs, pin: p.pin, banner: p.banner, paused: p.paused, autos: p.autos, styles: p.styles ?? {}, look: p.look ?? "light" });
 const NB_WIN_LANG: Record<string, string> = { nl: "Dutch", de: "German", fr: "French", es: "Spanish", it: "Italian", en: "English International" };
 const nbPrefs = (): NbPrefs => {
   let v: NbPrefs; try { v = { ...NB_DEF, ...JSON.parse(localStorage.getItem("flashr-nb") ?? "{}") }; } catch { v = { ...NB_DEF }; }
@@ -3594,6 +3594,8 @@ function NbControl(p: { st: api.NbState | null; pr: NbPrefs; set: (x: Partial<Nb
         <div className="nb-row"><div className="grow"><strong>{n.pause}</strong><span className="muted small">{n.pauseSub}</span></div>
           <button className={"switch" + (pr.paused ? " on" : "")} aria-pressed={pr.paused} onClick={() => set({ paused: !pr.paused })}><span /></button></div>
         <label className="nb-field">{n.banner}<input maxLength={80} placeholder={n.bannerPh} value={pr.banner} onChange={(e) => set({ banner: e.target.value })} /></label>
+        <label className="nb-field">{t.bsTitle}<select value={pr.look ?? "light"} onChange={(e) => set({ look: e.target.value })}>
+          {(["light", "dark", "navy"] as const).map((k) => <option key={k} value={k}>{k === "light" ? t.bsLight : k === "dark" ? t.bsDark : t.bsNavy}</option>)}</select></label>
         <label className="nb-field">{n.pinT}<span className="muted small">{n.pinSub}</span><input maxLength={12} placeholder={n.pinPh} value={pr.pin} onChange={(e) => set({ pin: e.target.value.replace(/[^a-zA-Z0-9]/g, "") })} /></label>
         <label className="nb-field">{n.autoT}<span className="muted small">{n.autoSub}</span>
           <select value={pr.stopAfter} onChange={(e) => { const m = Number(e.target.value); set({ stopAfter: m }); if (st?.running) api.nbStopAfter(m); }}>

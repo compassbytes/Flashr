@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub(crate) static THEME: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr");
-static THEME_DARK: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-dark");
-static THEME_NAVY: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-navy");
+pub(crate) static THEME_DARK: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-dark");
+pub(crate) static THEME_NAVY: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-navy");
 const STYLES: [&str; 3] = ["light", "dark", "navy"];
 fn norm_style(s: &str) -> &'static str { STYLES.iter().find(|x| **x == s).copied().unwrap_or("light") }
 

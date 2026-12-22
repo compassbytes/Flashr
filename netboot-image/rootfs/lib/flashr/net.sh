@@ -49,6 +49,8 @@ net_up() {
 }
 start_services() {
   cp /lib/flashr/ipxe/* /srv/tftp/
+  # iPXE haalt eerst flashr.ipxe via TFTP: dat kiest grafisch menu, tekstmenu of het gekozen systeem
+  printf '#!ipxe\nchain --replace http://${flashr-srv}/cgi-bin/first\n' > /srv/tftp/flashr.ipxe
   {
     echo "port=0"; echo "interface=$IF"; echo "bind-interfaces"
     echo "log-dhcp"; echo "log-facility=/run/dnsmasq.log"; echo "dhcp-leasefile=/run/dnsmasq.leases"
@@ -66,7 +68,8 @@ start_services() {
       echo "dhcp-boot=tag:efi64,snponly.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
     fi
   } > /run/dnsmasq.conf
-  sed -i "s/@SRV@/$IP/g" /srv/www/menu.ipxe /srv/www/win/*/flashr.cmd 2>/dev/null
+  sed -i "s/@SRV@/$IP/g" /srv/www/menu.ipxe /srv/www/boot/*.ipxe /srv/www/win/*/flashr.cmd 2>/dev/null
+  gfx_start
   # Windows-installaties: ISO's als alleen-lezen netwerkmap (ksmbd), gebruiker flashr/flashr
   if [ -s /run/ksmbd-shares.conf ]; then
     mkdir -p /etc/ksmbd
@@ -77,16 +80,16 @@ start_services() {
     ksmbd.mountd >>/run/flashr.log 2>&1
   fi
   dnsmasq -C /run/dnsmasq.conf --pid-file=/run/dnsmasq.pid >>/run/flashr.log 2>&1
-  httpd -f -vv -p 80 -h /srv/www 2>>/run/httpd.log &
+  flashr-httpd 80 /srv/www 2>>/run/httpd.log &
 }
-stop_all() { ksmbd.control -s 2>/dev/null; kill $(cat /run/dnsmasq.pid 2>/dev/null) 2>/dev/null; killall httpd 2>/dev/null; umount /srv/smb/* /srv/www/m/* 2>/dev/null; umount /stick 2>/dev/null; }
+stop_all() { ksmbd.control -s 2>/dev/null; kill $(cat /run/dnsmasq.pid 2>/dev/null) 2>/dev/null; killall flashr-httpd 2>/dev/null; umount /srv/smb/* /srv/www/m/* 2>/dev/null; umount /stick 2>/dev/null; }
 # Verbonden pc's: IP + wat ze aan het opstarten zijn (uit het HTTP-logboek).
 clients_list() {
   [ -f /run/httpd.log ] || return 0
   sed -n 's/^\[*\(::ffff:\)*\([0-9.]*\)\]*:[0-9]*: url:\([^ ?]*\).*/\2 \3/p' /run/httpd.log | awk -v names=/run/names '
     BEGIN { while ((getline l < names) > 0) { split(l, a, "|"); nm[a[1]] = a[2] } }
     { ip=$1; u=$2; w=""
-      if (u ~ /^\/menu\.ipxe/) w="In the Flashr menu"
+      if (u ~ /^\/(menu\.ipxe|cgi-bin\/first|grub\/menu)/) w="In the Flashr menu"
       else if (u ~ /^\/(m|f)\/[0-9]+/) { split(u, p, "/"); w="Starting " nm[p[3]] }
       if (w != "") { if (!(ip in last)) order[++k]=ip; last[ip]=w } }
     END { for (i=1;i<=k;i++) print order[i] "|" last[order[i]] }'
