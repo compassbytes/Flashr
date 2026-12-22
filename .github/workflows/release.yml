@@ -193,4 +193,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" release/* --draft --verify-tag --title "Flashr ${TAG#v}" --generate-notes
+        run: |
+          V="${TAG#v}"
+          {
+            python3 -c 'import json; print("\n".join("- " + x for x in json.load(open("release-notes.json"))["en"]))'
+            printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer) or `Flashr-%s-portable.exe`\n' "$V" "$V"
+            printf '**Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Mint, Debian) or `.AppImage`\n'
+            printf '\n## SHA-256\n\nCompare a download with `Get-FileHash <file>` (Windows) or `sha256sum <file>` (Linux).\n\n```\n'
+            grep -v ' version.json$' release/SHA256SUMS.txt
+            printf '```\n'
+          } > /tmp/notes.md
+          gh release create "$TAG" release/* --draft --verify-tag --title "Flashr $V" --notes-file /tmp/notes.md
