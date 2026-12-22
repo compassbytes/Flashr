@@ -78,12 +78,12 @@
     <release version="0.2.4" date="2026-12-22">
       <description>
         <ul>
-          <li>30 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.</li>
-          <li xml:lang="nl">30 nieuwe systemen en tools, zoals Pop!_OS, Tails, MX Linux, CachyOS, OPNsense en Memtest86+.</li>
-          <li xml:lang="de">30 neue Systeme und Tools, etwa Pop!_OS, Tails, MX Linux, CachyOS, OPNsense und Memtest86+.</li>
-          <li xml:lang="fr">30 nouveaux systèmes et outils, dont Pop!_OS, Tails, MX Linux, CachyOS, OPNsense et Memtest86+.</li>
-          <li xml:lang="es">30 sistemas y herramientas nuevos, como Pop!_OS, Tails, MX Linux, CachyOS, OPNsense y Memtest86+.</li>
-          <li xml:lang="it">30 nuovi sistemi e strumenti, come Pop!_OS, Tails, MX Linux, CachyOS, OPNsense e Memtest86+.</li>
+          <li>27 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.</li>
+          <li xml:lang="nl">27 nieuwe systemen en tools, zoals Pop!_OS, Tails, MX Linux, CachyOS, OPNsense en Memtest86+.</li>
+          <li xml:lang="de">27 neue Systeme und Tools, etwa Pop!_OS, Tails, MX Linux, CachyOS, OPNsense und Memtest86+.</li>
+          <li xml:lang="fr">27 nouveaux systèmes et outils, dont Pop!_OS, Tails, MX Linux, CachyOS, OPNsense et Memtest86+.</li>
+          <li xml:lang="es">27 sistemas y herramientas nuevos, como Pop!_OS, Tails, MX Linux, CachyOS, OPNsense y Memtest86+.</li>
+          <li xml:lang="it">27 nuovi sistemi e strumenti, come Pop!_OS, Tails, MX Linux, CachyOS, OPNsense e Memtest86+.</li>
           <li>Windows can now go to your offline folder too, and a red badge on About tells you about a new version.</li>
           <li xml:lang="nl">Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.</li>
           <li xml:lang="de">Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.</li>

@@ -1634,22 +1634,6 @@
       "color": "#478061"
     },
     {
-      "id": "gentoo",
-      "name": "Gentoo LiveGUI",
-      "version": "weekly",
-      "category": "os",
-      "group": "Desktop",
-      "summary": "Build your own system from source. Get the live ISO there, then add it as your own.",
-      "sizeBytes": 4785143808,
-      "url": "https://www.gentoo.org/downloads/",
-      "sha256": "",
-      "manual": "https://www.gentoo.org/downloads/",
-      "file": "gentoo-livegui-amd64.iso",
-      "license": "Open source (GPL and others)",
-      "homepage": "https://www.gentoo.org",
-      "color": "#54487A"
-    },
-    {
       "id": "cachyos",
       "name": "CachyOS",
       "version": "261123",
@@ -1908,22 +1892,6 @@
       "color": "#48B9C7"
     },
     {
-      "id": "elementary",
-      "name": "elementary OS",
-      "version": "8.1",
-      "category": "os",
-      "group": "Desktop",
-      "summary": "Calm, polished desktop. Get the ISO on their site, then add it as your own.",
-      "sizeBytes": 0,
-      "url": "https://elementary.io",
-      "sha256": "",
-      "manual": "https://elementary.io",
-      "file": "elementaryos-8.1-stable-amd64.20260219.iso",
-      "license": "Open source (GPL and others)",
-      "homepage": "https://elementary.io",
-      "color": "#64BAFF"
-    },
-    {
       "id": "tails",
       "name": "Tails",
       "version": "7.19.1",
@@ -2016,22 +1984,6 @@
       "license": "Open source (MIT)",
       "homepage": "https://www.haiku-os.org",
       "color": "#2F6DB5"
-    },
-    {
-      "id": "winserver2025",
-      "name": "Windows Server 2025 (evaluation)",
-      "version": "2025",
-      "category": "os",
-      "group": "Server & NAS",
-      "summary": "Free 180-day trial from Microsoft. Download it there, then add the ISO.",
-      "sizeBytes": 0,
-      "url": "https://www.microsoft.com/en-us/evalcenter/download-windows-server-2025",
-      "sha256": "",
-      "manual": "https://www.microsoft.com/en-us/evalcenter/download-windows-server-2025",
-      "file": "WindowsServer2025-eval.iso",
-      "license": "Microsoft evaluation licence",
-      "homepage": "https://www.microsoft.com/en-us/evalcenter/evaluate-windows-server-2025",
-      "color": "#0078D4"
     }
   ]
 }

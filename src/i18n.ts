@@ -496,9 +496,6 @@ const nl: Strings = {
   sum: {
     memtest86plus: "Test je geheugen op fouten. Laat minstens één volledige ronde lopen.",
     ubcd: "Grote verzameling hardwaretests voor oudere pc's. Alleen BIOS-start.",
-    gentoo: "Bouw je eigen systeem vanaf de broncode. Haal de live-ISO daar op en voeg hem toe als eigen bestand.",
-    elementary: "Rustige, verzorgde desktop. Haal de ISO op hun site en voeg hem toe als eigen bestand.",
-    winserver2025: "Gratis proefversie van 180 dagen van Microsoft. Download hem daar en voeg de ISO toe.",
     "supergrub2": "Vindt en start de systemen op je schijf als de eigen opstartlader van de pc kapot is.",
     "bootrepair": "Repareert GRUB- en Windows-opstartproblemen, meestal met één klik.",
     "rescatux": "Stap-voor-stap hulp: GRUB of Windows-opstart repareren en een vergeten Windows- of Linux-wachtwoord op je eigen pc resetten.",
@@ -750,9 +747,6 @@ const de: Strings = {
   sum: {
     memtest86plus: "Prüft den Arbeitsspeicher auf Fehler. Mindestens einen vollen Durchlauf abwarten.",
     ubcd: "Große Sammlung von Hardwaretests für ältere PCs. Nur BIOS-Start.",
-    gentoo: "Baue dein eigenes System aus dem Quellcode. Hol die Live-ISO dort und füge sie als eigene Datei hinzu.",
-    elementary: "Ruhiger, gepflegter Desktop. Hol die ISO auf deren Seite und füge sie als eigene Datei hinzu.",
-    winserver2025: "Kostenlose 180-Tage-Testversion von Microsoft. Dort herunterladen und die ISO hinzufügen.",
     "supergrub2": "Findet und startet die Systeme auf deiner Platte, wenn der Bootloader kaputt ist.",
     "bootrepair": "Repariert GRUB- und Windows-Startprobleme, meist mit einem Klick.",
     "rescatux": "Assistent: GRUB oder Windows-Start reparieren und ein vergessenes Windows- oder Linux-Passwort am eigenen PC zurücksetzen.",
@@ -1004,9 +998,6 @@ const fr: Strings = {
   sum: {
     memtest86plus: "Teste la mémoire. Laissez au moins une passe complète se terminer.",
     ubcd: "Grande collection de tests matériels pour les PC anciens. Démarrage BIOS uniquement.",
-    gentoo: "Construisez votre système depuis les sources. Récupérez l’ISO live sur leur site, puis ajoutez-la comme fichier personnel.",
-    elementary: "Bureau calme et soigné. Récupérez l’ISO sur leur site, puis ajoutez-la comme fichier personnel.",
-    winserver2025: "Version d’essai gratuite de 180 jours de Microsoft. Téléchargez-la là-bas, puis ajoutez l’ISO.",
     "supergrub2": "Trouve et démarre les systèmes du disque quand le chargeur de démarrage est cassé.",
     "bootrepair": "Répare les problèmes de démarrage GRUB et Windows, souvent en un clic.",
     "rescatux": "Assistant : réparer GRUB ou le démarrage Windows, et réinitialiser un mot de passe Windows ou Linux oublié sur votre PC.",
@@ -1258,9 +1249,6 @@ const es: Strings = {
   sum: {
     memtest86plus: "Comprueba la memoria en busca de fallos. Deja terminar al menos una pasada completa.",
     ubcd: "Gran colección de pruebas de hardware para PC antiguos. Solo arranque BIOS.",
-    gentoo: "Construye tu propio sistema desde el código fuente. Descarga allí la ISO live y añádela como archivo propio.",
-    elementary: "Escritorio tranquilo y cuidado. Descarga la ISO en su web y añádela como archivo propio.",
-    winserver2025: "Prueba gratuita de 180 días de Microsoft. Descárgala allí y añade la ISO.",
     "supergrub2": "Encuentra y arranca los sistemas del disco cuando el gestor de arranque está roto.",
     "bootrepair": "Repara problemas de arranque de GRUB y Windows, casi siempre con un clic.",
     "rescatux": "Asistente: reparar GRUB o el arranque de Windows y restablecer una contraseña olvidada de Windows o Linux en tu PC.",
@@ -1512,9 +1500,6 @@ const it: Strings = {
   sum: {
     memtest86plus: "Controlla la memoria in cerca di errori. Lascia finire almeno un passaggio completo.",
     ubcd: "Ampia raccolta di test hardware per PC più vecchi. Solo avvio BIOS.",
-    gentoo: "Costruisci il tuo sistema dai sorgenti. Scarica lì la ISO live e aggiungila come file tuo.",
-    elementary: "Desktop calmo e curato. Scarica la ISO dal loro sito e aggiungila come file tuo.",
-    winserver2025: "Versione di prova gratuita di 180 giorni di Microsoft. Scaricala lì e aggiungi la ISO.",
     "supergrub2": "Trova e avvia i sistemi sul disco quando il boot loader del PC è rotto.",
     "bootrepair": "Ripara i problemi di avvio di GRUB e Windows, quasi sempre con un clic.",
     "rescatux": "Procedura guidata: riparare GRUB o l'avvio di Windows e reimpostare una password Windows o Linux dimenticata sul tuo PC.",

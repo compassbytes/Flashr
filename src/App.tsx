@@ -1740,7 +1740,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       return <button className={cls} onClick={(e) => { e.stopPropagation(); install([item.id]); }}><Icon name="download" />{t.libGet}</button>;
     }
     // Windows: geen directe download; officiële pagina openen of eigen ISO slepen
-    // Geen vaste download (drivers, Kali Live, Gentoo): de officiële pagina van de maker openen
+    // Geen vaste download (drivers, Kali Live): de officiële pagina van de maker openen
     if (item.manual && !msWin(item)) return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
     if (item.manual != null) {
       if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
