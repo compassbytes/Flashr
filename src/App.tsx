@@ -766,7 +766,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
           <>
             {result === "ok" ? (
               <div className="ready">
-                {mascotOn() ? <Flashy mood="wave" size={110} /> : <span className="ready-badge"><Icon name="check" /></span>}
+                {mascotOn() ? <span className="ready-fy"><Flashy mood="wave" size={110} /><span className="ready-badge small"><Icon name="check" /></span></span> : <span className="ready-badge"><Icon name="check" /></span>}
                 <h2>{many ? t.doneTitleN : t.doneTitle}</h2>
                 {!many && <span className="target-chip"><Icon name="usb" />{disk?.name}</span>}
                 {many && <div className="multi-result">{targets.map((d) => {
@@ -1640,6 +1640,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [outdated, setOutdated] = useState<api.Outdated[]>([]);
   const [askUpd, setAskUpd] = useState<string[] | null>(null);
   const [askAdd, setAskAdd] = useState<string[] | null>(null);
+  const [watch, setWatch] = useState<string[] | null>(null);
   const [st, setSt] = useState<api.StickStatus | null>(null);
   const [updOpen, setUpdOpen] = useState(false);
   const [stBusy, setStBusy] = useState(false);
@@ -1684,6 +1685,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (!(await gate(target, stickName))) return;
     setError(null);
     startInstall(catalog, target, stickName, ids, isUpdate, lib);
+    if (!isUpdate) setWatch(ids);
   }
   // Klaar terwijl je ergens anders was? Dan nu bijwerken en melden.
   useEffect(() => {
@@ -1818,7 +1820,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         </div>
       </div>
     </div>, document.querySelector(".body") ?? document.body);
-  const winUi = win && target && <WinDialog item={win} target={target} stick={stickName} onClose={() => setWin(null)} />;
+  const winUi = win && target && <WinDialog item={win} target={target} stick={stickName} onClose={() => { if (queuedIds().has(win.id) || (catJob?.state === "busy" && catJob.ids.includes(win.id))) setWatch([win.id]); setWin(null); }} />;
   if (src === "community") return <div className="page store">{head}<div className="card prose com-later"><span className="action-icon big"><Icon name="users" /></span><h2>{t.comLater}</h2><p className="muted">{t.comLaterSub}</p></div></div>;
 
   return (
@@ -1960,6 +1962,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
           </div>
         </div>
       </Overlay>)}
+      {watch && <InstallWatch items={catalog.items.filter((i) => watch.includes(i.id))} disk={sticks?.find((s) => s.id === target)} onClose={() => setWatch(null)} />}
       {askAdd && (() => {
         const list = catalog.items.filter((i) => askAdd.includes(i.id));
         const need = list.reduce((a, i) => a + i.sizeBytes, 0);
@@ -2319,6 +2322,48 @@ function NbSticks() {
   </div>;
 }
 
+/** Venster tijdens het installeren uit de catalogus: de stick loopt vol en eindigt met een vinkje. Sluiten mag, het gaat dan bovenin verder. */
+function InstallWatch({ items, disk, onClose }: { items: Item[]; disk?: UsbDisk; onClose: () => void }) {
+  const t = useT();
+  const job = useCatJob();
+  const ids = items.map((i) => i.id).join();
+  const mine = job?.ids.join() === ids ? job : null;
+  const wait = catQueue.find((q) => q.ids.join() === ids);
+  const gone = !mine && !wait;
+  // Gestopt of mislukt: de catalogus zelf laat zien wat er is
+  useEffect(() => { if (gone || (!wait && mine?.state === "error")) onClose(); }, [gone, wait, mine?.state]);
+  const done = !wait && mine?.state === "ok";
+  const p = wait ? 0 : mine?.p ?? 0;
+  const names = items.map((i) => i.name).join(", ");
+  const stick = mine?.stick ?? wait?.stick ?? disk?.name ?? "";
+  return <Overlay>
+    <div className="sheet-back center" onClick={onClose}>
+      <div className="dialog nb-setup" onClick={(e) => e.stopPropagation()}>
+        <div className={"nb-anim put " + (done ? "done" : "")}>
+          <div className="put-apps">{items.slice(0, 4).map((i, k) => <span key={i.id} style={{ animationDelay: `${k * 0.35}s` }}><AppIcon item={i} size={46} /></span>)}</div>
+          <StickScene disk={disk} f={p} />
+          {done && <span className="ready-badge small"><Icon name="check" /></span>}
+        </div>
+        <h2>{done ? fill(t.addDone, { n: names, s: stick }) : fill(t.ipBusy, { n: names })}</h2>
+        {!done && <>
+          <div className="up-bar"><span style={{ width: `${pc(p)}%` }} /><em>{pc(p)}%</em></div>
+          <p className="muted small put-msg">{wait ? t.queued : mine?.msg ?? stick}</p>
+        </>}
+        <div className="dialog-foot">
+          {!done && (wait ? <button className="btn ghost" onClick={() => dequeue(wait.key)}>{t.dlCancel}</button> : <StopBtn big />)}
+          <button className="btn primary" onClick={onClose}>{done ? t.nb.done : t.keepOn}</button>
+        </div>
+      </div>
+    </div>
+  </Overlay>;
+}
+
+/** De liggende stick in een venster: loopt vol en toont het merk, of de F als het merk onbekend is. */
+function StickScene({ disk, f }: { disk?: UsbDisk; f: number }) {
+  const brand = disk ? brandOf(disk) : null;
+  return <div className="nb-a-stick"><StickView color={brand?.color}><span className="nb-a-fill" style={{ width: `${f * 100}%` }} /><span className="nb-a-name">{brand?.name ?? <svg viewBox="215 258 86 144" aria-hidden><path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg>}</span></StickView></div>;
+}
+
 /** Het instelvenster: animatie van stick naar pc's, voortgang en stappen. */
 function NbSetup({ disk, onClose }: { disk: UsbDisk; onClose: () => void }) {
   const t = useT(); const n = t.nb;
@@ -2332,20 +2377,21 @@ function NbSetup({ disk, onClose }: { disk: UsbDisk; onClose: () => void }) {
       api.addLog({ stick: disk.name, action: "netserver", detail: "on" });
     } catch (e) { setErr(String(e)); setPhase("error"); }
   })(); }, []);
-  const pcs = [[60, 40], [300, 34], [52, 150], [308, 156]];
+  const pcs = [[62, 54], [398, 54], [62, 166], [398, 166]];
   return <Overlay>
     <div className="sheet-back center" onClick={() => phase !== "busy" && onClose()}>
       <div className="dialog nb-setup" onClick={(e) => e.stopPropagation()}>
-        <div className={"nb-anim" + (phase === "done" ? " done" : "")}>
-          <svg viewBox="0 0 360 190">
-            {pcs.map(([x, y], i) => <g key={i}>
-              <path id={"nbp" + i} d={`M180 95 L${x} ${y}`} className="nb-a-line" />
-              {phase !== "error" && <circle r="4" className="nb-a-dot"><animateMotion dur={`${1.4 + i * 0.2}s`} repeatCount="indefinite" begin={`${i * 0.3}s`}><mpath href={"#nbp" + i} /></animateMotion></circle>}
-              <g transform={`translate(${x - 18} ${y - 14})`} className={"nb-a-pc" + (phase === "done" || f > (i + 1) / 5 ? " lit" : "")}>
-                <rect width="36" height="24" rx="5" /><rect x="14" y="25" width="8" height="4" rx="1" /></g>
-            </g>)}
+        <div className={"nb-anim " + phase}>
+          <svg viewBox="0 0 460 220" aria-hidden>
+            {pcs.map(([x, y], i) => { const lit = phase === "done" || f > (i + 1) / 5; return <g key={i} className={lit ? "lit" : ""}>
+              <path id={"nbp" + i} d={`M230 110 Q${x < 230 ? 150 : 310} ${y} ${x} ${y}`} className="nb-a-line" />
+              {phase !== "error" && <circle r="4.5" className="nb-a-dot"><animateMotion dur={`${1.4 + i * 0.2}s`} repeatCount="indefinite" begin={`${i * 0.3}s`}><mpath href={"#nbp" + i} /></animateMotion></circle>}
+              <g transform={`translate(${x} ${y})`}><g className="nb-a-pc">
+                <path d="M-8 20h16v9h-16zM-17 28h34v4h-34z" /><rect x="-36" y="-28" width="72" height="50" rx="11" /><rect className="scr" x="-30" y="-22" width="60" height="38" rx="6" />
+                <path className="bolt" transform="translate(-68 -87) scale(.26)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></g></g>
+            </g>; })}
           </svg>
-          <div className="nb-a-stick"><StickIcon disk={disk} size={120} /></div>
+          <StickScene disk={disk} f={f} />
         </div>
         <h2>{phase === "done" ? fill(n.setupDone, { s: disk.name }) : fill(n.setupTitle, { s: disk.name })}</h2>
         {phase !== "done" && <div className="up-bar"><span style={{ width: `${Math.round(f * 100)}%` }} /><em>{Math.round(f * 100)}%</em></div>}
@@ -2690,7 +2736,7 @@ function HealthCheck({ disk }: { disk: UsbDisk }) {
 const newVer = (t: Strings, o: api.Outdated) => (o.oldVersion === o.newVersion ? t.newBuild : o.newVersion);
 
 /* ---------- Installeren vanuit de catalogus: loopt door als je wegklikt ---------- */
-type CatJob = { target: string; stick: string; ids: string[]; names: string; version: string; p: number; state: "busy" | "ok" | "error"; isUpdate: boolean; err?: string; seen?: boolean; doneAt?: number; lib?: boolean };
+type CatJob = { target: string; stick: string; ids: string[]; names: string; version: string; p: number; msg?: string; state: "busy" | "ok" | "error"; isUpdate: boolean; err?: string; seen?: boolean; doneAt?: number; lib?: boolean };
 const LIB = "__library__";
 let catJob: CatJob | null = null;
 const catSubs = new Set<() => void>();
@@ -2744,7 +2790,7 @@ async function runInstall(catalog: Catalog, target: string, stick: string, ids: 
   try {
     await api.startBuild(
       { diskId: target, itemIds: ids, customIsos: [], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: useLib || offline() },
-      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catPing(); } },
+      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catJob.msg = p.message; catPing(); } },
     );
     // Overgeslagen of afgekeurd: niet op de stick gezet, dus daar ook de oude versie laten staan
     const missed = new Set([...skipped.split(", "), ...failed.split(", ")]);

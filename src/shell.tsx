@@ -108,8 +108,10 @@ export function StickView({ color, segs = [], children }: { color?: string; segs
           <linearGradient id={id + "s"} x1="0" x2="1"><stop offset="0" stopColor="#fff" stopOpacity=".34" /><stop offset=".12" stopColor="#fff" stopOpacity=".05" /><stop offset=".6" stopColor="#000" stopOpacity=".05" /><stop offset="1" stopColor="#000" stopOpacity=".38" /></linearGradient>
         </defs>
         <g transform="rotate(90 265 294)">
+          <g className="sv-plug">
           <rect x="214" y="118" width="84" height="92" rx="5" fill={`url(#${id}m)`} /><path d="M214 192h84v14h-84z" fill="#000" opacity=".22" />
           <rect x="228" y="136" width="20" height="21" rx="2" fill="#0b1320" opacity=".85" /><rect x="264" y="136" width="20" height="21" rx="2" fill="#0b1320" opacity=".85" />
+          </g>
           <path d={body} fill={c} /><path d={body} fill={`url(#${id}s)`} />
           <path d="M207.5 214V452Q207.5 468 224 468.5" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="1.6" />
         </g>

@@ -5,9 +5,9 @@ export type Logo = { spin(): void; play(): void; stop(): void; dispose(): void }
 /** Tekent het logo in het canvas. Geeft null als WebGL ontbreekt. */
 export function createLogo(cv: HTMLCanvasElement): Logo | null {
   const g = cv.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: true }); if (!g) return null;
-  const VS = `attribute vec3 p,n; attribute float m; uniform mat3 R; uniform vec3 O; uniform float asp; varying vec3 vl,vn,vw,vq; varying float vm;
-void main(){ vl=p; vq=n; vn=R*n; vm=m; vec3 w=R*p+O; vw=w; float z=9.-w.z; gl_Position=vec4(w.x*3.72/asp,w.y*3.72,z*1.02-1.,z); }`;
-  const FS = `precision highp float; varying vec3 vl,vn,vw,vq; varying float vm; uniform float t,dark,pulse; uniform vec2 B[10];
+  const VS = `attribute vec3 p,n; attribute float m; uniform mat3 R; uniform vec3 O; uniform float asp,plug; varying vec3 vl,vn,vw,vq; varying float vm,vy;
+void main(){ vl=p; vq=n; vn=R*n; vm=m; vec3 q=p; if(m>.5&&m<1.5) q.y-=(1.-plug)*.86; vy=q.y; vec3 w=R*q+O; vw=w; float z=9.-w.z; gl_Position=vec4(w.x*3.72/asp,w.y*3.72,z*1.02-1.,z); }`;
+  const FS = `precision highp float; varying vec3 vl,vn,vw,vq; varying float vm,vy; uniform float t,dark,pulse; uniform vec2 B[10];
 float box(vec2 p, vec2 c, vec2 s, float b){ vec2 d=abs(p-c)-s; return (1.-smoothstep(-b,b,d.x))*(1.-smoothstep(-b,b,d.y)); }
 float rr(vec2 p, vec2 c, vec2 s, float r){ vec2 q=abs(p-c)-s+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float bolt(vec2 p){ float d=dot(p-B[0],p-B[0]), s=1.; for(int i=0;i<10;i++){ vec2 a=B[i], b; if(i==0) b=B[9]; else b=B[i-1]; vec2 e=b-a, w=p-a, q=w-e*clamp(dot(w,e)/dot(e,e),0.,1.); d=min(d,dot(q,q)); bvec3 c=bvec3(p.y>=a.y,p.y<b.y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s=-s; } return s*sqrt(d); }
@@ -23,13 +23,13 @@ void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,
     if(abs(vq.z)>.5){ c+=vec3(.05,.42,1.)*exp(-max(d,0.)*9.)*(.20+.5*pulse); c*=mix(.55,1.,smoothstep(0.,.035,d)); } }
   else if(vm<1.5){ float br=fract(sin(floor(vl.y*190.)*12.9)*437.5)*.05; c=vec3(.60,.64,.70)*(.42+.5*key)+e*(.52+br)*vec3(.95,.98,1.02);
     if(abs(vq.z)>.9){ float h=min(rr(vl.xy,vec2(-.27,1.47),vec2(.10,.09),.02),rr(vl.xy,vec2(.09,1.47),vec2(.10,.09),.02)); c=mix(vec3(.03,.045,.08)+vec3(.05,.35,.9)*pulse*.5,c,smoothstep(-.008,.008,h)); c*=mix(1.,.72,(1.-smoothstep(0.,.03,h))*step(0.,h)); }
-    c*=mix(.45,1.,smoothstep(.88,1.02,vl.y)); }
+    c*=mix(.45,1.,smoothstep(.88,1.02,vy)); }
   else if(vm<2.5){ c=vec3(.07,.08,.11)*(.5+key)+e*.09; }
   else { float k=clamp((vl.y+1.02)/1.32+vl.x*.25,0.,1.); vec3 a=mix(vec3(.085,.33,1.),vec3(.13,.80,.98),k); float s=1.-smoothstep(0.,.16,abs(k-(1.25-1.5*pulse)));
     c=a*(.92+.12*key)+vec3(.65,.9,1.)*s*step(.001,pulse)*.8+e*(.05+.5*f); if(abs(vq.z)<.5) c=a*.62; }
   c=pow(clamp(c,0.,1.),vec3(.86)); gl_FragColor=vec4(c,1.); }`;
   const pr = g.createProgram()!; for (const [k, s] of [[g.VERTEX_SHADER, VS], [g.FRAGMENT_SHADER, FS]] as [number, string][]) { const o = g.createShader(k)!; g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o) ?? "shader"); g.attachShader(pr, o); }
-  g.linkProgram(pr); g.useProgram(pr); const U = (n: string) => g.getUniformLocation(pr, n), u = { R: U("R"), O: U("O"), asp: U("asp"), t: U("t"), dark: U("dark"), pulse: U("pulse") };
+  g.linkProgram(pr); g.useProgram(pr); const U = (n: string) => g.getUniformLocation(pr, n), u = { R: U("R"), O: U("O"), asp: U("asp"), t: U("t"), dark: U("dark"), pulse: U("pulse"), plug: U("plug") };
   /* build the mesh: every part is an outline pushed out to a thickness, with a round bevel */
   const out: number[] = [], tr = (p: P2) => [(p[0] - 265) / 100, (294 - p[1]) / 100];
   const line = (d: string, n: number) => { const e = document.createElementNS("http://www.w3.org/2000/svg", "path"); e.setAttribute("d", d); const L = e.getTotalLength(), a: P2[] = []; for (let i = 0; i < n; i++) { const p = e.getPointAtLength(i / n * L); a.push([p.x, p.y]); } return a; };
@@ -52,16 +52,18 @@ void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,
   const data = new Float32Array(out), cnt = data.length / 7; g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW);
   ([["p", 3, 0], ["n", 3, 12], ["m", 1, 24]] as [string, number, number][]).forEach(([n, s, o]) => { const l = g.getAttribLocation(pr, n); g.enableVertexAttribArray(l); g.vertexAttribPointer(l, s, g.FLOAT, false, 28, o); });
   g.enable(g.DEPTH_TEST); g.clearColor(0, 0, 0, 0);
-  let mx = 0, my = 0, ex = 0, ey = 0, sp = 0, sv = 0, on = false, raf = 0, last = 0, T = 0, dead = false; const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  let mx = 0, my = 0, ex = 0, ey = 0, sp = 0, sv = 0, on = false, raf = 0, last = 0, T = 0, out0 = 1, dead = false; const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const pm = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); if (r.width) { mx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (innerWidth * .45))); my = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (innerHeight * .5))); } }; addEventListener("pointermove", pm);
   const G = g; function draw(t: number) {
     const w = Math.round(cv.offsetWidth * Math.min(2, devicePixelRatio)) || 2, h = Math.round(w * cv.offsetHeight / (cv.offsetWidth || 1)) || 2; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const k = still ? 1 : Math.min(1, t / 1.3), en = 1 - Math.pow(1 - k, 4), Y = -.38 + Math.sin(t * .62) * .34 * en + ex * .55 - (1 - en) * 5.6 + sp, X = .13 + Math.sin(t * .47 + 1) * .07 + ey * .35, Z = -.5236 + Math.sin(t * .4) * .03;
+    /* the metal plug slides out with a small bounce, and slips in and out again during a spin */
+    const o = still ? 1 : Math.max(0, Math.min(1, (t - out0) / .6)) - 1, pl = (1 + 2.4 * o * o * o + 1.4 * o * o) * Math.pow(Math.cos(sp / 2), 2);
     const cy = Math.cos(Y), sy = Math.sin(Y), cx = Math.cos(X), sx = Math.sin(X), cz = Math.cos(Z), sz = Math.sin(Z), s = .55 + .45 * en;
     /* turn round its own length first, then lean like the logo, then tip towards you */
     const a = [cz * cy, sz * cy, -sy], b = [-sz, cz, 0], c = [cz * sy, sz * sy, cy], q = (v: P2) => [v[0] * s, (v[1] * cx - v[2] * sx) * s, (v[1] * sx + v[2] * cx) * s];
     const ph = still ? 0 : (t + 3) % 5.5, pu = ph < 1.2 ? ph / 1.2 : 0;
-    G.viewport(0, 0, w, h); G.clear(G.COLOR_BUFFER_BIT | G.DEPTH_BUFFER_BIT); G.uniformMatrix3fv(u.R, false, [...q(a), ...q(b), ...q(c)]); G.uniform3f(u.O, 0, Math.sin(t * .9) * .05 + (1 - en) * .8, 0); G.uniform1f(u.asp, w / h); G.uniform1f(u.t, t); G.uniform1f(u.dark, document.documentElement.dataset.theme === "dark" ? 1 : 0); G.uniform1f(u.pulse, pu ? Math.sin(pu * 3.1416) * .5 + pu * .5 : 0); G.drawArrays(G.TRIANGLES, 0, cnt);
+    G.viewport(0, 0, w, h); G.clear(G.COLOR_BUFFER_BIT | G.DEPTH_BUFFER_BIT); G.uniformMatrix3fv(u.R, false, [...q(a), ...q(b), ...q(c)]); G.uniform3f(u.O, 0, Math.sin(t * .9) * .05 + (1 - en) * .8, 0); G.uniform1f(u.asp, w / h); G.uniform1f(u.t, t); G.uniform1f(u.plug, pl); G.uniform1f(u.dark, document.documentElement.dataset.theme === "dark" ? 1 : 0); G.uniform1f(u.pulse, pu ? Math.sin(pu * 3.1416) * .5 + pu * .5 : 0); G.drawArrays(G.TRIANGLES, 0, cnt);
   }
   const loop = (now: number) => { if (!on || dead) return; const d = Math.min(.05, (now - last) / 1000 || 0); last = now; if (cv.isConnected && cv.offsetWidth) { T += d; ex += (mx - ex) * Math.min(1, d * 5); ey += (my - ey) * Math.min(1, d * 5); if (sv > 0) { const st = Math.min(sv, d * (1.5 + sv * 2.2)); sp += st; sv -= st; if (sv <= .001) { sv = 0; sp = 0; } } draw(T); } raf = requestAnimationFrame(loop); };
   return { spin() { if (!sv) sv = Math.PI * 2; }, play() { if (still) { draw(3); return; } if (!on) { on = true; last = performance.now(); raf = requestAnimationFrame(loop); } }, stop() { on = false; cancelAnimationFrame(raf); }, dispose() { dead = true; on = false; cancelAnimationFrame(raf); removeEventListener("pointermove", pm); setTimeout(() => { if (!cv.isConnected) g.getExtension("WEBGL_lose_context")?.loseContext(); }, 0); } };

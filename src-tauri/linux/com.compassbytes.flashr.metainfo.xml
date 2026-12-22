@@ -74,27 +74,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.2" date="2026-12-22">
+    <release version="0.2.3" date="2026-12-22">
       <description>
         <ul>
-          <li>Updates are now also offered for systems that keep the same file name, such as Arch, Bazzite and netboot.xyz.</li>
-          <li xml:lang="nl">Updates worden nu ook aangeboden voor systemen met een vaste bestandsnaam, zoals Arch, Bazzite en netboot.xyz.</li>
-          <li xml:lang="de">Updates gibt es jetzt auch für Systeme mit gleichbleibendem Dateinamen, etwa Arch, Bazzite und netboot.xyz.</li>
-          <li xml:lang="fr">Les mises à jour sont aussi proposées pour les systèmes au nom de fichier fixe, comme Arch, Bazzite et netboot.xyz.</li>
-          <li xml:lang="es">Ahora también hay actualizaciones para sistemas con nombre de archivo fijo, como Arch, Bazzite y netboot.xyz.</li>
-          <li xml:lang="it">Gli aggiornamenti arrivano anche per i sistemi con nome file fisso, come Arch, Bazzite e netboot.xyz.</li>
-          <li>A download that fails its check no longer stops the rest: Flashr skips it and tells you which one.</li>
-          <li xml:lang="nl">Een afgekeurde download houdt de rest niet meer tegen: Flashr slaat hem over en zegt welke het was.</li>
-          <li xml:lang="de">Ein fehlerhafter Download hält den Rest nicht mehr auf: Flashr überspringt ihn und nennt ihn.</li>
-          <li xml:lang="fr">Un téléchargement refusé ne bloque plus le reste : Flashr l'ignore et vous dit lequel.</li>
-          <li xml:lang="es">Una descarga rechazada ya no detiene el resto: Flashr la omite y te dice cuál es.</li>
-          <li xml:lang="it">Un download rifiutato non blocca più il resto: Flashr lo salta e ti dice qual è.</li>
-          <li>New versions of Hiren's BootCD PE, SystemRescue, TrueNAS and ZimaOS.</li>
-          <li xml:lang="nl">Nieuwe versies van Hiren's BootCD PE, SystemRescue, TrueNAS en ZimaOS.</li>
-          <li xml:lang="de">Neue Versionen von Hiren's BootCD PE, SystemRescue, TrueNAS und ZimaOS.</li>
-          <li xml:lang="fr">Nouvelles versions de Hiren's BootCD PE, SystemRescue, TrueNAS et ZimaOS.</li>
-          <li xml:lang="es">Nuevas versiones de Hiren's BootCD PE, SystemRescue, TrueNAS y ZimaOS.</li>
-          <li xml:lang="it">Nuove versioni di Hiren's BootCD PE, SystemRescue, TrueNAS e ZimaOS.</li>
+          <li>New boot menu look: playful cards that flow around each other, on a calmer, lighter background.</li>
+          <li xml:lang="nl">Nieuw uiterlijk voor het bootmenu: speelse vakjes die om elkaar heen vloeien, op een rustigere, lichtere achtergrond.</li>
+          <li xml:lang="de">Neuer Look für das Bootmenü: verspielte Karten, die ineinanderfließen, auf ruhigerem, hellerem Hintergrund.</li>
+          <li xml:lang="fr">Nouveau look du menu de démarrage : des cartes aux formes fluides sur un fond plus calme et plus clair.</li>
+          <li xml:lang="es">Nuevo aspecto del menú de arranque: tarjetas de formas fluidas sobre un fondo más claro y tranquilo.</li>
+          <li xml:lang="it">Nuovo look del menu di avvio: riquadri dalle forme fluide su uno sfondo più chiaro e calmo.</li>
+          <li>See your stick fill up while you install or set up netboot, with a tick for every finished step.</li>
+          <li xml:lang="nl">Zie je stick vollopen tijdens het installeren of instellen van netboot, met een vinkje bij elke stap die klaar is.</li>
+          <li xml:lang="de">Sieh zu, wie sich dein Stick beim Installieren oder Einrichten von Netboot füllt, mit einem Häkchen pro Schritt.</li>
+          <li xml:lang="fr">Votre clé se remplit à l'écran pendant l'installation ou la préparation de netboot, avec une coche à chaque étape.</li>
+          <li xml:lang="es">Mira cómo se llena tu memoria al instalar o preparar netboot, con una marca en cada paso terminado.</li>
+          <li xml:lang="it">Guarda la chiavetta riempirsi mentre installi o prepari netboot, con una spunta a ogni passo finito.</li>
+          <li>The metal plug slides out of the stick on the start screen, Home and About.</li>
+          <li xml:lang="nl">De metalen stekker schuift uit de stick op het opstartscherm, Home en Over.</li>
+          <li xml:lang="de">Der Metallstecker fährt aus dem Stick: auf dem Startbildschirm, Home und Über.</li>
+          <li xml:lang="fr">La prise métallique sort de la clé sur l'écran de démarrage, l'accueil et À propos.</li>
+          <li xml:lang="es">El conector metálico sale de la memoria en la pantalla de inicio, Inicio y Acerca de.</li>
+          <li xml:lang="it">Il connettore metallico esce dalla chiavetta nella schermata di avvio, in Home e in Info.</li>
         </ul>
       </description>
     </release>

@@ -1,32 +1,32 @@
 {
   "en": [
-    "Updates are now also offered for systems that keep the same file name, such as Arch, Bazzite and netboot.xyz.",
-    "A download that fails its check no longer stops the rest: Flashr skips it and tells you which one.",
-    "New versions of Hiren's BootCD PE, SystemRescue, TrueNAS and ZimaOS."
+    "New boot menu look: playful cards that flow around each other, on a calmer, lighter background.",
+    "See your stick fill up while you install or set up netboot, with a tick for every finished step.",
+    "The metal plug slides out of the stick on the start screen, Home and About."
   ],
   "nl": [
-    "Updates worden nu ook aangeboden voor systemen met een vaste bestandsnaam, zoals Arch, Bazzite en netboot.xyz.",
-    "Een afgekeurde download houdt de rest niet meer tegen: Flashr slaat hem over en zegt welke het was.",
-    "Nieuwe versies van Hiren's BootCD PE, SystemRescue, TrueNAS en ZimaOS."
+    "Nieuw uiterlijk voor het bootmenu: speelse vakjes die om elkaar heen vloeien, op een rustigere, lichtere achtergrond.",
+    "Zie je stick vollopen tijdens het installeren of instellen van netboot, met een vinkje bij elke stap die klaar is.",
+    "De metalen stekker schuift uit de stick op het opstartscherm, Home en Over."
   ],
   "de": [
-    "Updates gibt es jetzt auch für Systeme mit gleichbleibendem Dateinamen, etwa Arch, Bazzite und netboot.xyz.",
-    "Ein fehlerhafter Download hält den Rest nicht mehr auf: Flashr überspringt ihn und nennt ihn.",
-    "Neue Versionen von Hiren's BootCD PE, SystemRescue, TrueNAS und ZimaOS."
+    "Neuer Look für das Bootmenü: verspielte Karten, die ineinanderfließen, auf ruhigerem, hellerem Hintergrund.",
+    "Sieh zu, wie sich dein Stick beim Installieren oder Einrichten von Netboot füllt, mit einem Häkchen pro Schritt.",
+    "Der Metallstecker fährt aus dem Stick: auf dem Startbildschirm, Home und Über."
   ],
   "fr": [
-    "Les mises à jour sont aussi proposées pour les systèmes au nom de fichier fixe, comme Arch, Bazzite et netboot.xyz.",
-    "Un téléchargement refusé ne bloque plus le reste : Flashr l'ignore et vous dit lequel.",
-    "Nouvelles versions de Hiren's BootCD PE, SystemRescue, TrueNAS et ZimaOS."
+    "Nouveau look du menu de démarrage : des cartes aux formes fluides sur un fond plus calme et plus clair.",
+    "Votre clé se remplit à l'écran pendant l'installation ou la préparation de netboot, avec une coche à chaque étape.",
+    "La prise métallique sort de la clé sur l'écran de démarrage, l'accueil et À propos."
   ],
   "es": [
-    "Ahora también hay actualizaciones para sistemas con nombre de archivo fijo, como Arch, Bazzite y netboot.xyz.",
-    "Una descarga rechazada ya no detiene el resto: Flashr la omite y te dice cuál es.",
-    "Nuevas versiones de Hiren's BootCD PE, SystemRescue, TrueNAS y ZimaOS."
+    "Nuevo aspecto del menú de arranque: tarjetas de formas fluidas sobre un fondo más claro y tranquilo.",
+    "Mira cómo se llena tu memoria al instalar o preparar netboot, con una marca en cada paso terminado.",
+    "El conector metálico sale de la memoria en la pantalla de inicio, Inicio y Acerca de."
   ],
   "it": [
-    "Gli aggiornamenti arrivano anche per i sistemi con nome file fisso, come Arch, Bazzite e netboot.xyz.",
-    "Un download rifiutato non blocca più il resto: Flashr lo salta e ti dice qual è.",
-    "Nuove versioni di Hiren's BootCD PE, SystemRescue, TrueNAS e ZimaOS."
+    "Nuovo look del menu di avvio: riquadri dalle forme fluide su uno sfondo più chiaro e calmo.",
+    "Guarda la chiavetta riempirsi mentre installi o prepari netboot, con una spunta a ogni passo finito.",
+    "Il connettore metallico esce dalla chiavetta nella schermata di avvio, in Home e in Info."
   ]
 }

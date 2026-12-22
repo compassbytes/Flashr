@@ -150,13 +150,16 @@ export async function winDownload(diskId: string, product: string, session: stri
   try { return await invoke("win_download", { diskId, product, session, sku }); } finally { un(); }
 }
 
+let demoStop = false;
 async function demoBuild(req: BuildRequest, on: (p: Progress) => void) {
+  demoStop = false; const before = new Set(demoInstalled[req.diskId] ?? []);
   (demoInstalled[req.diskId] ??= new Set());
   if (req.cloneFrom) demoInstalled[req.cloneFrom]?.forEach((id) => demoInstalled[req.diskId].add(id));
   if (req.mode !== "update") demoInstalled[req.diskId] = new Set([...(req.cloneFrom ? demoInstalled[req.cloneFrom] ?? [] : []), ...req.itemIds]);
   req.itemIds.forEach((id) => demoInstalled[req.diskId].add(id));
   const run = async (step: string, msg: string, ms: number) => {
     for (let i = 0; i <= 20; i++) {
+      if (demoStop) { demoInstalled[req.diskId] = before; throw new Error("Stopped by you"); }
       on({ step, state: "running", progress: i / 20, message: msg });
       await sleep(ms / 20);
     }
@@ -237,7 +240,7 @@ export async function speedTest(diskId: string, onP: (p: number) => void = () =>
 /** Stopt een lopende snelheidstest of bestandscontrole. */
 /** Annuleren: lopende downloads en kopieën netjes stoppen (halve bestanden worden opgeruimd). */
 export async function cancelDownloads() {
-  if (isDemo) return;
+  if (isDemo) { demoStop = true; return; }
   return invoke("cancel_downloads");
 }
 export async function cancelCheck() {

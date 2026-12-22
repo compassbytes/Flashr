@@ -20,7 +20,7 @@ terminal-height: "76%"
     selected_item_color = "#FFFFFF"
     selected_item_pixmap_style = "select_*.png"
     item_height = 74
-    item_padding = 14
+    item_padding = 2
     item_spacing = 10
     icon_width = 52
     icon_height = 52
@@ -59,4 +59,4 @@ terminal-height: "76%"
 }
 
 # Flashr version, filled in when the stick is written
-+ label { left = 87%+3 top = 11%+1 width = 134 height = 24 text = "Flashr @FLASHR_VERSION@" color = "#7FE3C0" font = "Inter Regular 18" align = "left" }
++ label { left = 83% top = 8%+3 width = 134 height = 24 text = "Flashr @FLASHR_VERSION@" color = "#7FE3C0" font = "Inter Regular 18" align = "left" }

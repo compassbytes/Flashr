@@ -4,7 +4,7 @@ Gebruik: python3 build_icons.py <catalog.json> <themamap> <Sora.ttf> [donker]
 Geen echte merklogo's: gekleurde tegel met beginletter of een eenvoudig symbool."""
 import json, sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 CAT, OUT, SORA = sys.argv[1], Path(sys.argv[2]) / "icons", sys.argv[3]
 S, SZ = 4, 44   # tekenen op een raster van 44
@@ -19,11 +19,20 @@ sora = lambda s: ImageFont.truetype(SORA, s)
 def tile(rgb):
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle([0, 0, N - 1, N - 1], radius=13 * S, fill=rgb + (255,))
+    d.rectangle([0, 0, N, N], fill=rgb + (255,))
     return im, d
 
 
+def leaf():
+    """Vorm van de tegel: twee ronde en twee strakkere hoeken, net als de gekozen regel."""
+    a, b = Image.new("L", (N, N), 0), Image.new("L", (N, N), 0)
+    ImageDraw.Draw(a).rounded_rectangle([0, 0, N - 1, N - 1], radius=17 * S, fill=255, corners=(True, False, True, False))
+    ImageDraw.Draw(b).rounded_rectangle([0, 0, N - 1, N - 1], radius=8 * S, fill=255)
+    return ImageChops.multiply(a, b)
+
+
 def save(im, name):
+    im.putalpha(leaf())
     im.resize((PX, PX), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
 
 

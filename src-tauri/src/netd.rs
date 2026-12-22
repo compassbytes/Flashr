@@ -1126,10 +1126,10 @@ fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
     let host: String = gq(&s.host).chars().take(10).collect();
     let chip = if safe || host.is_empty() { s.cfg.ip.to_string() } else { format!("{host}  {}", s.cfg.ip) };
     let mut t = txt.replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back").replace("@VTOY_MEM_DISK@", "")
-        .replace("left = 87%+3", "left = 80%+6").replace("width = 134", "width = 256").replace("Flashr @FLASHR_VERSION@", &chip);
+        .replace("left = 83% top", "left = 81%+14 top").replace("width = 134", "width = 250").replace("Flashr @FLASHR_VERSION@", &chip);
     if safe {
         for (a, b) in [("Inter Regular 24", "Inter Regular 16"), ("Inter SemiBold Regular 24", "Inter SemiBold Regular 16"), ("Inter Regular 18", "Inter Regular 13"),
-            ("item_height = 74", "item_height = 44"), ("item_padding = 14", "item_padding = 8"), ("item_spacing = 10", "item_spacing = 6"),
+            ("item_height = 74", "item_height = 44"), ("item_spacing = 10", "item_spacing = 6"),
             ("icon_width = 52", "icon_width = 30"), ("icon_height = 52", "icon_height = 30"), ("item_icon_space = 22", "item_icon_space = 12"), ("height = 34", "height = 22")] {
             t = t.replace(a, b);
         }

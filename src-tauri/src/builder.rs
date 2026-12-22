@@ -593,7 +593,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "24";
+pub const THEME_VERSION: &str = "25";
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");

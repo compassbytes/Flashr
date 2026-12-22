@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 THEME, NETBOOT = ROOT / "src-tauri/theme", ROOT / "src-tauri/netboot"
@@ -44,7 +44,7 @@ terminal-height: "76%"
     selected_item_color = "#FFFFFF"
     selected_item_pixmap_style = "select_*.png"
     item_height = 74
-    item_padding = 14
+    item_padding = 2
     item_spacing = 10
     icon_width = 52
     icon_height = 52
@@ -83,7 +83,7 @@ terminal-height: "76%"
 }}
 
 # Flashr version, filled in when the stick is written
-+ label {{ left = 87%+3 top = 11%+1 width = 134 height = 24 text = "Flashr @FLASHR_VERSION@" color = "{chip}" font = "Inter Regular 18" align = "left" }}
++ label {{ left = 83% top = 8%+3 width = 134 height = 24 text = "Flashr @FLASHR_VERSION@" color = "{chip}" font = "Inter Regular 18" align = "left" }}
 """
 
 
@@ -105,9 +105,13 @@ def selection(out):
     """The selected row. The left and right piece are as high as a row (item_height) and hold the round corners;
     the other edges are 1 pixel and empty, because GRUB moves the row down by the height of the top edge.
     All nine files must exist: GRUB hangs on a missing file when it reads the theme over the network."""
-    h, r, k = 74, 20, 4
-    big = Image.new("RGBA", (r * 3 * k, h * k), (0, 0, 0, 0))
-    ImageDraw.Draw(big).rounded_rectangle([0, 0, r * 3 * k - 1, h * k - 1], radius=r * k, fill=BLUE)
+    h, r, k = 74, 37, 4
+    size = (r * 3 * k, h * k)
+    round_, tight = Image.new("L", size, 0), Image.new("L", size, 0)
+    ImageDraw.Draw(round_).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=r * k, fill=255, corners=(True, False, True, False))
+    ImageDraw.Draw(tight).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=16 * k, fill=255)
+    big = Image.new("RGBA", size, BLUE)
+    big.putalpha(ImageChops.multiply(round_, tight))
     big = big.resize((r * 3, h), Image.LANCZOS)
     for x, names in enumerate((("nw", "w", "sw"), ("n", "c", "s"), ("ne", "e", "se"))):
         big.crop((x * r, 0, x * r + r, h)).save(out / f"select_{names[1]}.png")
