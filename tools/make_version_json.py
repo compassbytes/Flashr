@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes version.json, the file the app and the website read to find the newest release.
+"""Writes version.json, the file the app reads to find the newest release.
 
 Usage: make_version_json.py <version> <folder with the release files> <download base URL>
 """

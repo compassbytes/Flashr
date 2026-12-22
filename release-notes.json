@@ -1,8 +1,8 @@
 {
-  "en": ["Choose whether Flashr checks for updates by itself (About Flashr).", "Netboot log shows how far a PC got in the graphical menu.", "Netboot, per PC: choose Auto, Graphical or Text menu."],
-  "nl": ["Kies zelf of Flashr automatisch op updates controleert (Over Flashr).", "Het netboot-logboek toont hoe ver een pc kwam in het grafische menu.", "Netboot, per pc: kies menu Automatisch, Grafisch of Tekst."],
-  "de": ["Lege fest, ob Flashr selbst nach Updates sucht (Über Flashr).", "Das Netboot-Protokoll zeigt, wie weit ein PC im grafischen Menü kam.", "Netboot, pro PC: Menü Automatisch, Grafisch oder Text wählen."],
-  "fr": ["Choisissez si Flashr cherche lui-même les mises à jour (À propos).", "Le journal Netboot montre jusqu'où un PC est allé dans le menu graphique.", "Netboot, par PC : menu Auto, Graphique ou Texte."],
-  "es": ["Elige si Flashr busca actualizaciones por sí mismo (Acerca de).", "El registro de Netboot muestra hasta dónde llegó un PC en el menú gráfico.", "Netboot, por PC: menú Automático, Gráfico o Texto."],
-  "it": ["Scegli se Flashr cerca gli aggiornamenti da solo (Informazioni).", "Il registro Netboot mostra fin dove è arrivato un PC nel menu grafico.", "Netboot, per PC: menu Automatico, Grafico o Testo."]
+  "en": ["Updates and the catalog now come straight from GitHub.", "If you use 0.1.88 or older, this is the last update that comes from the website."],
+  "nl": ["Updates en de catalogus komen nu rechtstreeks van GitHub.", "Gebruik je 0.1.88 of ouder, dan is dit de laatste update die via de website komt."],
+  "de": ["Updates und der Katalog kommen jetzt direkt von GitHub.", "Mit 0.1.88 oder älter ist dies das letzte Update, das über die Website kommt."],
+  "fr": ["Les mises à jour et le catalogue viennent maintenant directement de GitHub.", "Avec la version 0.1.88 ou antérieure, c'est la dernière mise à jour fournie par le site."],
+  "es": ["Las actualizaciones y el catálogo llegan ahora directamente de GitHub.", "Con la versión 0.1.88 o anterior, esta es la última actualización que llega desde la web."],
+  "it": ["Gli aggiornamenti e il catalogo arrivano ora direttamente da GitHub.", "Con la versione 0.1.88 o precedente, questo è l'ultimo aggiornamento che arriva dal sito."]
 }

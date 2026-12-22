@@ -1,13 +1,12 @@
 //! Updates bij het opstarten: nieuwe catalogus en nieuwe Flashr-versie.
-//! Alles via https vanaf flashr.compassbytes.com (terugval compassbytes.com/flashr); de app-download wordt gecontroleerd met de SHA-256 uit version.json.
+//! Alles via https vanaf GitHub (nieuwste release en de catalogus in de repo); de app-download wordt gecontroleerd met de SHA-256 uit version.json.
 //! Geen internet of trage server: Flashr start gewoon door (korte time-outs).
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
-pub const VERSION_URL: &str = "https://flashr.compassbytes.com/version.json";
-/// Oude plek, alleen als terugval.
-pub const VERSION_URL_OLD: &str = "https://compassbytes.com/flashr/version.json";
+/// Hoort bij de nieuwste gepubliceerde release; concepten en pre-releases tellen niet mee.
+pub const VERSION_URL: &str = "https://github.com/compassbytes/Flashr/releases/latest/download/version.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,13 +101,9 @@ fn newer(a: &str, b: &str) -> bool {
 }
 
 async fn check_app() -> Option<UpdateInfo> {
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build().ok()?;
-    let mut v = serde_json::Value::Null;
-    for u in [VERSION_URL, VERSION_URL_OLD] {
-        if let Some(j) = async { client.get(u).send().await.ok()?.error_for_status().ok()?.text().await.ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) }.await {
-            if j["version"].is_string() { v = j; break; }
-        }
-    }
+    let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(5)).build().ok()?;
+    let text = client.get(VERSION_URL).send().await.ok()?.error_for_status().ok()?.text().await.ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let version = v["version"].as_str()?.to_string();
     if !newer(&version, env!("CARGO_PKG_VERSION")) { return None; }
     let key = if cfg!(windows) { if installed_windows() { "windows" } else { "portable" } } else { linux_kind() };

@@ -94,10 +94,9 @@ pub struct Catalog {
     pub problems: Option<serde_json::Value>,
 }
 
-/// Online catalogus (statisch bestand, geen server nodig). Zo krijgt Flashr de nieuwste motor
+/// Online catalogus: het bestand in de repo zelf (tak main). Zo krijgt Flashr de nieuwste motor
 /// en ISO-versies zonder app-update. Gaat er iets mis, dan blijft de ingebouwde versie gelden.
-pub const REMOTE_URL: &str = "https://flashr.compassbytes.com/catalog.json";
-pub const REMOTE_URL_OLD: &str = "https://compassbytes.com/flashr/catalog.json";
+pub const REMOTE_URL: &str = "https://raw.githubusercontent.com/compassbytes/Flashr/main/src-tauri/catalog.json";
 static CACHE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 fn builtin() -> Catalog {
@@ -228,12 +227,8 @@ pub(crate) fn set_cache(data_dir: &std::path::Path) { let _ = CACHE.set(data_dir
 pub async fn refresh_now(data_dir: std::path::PathBuf) -> &'static str {
     set_cache(&data_dir);
     let path = data_dir.join("catalog-online.json");
-    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() else { return "offline" };
-    let mut got = None;
-    for u in [REMOTE_URL, REMOTE_URL_OLD] {
-        if let Ok(r) = client.get(u).send().await { if r.status().is_success() { got = Some(r); break; } }
-    }
-    let Some(r) = got else { return "offline" };
+    let Ok(client) = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(5)).build() else { return "offline" };
+    let Some(r) = client.get(REMOTE_URL).send().await.ok().filter(|r| r.status().is_success()) else { return "offline" };
     let Ok(text) = r.text().await else { return "offline" };
     let Ok(c) = serde_json::from_str::<Catalog>(&text) else { return "offline" };
     if c.version < builtin().version || !valid(&c) { return "same"; }

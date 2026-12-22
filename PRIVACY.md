@@ -6,8 +6,8 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 
 | When | Where | Why |
 |---|---|---|
-| Every start, unless you turn this off | `flashr.compassbytes.com`, or `compassbytes.com` if that fails | Download `version.json` and `catalog.json` to check for a new version or catalog |
-| You install an update | `github.com` or `flashr.compassbytes.com` | Download the new version |
+| Every start, unless you turn this off | GitHub (`github.com`, `raw.githubusercontent.com`) | Download `version.json` and `catalog.json` to check for a new version or catalog |
+| You install an update | `github.com` | Download the new version |
 | You make or update a stick | `github.com` | Download the official Ventoy release |
 | You choose a system, tool or driver | The official source of that item | Download it and its checksum |
 | You choose Windows 10 or 11 | Microsoft | Request the download link and download Windows |

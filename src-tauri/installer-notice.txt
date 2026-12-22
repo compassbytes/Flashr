@@ -7,6 +7,6 @@ Flashr formats and erases the USB drives you select. Make a backup first.
 PRIVACY
 Flashr has no account, no telemetry, no tracking and no advertising. It does not send your files, settings or history anywhere.
 
-When it starts, Flashr downloads two small files from flashr.compassbytes.com to see if there is a new version or an updated catalog. If that address cannot be reached, it tries compassbytes.com. You can turn this off in About Flashr, and Flashr always asks before it installs an update. The systems and tools you choose are downloaded from their official sources. As with any website, those servers see your IP address and the name and version of the program that asks.
+When it starts, Flashr downloads two small files from GitHub to see if there is a new version or an updated catalog. You can turn this off in About Flashr, and Flashr always asks before it installs an update. The systems and tools you choose are downloaded from their official sources. As with any website, those servers see your IP address and the name and version of the program that asks.
 
 Full privacy policy: PRIVACY.md in the source code.
