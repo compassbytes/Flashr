@@ -1,0 +1,533 @@
+//! Pagina "Netboot": deze pc als netwerkserver. Start het hulpproces (netd) met beheerrechten,
+//! houdt de stand bij voor het paneel en downloadt op aanvraag ontbrekende ISO's.
+//! Offline modus aan: download blijft in de offline map. Uit: tijdelijke map, weg zodra geen pc hem meer gebruikt.
+use crate::{builder, catalog};
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::AppHandle;
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer { pub key: String, pub name: String, pub folder: String, pub present: bool, pub size: u64, pub windows: bool, pub source: String }
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NbItem { pub key: String, pub name: String, pub folder: String, pub status: String, pub pct: f64, pub temp: bool, pub size: u64 }
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NbClient { pub ip: String, pub name: String, pub bytes: u64, pub file: String, pub ago: u64 }
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NbState {
+    pub running: bool, pub starting: bool, pub ip: String, pub port: u16, pub error: Option<String>,
+    pub items: Vec<NbItem>, pub clients: Vec<NbClient>, pub log: Vec<String>, pub requests: u32,
+    pub notes: Vec<Note>,
+    pub blocked: Vec<String>,
+    pub since: u64,
+    /// Server stopt vanzelf op dit moment (unix-tijd), 0 = nooit.
+    pub stop_at: u64,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Note { pub kind: String, pub ip: String, pub name: String, pub at: u64 }
+
+/// Eén opstartbeurt: welke pc startte wat, wanneer en hoelang het laden duurde.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Session { pub ip: String, pub name: String, pub start: u64, pub secs: u64, pub bytes: u64, pub result: String }
+
+struct Live { s: Session, last_data: std::time::Instant, data: bool, broken: Option<std::time::Instant> }
+
+#[derive(Deserialize, Clone, Copy)]
+pub struct Notify { pub boot: bool, pub dl: bool, pub stuck: bool }
+static NOTIFY: Mutex<Notify> = Mutex::new(Notify { boot: true, dl: true, stuck: true });
+
+
+struct Panel {
+    stdin: Option<std::process::ChildStdin>,
+    st: NbState,
+    keys: Vec<String>,
+    temps: Vec<Option<PathBuf>>,
+    seen: std::collections::HashMap<String, std::time::Instant>,
+    offline: bool,
+    live: std::collections::HashMap<String, Live>,
+}
+static P: Mutex<Option<Panel>> = Mutex::new(None);
+
+fn push_log(p: &mut Panel, m: String) {
+    p.st.log.push(m);
+    let n = p.st.log.len(); if n > 200 { p.st.log.drain(0..n - 200); }
+}
+fn send(p: &mut Panel, v: serde_json::Value) {
+    if let Some(s) = p.stdin.as_mut() { let _ = writeln!(s, "{v}"); let _ = s.flush(); }
+}
+
+#[derive(Serialize)]
+pub struct Iface { pub name: String, pub ip: String }
+
+/// Netwerkkaarten met een IPv4-adres; de eerste is de beste gok (geen virtuele kaarten bovenaan).
+#[tauri::command]
+pub async fn nb_interfaces() -> Vec<Iface> {
+    let mut v: Vec<Iface> = vec![];
+    #[cfg(windows)]
+    if let Ok(o) = crate::util::powershell("Get-NetIPAddress -AddressFamily IPv4 | ?{ $_.IPAddress -ne '127.0.0.1' -and $_.PrefixOrigin -ne 'WellKnown' } | %{ \"$($_.InterfaceAlias)|$($_.IPAddress)\" }").await {
+        for l in o.lines() { if let Some((a, b)) = l.trim().split_once('|') { v.push(Iface { name: a.into(), ip: b.into() }); } }
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(o) = tokio::process::Command::new("ip").args(["-4", "-o", "addr", "show"]).output().await {
+        for l in String::from_utf8_lossy(&o.stdout).lines() {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            if w.len() > 3 && w[2] == "inet" && w[1] != "lo" { v.push(Iface { name: w[1].into(), ip: w[3].split('/').next().unwrap_or("").into() }); }
+        }
+    }
+    let virt = |n: &str| { let n = n.to_lowercase(); ["vethernet", "docker", "virbr", "virtualbox", "vmware", "br-", "veth", "tailscale", "zt", "wg", "tun", "tap"].iter().any(|p| n.starts_with(p) || n.contains(p)) };
+    v.sort_by_key(|i| virt(&i.name));
+    v
+}
+
+fn iso_files(root: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(root) else { return };
+    for e in rd.flatten() {
+        let p = e.path(); let n = e.file_name().to_string_lossy().to_lowercase();
+        if p.is_dir() { if depth > 0 && !["ventoy", "persistence", "system volume information", "$recycle.bin"].contains(&n.as_str()) { iso_files(&p, depth - 1, out); } }
+        else if n.ends_with(".iso") && !n.contains("flashr-netserver") { out.push(p); }
+    }
+}
+
+fn folder_of_name(n: &str, fallback: &str) -> String {
+    let l = n.to_lowercase();
+    if l.starts_with("win") || l.contains("windows") { "Windows".into() } else { fallback.into() }
+}
+
+/// Wat de server kan aanbieden: catalogus (aanwezig of niet), eigen ISO's in de offline map, ISO's op een stick.
+#[derive(Deserialize, Clone)]
+pub struct WinPick { pub product: String, pub lang: String }
+
+/// Waar een ontbrekend item vandaan komt als een pc erom vraagt.
+#[derive(Clone)]
+enum Src { Cat(catalog::Item), Win(WinPick), None }
+
+/// Windows-ISO van Microsoft in de offline map of tijdelijke map? (naam zoals Win11_25H2_Dutch_x64.iso)
+fn win_file(dirs: &[PathBuf], w: &WinPick) -> Option<PathBuf> {
+    let pre = if w.product == "win10" { "win10_" } else { "win11_" };
+    let lang = w.lang.replace(' ', "").to_lowercase();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if n.starts_with(pre) && n.ends_with(".iso") && n.split('_').any(|p| p == lang) { return Some(e.path()); }
+        }
+    }
+    None
+}
+
+async fn offers(app: &AppHandle, disk: Option<String>, whole: bool, win: &[WinPick]) -> Vec<(Offer, Option<PathBuf>, Src)> {
+    let cat = catalog::load();
+    let lib = builder::library_dir(app).ok();
+    let tmp = builder::cache_dir(app).ok().map(|c| c.join("netboot"));
+    let win_host = cfg!(windows) || cfg!(target_os = "linux");
+    let mut out = vec![];
+    let mut known = std::collections::HashSet::new();
+    for it in cat.items.iter().filter(|i| i.manual.is_none() && i.bootable() && i.file.to_lowercase().ends_with(".iso")) {
+        // Windows PE-tools (Hiren's) staan bij Windows in het menu; ze starten via wimboot en werken op elke host.
+        let pe = is_winpe(&it.id);
+        let folder = if pe { "Windows" } else { match it.dir().as_str() { "Windows" => "Windows", "Server" => "Server", "Tools" => "Tools", _ => "Linux" } }.to_string();
+        if folder == "Windows" && !pe && !win_host { continue; }
+        let path = [lib.clone(), tmp.clone()].into_iter().flatten().map(|d| d.join(&it.file)).find(|p| p.is_file());
+        if path.is_none() && !whole { continue; }
+        known.insert(it.file.to_lowercase());
+        let name = if it.version.is_empty() || it.name.contains(&it.version) { it.name.clone() } else { format!("{} {}", it.name, it.version) };
+        out.push((Offer { key: it.id.clone(), name, folder: folder.clone(), present: path.is_some(), size: it.size_bytes, windows: folder == "Windows" && !pe, source: if path.is_some() { "offline".into() } else { "catalog".into() } }, path, Src::Cat(it.clone())));
+    }
+    // Windows 10/11 per taal, rechtstreeks van Microsoft (alleen als deze pc Windows draait)
+    if win_host {
+        let dirs: Vec<PathBuf> = [lib.clone(), tmp.clone()].into_iter().flatten().collect();
+        for w in win {
+            let path = win_file(&dirs, w);
+            if let Some(p) = &path { known.insert(p.file_name().unwrap_or_default().to_string_lossy().to_lowercase()); }
+            let pname = if w.product == "win10" { "Windows 10" } else { "Windows 11" };
+            out.push((Offer { key: format!("win:{}:{}", w.product, w.lang), name: format!("{pname} · {}", w.lang), folder: "Windows".into(), present: path.is_some(),
+                size: path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(6_500_000_000), windows: true,
+                source: if path.is_some() { "offline".into() } else { "microsoft".into() } }, path, Src::Win(w.clone())));
+        }
+    }
+    let mut extra: Vec<(PathBuf, &str)> = vec![];
+    if let Some(l) = &lib { let mut v = vec![]; iso_files(l, 1, &mut v); extra.extend(v.into_iter().map(|p| (p, "offline"))); }
+    if let Some(d) = disk { if let Ok(Some(root)) = builder::mount_of(&d).await { let mut v = vec![]; iso_files(&root, 3, &mut v); extra.extend(v.into_iter().map(|p| (p, "stick"))); } }
+    for (p, src) in extra {
+        let file = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if !known.insert(file.to_lowercase()) { continue; }
+        let it = cat.items.iter().find(|i| i.file == file);
+        let rel = p.to_string_lossy().replace('\\', "/");
+        let fallback = if rel.contains("/Server/") { "Server" } else if rel.contains("/Tools/") { "Tools" } else if rel.contains("/Linux/") { "Linux" } else if it.is_some() { "Linux" } else { "Own" };
+        let folder = if rel.contains("/Windows/") { "Windows".to_string() } else { folder_of_name(&file, fallback) };
+        if folder == "Windows" && !win_host { continue; }
+        let name = it.map(|i| i.name.clone()).unwrap_or_else(|| file.trim_end_matches(".iso").trim_end_matches(".ISO").replace('_', " "));
+        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+        out.push((Offer { key: format!("file:{}", p.display()), name, folder: folder.clone(), present: true, size, windows: folder == "Windows", source: src.into() }, Some(p), Src::None));
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn nb_items(app: AppHandle, disk_id: Option<String>, whole: bool, win: Vec<WinPick>) -> Vec<Offer> {
+    offers(&app, disk_id, whole, &win).await.into_iter().map(|o| o.0).collect()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartOpts {
+    pub ip: String, pub iface: Option<String>, pub port: u16,
+    pub keys: Option<Vec<String>>, pub default_key: Option<String>, pub timeout: u32,
+    pub macs: Vec<String>, pub firewall: bool, pub disk_id: Option<String>, pub whole: bool, pub offline: bool,
+    pub notify: Notify,
+    pub win: Vec<WinPick>,
+    #[serde(default)] pub menu: MenuOpts,
+    #[serde(default)] pub stop_after: u64,
+}
+
+/// Beheeropties die ook tijdens het draaien mogen wijzigen (op sleutel; de server krijgt nummers).
+#[derive(Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuOpts { #[serde(default)] pub favs: Vec<String>, #[serde(default)] pub pin: String, #[serde(default)] pub banner: String,
+    #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String> }
+
+fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
+    let idx = |k: &String| keys.iter().position(|x| x == k);
+    let autos: serde_json::Map<String, serde_json::Value> = m.autos.iter().filter_map(|(ip, k)| idx(k).map(|n| (ip.clone(), n.into()))).collect();
+    serde_json::json!({ "favs": m.favs.iter().filter_map(idx).collect::<Vec<_>>(), "pin": m.pin.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect::<String>(),
+        "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": autos })
+}
+
+/// Beheeropties bijwerken terwijl de server draait.
+#[tauri::command]
+pub fn nb_menu(menu: MenuOpts) {
+    if let Some(p) = P.lock().unwrap().as_mut() { let v = menu_json(&p.keys, &menu); send(p, serde_json::json!({"cmd":"opts","opts":v})); }
+}
+
+/// Automatisch stoppen na zoveel minuten (0 = uit).
+#[tauri::command]
+pub fn nb_stop_after(mins: u64) {
+    if let Some(p) = P.lock().unwrap().as_mut() { p.st.stop_at = if mins == 0 { 0 } else { now() + mins * 60 }; }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Health { pub free: Option<u64>, pub port_free: bool, pub cache: String }
+
+/// Gegevens voor de servercheck: vrije ruimte voor downloads en of de poort vrij is.
+#[tauri::command]
+pub async fn nb_health(app: AppHandle, port: u16) -> Health {
+    let dir = builder::cache_dir(&app).map(|d| d.join("netboot")).unwrap_or_default();
+    let free = crate::util::free_bytes(&dir).await;
+    let running = P.lock().unwrap().as_ref().map(|p| p.st.running).unwrap_or(false);
+    let port_free = running || std::net::TcpListener::bind(("0.0.0.0", port)).is_ok();
+    Health { free, port_free, cache: dir.to_string_lossy().to_string() }
+}
+
+#[tauri::command]
+pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
+    if P.lock().unwrap().as_ref().map(|p| p.st.running || p.st.starting).unwrap_or(false) { return Err("The server is already running.".into()); }
+    let mut list = offers(&app, opts.disk_id.clone(), opts.whole, &opts.win).await;
+    if let Some(k) = &opts.keys { list.retain(|o| k.contains(&o.0.key)); }
+    if list.is_empty() { return Err("There is nothing to offer yet. Add ISOs to the offline folder or turn on the whole catalog.".into()); }
+    let items: Vec<serde_json::Value> = list.iter().map(|(o, p, src)| {
+        let (icon, family) = match src { Src::Cat(i) => (Some(i.id.clone()), i.family.clone()), Src::Win(w) => (Some(w.product.clone()), None), Src::None => (None, None) };
+        serde_json::json!({ "name": o.name, "folder": o.folder, "path": p.as_ref().map(|p| p.to_string_lossy().to_string()), "size": o.size, "windows": o.windows, "icon": icon, "family": family })
+    }).collect();
+    let default = opts.default_key.as_ref().and_then(|k| list.iter().position(|o| &o.0.key == k));
+    let macs: Vec<String> = opts.macs.iter().map(|m| m.trim().to_lowercase().replace('-', ":")).filter(|m| m.len() == 17).collect();
+    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall,
+        "opts": menu_json(&list.iter().map(|x| x.0.key.clone()).collect::<Vec<_>>(), &opts.menu) });
+    let tmpdir = builder::cache_dir(&app)?.join("netboot");
+    let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {
+        key: o.key.clone(), name: o.name.clone(), folder: o.folder.clone(), status: if o.present { "checking".into() } else { "missing".into() }, pct: 0.0, temp: false, size: o.size }).collect(), ..Default::default() };
+    let cat_items: Vec<Src> = list.iter().map(|x| x.2.clone()).collect();
+    *P.lock().unwrap() = Some(Panel { stdin: None, st, keys: list.iter().map(|x| x.0.key.clone()).collect(), temps: vec![None; list.len()], seen: Default::default(), offline: opts.offline, live: Default::default() });
+    *NOTIFY.lock().unwrap() = opts.notify;
+    { let app = app.clone(); std::thread::spawn(move || watch(app)); }
+
+    // Hulpproces starten: Windows = deze exe (de app draait al als beheerder), Linux = via pkexec.
+    let exe = std::env::var("APPIMAGE").ok().map(PathBuf::from).unwrap_or(std::env::current_exe().map_err(|e| e.to_string())?);
+    #[cfg(windows)]
+    let mut cmd = { use std::os::windows::process::CommandExt; let mut c = std::process::Command::new(&exe); c.creation_flags(0x0800_0000); c };
+    #[cfg(not(windows))]
+    let mut cmd = { let mut c = std::process::Command::new("pkexec"); c.arg(&exe); c };
+    cmd.arg("--netserver").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { *P.lock().unwrap() = None; return Err(format!("Could not start the network server: {e}")); } };
+    let mut stdin = child.stdin.take().unwrap();
+    let _ = writeln!(stdin, "{cfg}"); let _ = stdin.flush();
+    let stdout = child.stdout.take().unwrap();
+    if let Some(p) = P.lock().unwrap().as_mut() { p.stdin = Some(stdin); }
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        for l in std::io::BufReader::new(stdout).lines() {
+            let Ok(l) = l else { break };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&l) else { continue };
+            on_event(&app2, &v, &cat_items, &tmpdir);
+        }
+        let _ = child.wait();
+        // Klaar (gestopt, geweigerd wachtwoord of fout): tijdelijke downloads weg
+        let mut g = P.lock().unwrap();
+        if let Some(p) = g.as_mut() {
+            if p.st.starting && p.st.error.is_none() { p.st.error = Some("The server did not start (administrator rights refused?)".into()); }
+            p.st.running = false; p.st.starting = false; p.stdin = None; p.st.clients.clear();
+            for t in p.temps.iter_mut() { if let Some(f) = t.take() { let _ = std::fs::remove_file(f); } }
+        }
+        let _ = std::fs::remove_dir_all(&tmpdir);
+    });
+    Ok(())
+}
+
+fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) {
+    let n = v["n"].as_u64().unwrap_or(0) as usize;
+    let mut g = P.lock().unwrap();
+    let Some(p) = g.as_mut() else { return };
+    match v["ev"].as_str().unwrap_or("") {
+        "ready" => { p.st.running = true; p.st.starting = false; p.st.error = None; p.st.since = now(); }
+        "error" => { p.st.error = v["msg"].as_str().map(String::from); p.st.starting = false; }
+        "log" => push_log(p, v["msg"].as_str().unwrap_or("").into()),
+        "pxe" => { p.st.requests += 1; }
+        "item" => if let Some(i) = p.st.items.get_mut(n) { i.status = v["kind"].as_str().unwrap_or("ready").into(); },
+        "boot" => {
+            let ip = v["ip"].as_str().unwrap_or("").to_string();
+            if let Some(old) = p.live.remove(&ip) { finish(app, old, "stopped"); }
+            p.live.insert(ip.clone(), Live { s: Session { ip, name: v["name"].as_str().unwrap_or("").into(), start: now(), secs: 0, bytes: 0, result: "loading".into() },
+                last_data: std::time::Instant::now(), data: false, broken: None });
+        }
+        "broken" => if let Some(l) = p.live.get_mut(v["ip"].as_str().unwrap_or("")) { l.broken = Some(std::time::Instant::now()); },
+        "client" => {
+            let ip = v["ip"].as_str().unwrap_or("").to_string();
+            if let Some(l) = p.live.get_mut(&ip) {
+                let b = v["bytes"].as_u64().unwrap_or(0);
+                if b != l.s.bytes || v["file"].as_str() == Some("") { if b > l.s.bytes { l.broken = None; l.last_data = std::time::Instant::now(); } l.s.bytes = b; l.data = true; }
+            }
+            p.seen.insert(ip.clone(), std::time::Instant::now());
+            let c = NbClient { ip: ip.clone(), name: v["name"].as_str().unwrap_or("").into(), bytes: v["bytes"].as_u64().unwrap_or(0), file: v["file"].as_str().unwrap_or("").into(), ago: 0 };
+            match p.st.clients.iter_mut().find(|x| x.ip == ip) { Some(x) => *x = c, None => p.st.clients.push(c) }
+        }
+        "need" => {
+            let src = cat.get(n).cloned().unwrap_or(Src::None);
+            if matches!(src, Src::None) { send(p, serde_json::json!({"cmd":"failed","n":n,"msg":"This item cannot be downloaded"})); return }
+            if let Some(i) = p.st.items.get_mut(n) { i.status = "down".into(); i.pct = 0.0; i.temp = !p.offline; }
+            let offline = p.offline;
+            let name = p.st.items.get(n).map(|i| i.name.clone()).unwrap_or_default();
+            push_log(p, format!("Downloading {name} for a PC on the network"));
+            drop(g);
+            let app = app.clone(); let tmpdir = tmpdir.to_path_buf();
+            match src {
+                Src::Cat(it) => { tauri::async_runtime::spawn(async move { fetch_for(app, n, it, offline, tmpdir).await; }); }
+                Src::Win(w) => { tauri::async_runtime::spawn(async move { fetch_win(app, n, w, name, offline, tmpdir).await; }); }
+                Src::None => {}
+            }
+        }
+        "idle" => {
+            // Niemand gebruikt dit item nog: tijdelijke download (offline modus uit) weghalen
+            if let Some(f) = p.temps.get_mut(n).and_then(|t| t.take()) {
+                let _ = std::fs::remove_file(&f);
+                if let Some(i) = p.st.items.get_mut(n) { i.status = "missing".into(); i.temp = false; }
+                let name = p.st.items.get(n).map(|i| i.name.clone()).unwrap_or_default();
+                push_log(p, format!("{name}: no PC uses it any more, temporary download removed"));
+                send(p, serde_json::json!({"cmd":"gone","n":n}));
+            }
+        }
+        "stopped" => {
+            p.st.running = false; push_log(p, "Server stopped".into());
+            for (_, l) in p.live.drain() { finish(app, l, "stopped"); }
+        }
+        _ => {}
+    }
+}
+
+fn progress(n: usize, pct: f64) {
+    if let Some(p) = P.lock().unwrap().as_mut() {
+        if let Some(i) = p.st.items.get_mut(n) { i.pct = pct; }
+        send(p, serde_json::json!({"cmd":"progress","n":n,"pct":pct}));
+    }
+}
+
+/// Afronden van een download voor een pc: klaar (pad doorgeven) of mislukt.
+fn fetched(app: &AppHandle, n: usize, name: &str, offline: bool, r: Result<PathBuf, String>) {
+    let mut g = P.lock().unwrap();
+    let Some(p) = g.as_mut() else { return };
+    match r {
+        Ok(path) => {
+            if !offline && path.starts_with(builder::cache_dir(app).unwrap_or_default()) { if let Some(t) = p.temps.get_mut(n) { *t = Some(path.clone()); } }
+            if let Some(i) = p.st.items.get_mut(n) { i.status = "checking".into(); i.pct = 1.0; }
+            push_log(p, format!("{name} downloaded and checked"));
+            note(app, p, "dl", "", name);
+            send(p, serde_json::json!({"cmd":"ready","n":n,"path":path.to_string_lossy()}));
+        }
+        Err(e) => {
+            if let Some(i) = p.st.items.get_mut(n) { i.status = "failed".into(); }
+            push_log(p, format!("{name}: download failed: {e}"));
+            send(p, serde_json::json!({"cmd":"failed","n":n,"msg":e}));
+        }
+    }
+}
+
+/// Windows 10/11 in de gekozen taal rechtstreeks bij Microsoft (verse sessie per download).
+async fn fetch_win(app: AppHandle, n: usize, w: WinPick, name: String, offline: bool, tmpdir: PathBuf) {
+    let r: Result<PathBuf, String> = async {
+        let dir = if offline { builder::library_dir(&app)? } else { tmpdir };
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let langs = crate::windl::languages(&w.product).await?;
+        let l = langs.langs.iter().find(|l| l.language.eq_ignore_ascii_case(&w.lang)).ok_or(format!("Microsoft does not offer {} in {}", name, w.lang))?;
+        let mut last = std::time::Instant::now();
+        let p = crate::windl::download_with(&app, "", &w.product, &langs.session, &l.id, Some(&dir), |d, t| {
+            if last.elapsed().as_millis() > 700 && t > 0 { last = std::time::Instant::now(); progress(n, d as f64 / t as f64); }
+        }).await?;
+        Ok(PathBuf::from(p))
+    }.await;
+    fetched(&app, n, &name, offline, r);
+}
+
+async fn fetch_for(app: AppHandle, n: usize, mut it: catalog::Item, offline: bool, tmpdir: PathBuf) {
+    let r: Result<PathBuf, String> = async {
+        builder::resolve_offline(&app, &mut it).await?;
+        let lib = builder::library_dir(&app)?;
+        if builder::library_has(&lib, &it, |_| {}).await { return Ok(lib.join(&it.file)); }
+        let dir = if offline { lib } else { tmpdir };
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        crate::util::ensure_room(&dir, it.size_bytes).await?;
+        let dest = dir.join(&it.file);
+        let mut last = std::time::Instant::now();
+        crate::util::download_verified(&it.url, &it.sha256, &dest, |d, t| {
+            if last.elapsed().as_millis() > 700 { last = std::time::Instant::now(); progress(n, d as f64 / t.max(it.size_bytes).max(1) as f64); }
+        }).await?;
+        if offline { let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256); }
+        Ok(dest)
+    }.await;
+    fetched(&app, n, &it.name, offline, r);
+}
+
+#[tauri::command]
+pub async fn nb_stop() -> Result<(), String> {
+    if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"stop"})); p.stdin = None; }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn nb_state() -> NbState {
+    let g = P.lock().unwrap();
+    let Some(p) = g.as_ref() else { return NbState::default() };
+    let mut st = p.st.clone();
+    for c in st.clients.iter_mut() { c.ago = p.seen.get(&c.ip).map(|t| t.elapsed().as_secs()).unwrap_or(0); }
+    let _ = &p.keys;
+    st
+}
+
+fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+
+/// Melding: in het paneel en (als aangezet) als melding van Windows/Linux.
+fn note(app: &AppHandle, p: &mut Panel, kind: &str, ip: &str, name: &str) {
+    p.st.notes.push(Note { kind: kind.into(), ip: ip.into(), name: name.into(), at: now() });
+    let n = p.st.notes.len(); if n > 30 { p.st.notes.drain(0..n - 30); }
+    let f = *NOTIFY.lock().unwrap();
+    let (on, title, body) = match kind {
+        "boot" => (f.boot, "PC started", format!("{ip} started {name}")),
+        "dl" => (f.dl, "Download ready", format!("{name} is downloaded and checked")),
+        _ => (f.stuck, "PC stuck", format!("{ip} stopped while loading {name}")),
+    };
+    if on {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app.notification().builder().title(format!("Flashr Netboot · {title}")).body(body).show();
+    }
+}
+
+fn stats_path(app: &AppHandle) -> Option<PathBuf> { builder::data_dir(app).ok().map(|d| d.join("netboot-stats.json")) }
+fn stats_load(app: &AppHandle) -> Vec<Session> {
+    stats_path(app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+/// Opstartbeurt afronden en lokaal bewaren (alleen op deze pc, niets wordt verstuurd).
+fn finish(app: &AppHandle, mut l: Live, result: &str) {
+    if !l.data && result == "stopped" { return; }
+    l.s.result = result.into();
+    if l.s.secs == 0 { l.s.secs = now().saturating_sub(l.s.start); }
+    let mut v = stats_load(app);
+    v.push(l.s);
+    let n = v.len(); if n > 2000 { v.drain(0..n - 2000); }
+    if let Some(p) = stats_path(app) { let _ = std::fs::write(p, serde_json::to_string(&v).unwrap_or_default()); }
+}
+
+/// Kijkt elke 5 s: klaar met laden (20 s geen data meer na een volledige overdracht) of vastgelopen.
+fn watch(app: AppHandle) {
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let mut g = P.lock().unwrap();
+        let Some(p) = g.as_mut() else { return };
+        if !p.st.running && !p.st.starting { return; }
+        if p.st.stop_at > 0 && now() >= p.st.stop_at {
+            p.st.stop_at = 0;
+            push_log(p, "Stopped automatically (timer)".into());
+            send(p, serde_json::json!({"cmd":"stop"})); p.stdin = None;
+            continue;
+        }
+        let mut done = vec![];
+        for (ip, l) in p.live.iter() {
+            if let Some(b) = l.broken { if b.elapsed().as_secs() > 60 && l.last_data.elapsed().as_secs() > 60 { done.push((ip.clone(), "stuck")); continue; } }
+            if l.broken.is_none() && l.data && l.last_data.elapsed().as_secs() > 20 { done.push((ip.clone(), "started")); }
+            else if !l.data && l.last_data.elapsed().as_secs() > 300 { done.push((ip.clone(), "stuck")); }
+        }
+        for (ip, r) in done {
+            if let Some(mut l) = p.live.remove(&ip) {
+                l.s.secs = now().saturating_sub(l.s.start).saturating_sub(l.last_data.elapsed().as_secs());
+                let (kind, name) = (if r == "started" { "boot" } else { "stuck" }, l.s.name.clone());
+                note(&app, p, kind, &ip, &name);
+                finish(&app, l, r);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn nb_set_notify(n: Notify) { *NOTIFY.lock().unwrap() = n; }
+
+#[tauri::command]
+pub fn nb_stats(app: AppHandle) -> Vec<Session> { let mut v = stats_load(&app); v.reverse(); v }
+
+#[tauri::command]
+pub fn nb_stats_clear(app: AppHandle) -> Result<(), String> {
+    if let Some(p) = stats_path(&app) { let _ = std::fs::remove_file(p); }
+    Ok(())
+}
+
+/// Lijst als CSV in Documenten/Flashr; geeft het pad terug.
+#[tauri::command]
+pub fn nb_stats_export(app: AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let mut out = String::from("start;pc;system;load_seconds;megabytes;result\n");
+    for s in stats_load(&app) {
+        let name = s.name.replace(';', ",");
+        out += &format!("{};{};{};{};{};{}\n", iso_time(s.start), s.ip, name, s.secs, s.bytes / 1_048_576, s.result);
+    }
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let p = dir.join(format!("netboot-stats-{}.csv", iso_time(now()).replace([':', ' '], "-")));
+    std::fs::write(&p, out).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().to_string())
+}
+
+/// UTC-tijd als "2026-12-21 13:05:00" (zonder extra bibliotheek).
+fn iso_time(t: u64) -> String {
+    let (d, s) = (t / 86400, t % 86400);
+    let z = d as i64 + 719468; let era = z.div_euclid(146097); let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; let y = yoe + era * 400; let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153; let dd = doy - (153 * mp + 2) / 5 + 1; let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", if m <= 2 { y + 1 } else { y }, m, dd, s / 3600, s % 3600 / 60, s % 60)
+}
+
+#[tauri::command]
+pub fn nb_block(ip: String, on: bool) {
+    if let Some(p) = P.lock().unwrap().as_mut() {
+        send(p, serde_json::json!({"cmd": if on { "block" } else { "unblock" }, "ip": ip}));
+        p.st.blocked.retain(|x| x != &ip);
+        if on { p.st.blocked.push(ip); }
+    }
+}
+
+/// Catalogusitems die een Windows PE zijn (geen installatie): starten via wimboot.
+fn is_winpe(id: &str) -> bool { matches!(id, "hirens") }

@@ -1,0 +1,64 @@
+<p align="center"><img src="src/assets/brand/logo-light.svg" alt="Flashr" width="320"></p>
+
+# Flashr
+
+Flashr makes a bootable USB stick with several operating systems and rescue tools on it. Pick a stick, choose systems from the catalog, and boot any PC from one clean menu.
+
+- **Multiboot:** many Linux, server and rescue systems on one stick, plus your own ISO files. Your other files can stay on the same stick.
+- **Checked downloads:** files come from their official sources, and Flashr reads them back from the stick to compare the SHA-256 checksum.
+- **Stick care:** health check, cloning, wiping and updating.
+- **Netboot:** start other PCs over your own network, without a stick.
+- **No account, no telemetry, no advertising.** See [PRIVACY.md](PRIVACY.md).
+
+Flashr uses the official, unmodified [Ventoy](https://www.ventoy.net) as its boot engine and downloads it from Ventoy's own releases. Flashr is not affiliated with Ventoy, Microsoft or the makers of the systems in the catalog, and does not host or distribute Windows.
+
+## Download
+
+Get Flashr from [flashr.compassbytes.com](https://flashr.compassbytes.com) or from this repository's Releases page.
+
+- Windows 10 and 11: installer, or one portable `.exe`
+- Linux: `.rpm`, `.deb` and AppImage
+
+**Uninstall:** Windows Settings > Apps > Flashr, or remove the `flashr` package on Linux. The portable version is a single file you can delete. Saved downloads and settings can remain in your user folder.
+
+## Before you start
+
+Making or wiping a stick **erases it**. Flashr shows the selected stick and asks for confirmation, but make a backup first. Flashr needs administrator rights to write to USB drives.
+
+While the Netboot server runs, Flashr can add firewall rules and, for Windows setup, a temporary network share and a local user called `flashrnet`. It removes them when you stop the server.
+
+## Code signing policy
+
+Windows releases are to be signed through SignPath. Until then, releases are unsigned. See the [Code signing policy](CODE_SIGNING_POLICY.md).
+
+## Build
+
+You need Node.js 22, a stable Rust toolchain and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+The Windows version is cross-built on Ubuntu:
+
+```sh
+sudo apt install nsis gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+rustup target add x86_64-pc-windows-gnu
+npx tauri build --target x86_64-pc-windows-gnu --bundles nsis --config src-tauri/tauri.release.conf.json
+```
+
+Linux packages: `npx tauri build --bundles rpm,deb,appimage`.
+
+| Folder | Contents |
+|---|---|
+| `src/` | User interface (React, TypeScript) |
+| `src-tauri/src/` | Application (Rust) |
+| `src-tauri/catalog.json` | Built-in catalog |
+| `src-tauri/theme/` | Boot menu themes |
+| `netboot-image/` | Sources of the network server image for a stick |
+| `tools/` | Scripts that generate the themes and icons |
+
+## License
+
+Flashr is licensed under the [GNU General Public License v3.0 or later](LICENSE). Third-party parts keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md). The name Flashr and its logos are not covered by the GPL.

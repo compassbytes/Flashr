@@ -1,0 +1,150 @@
+name: Windows release
+
+# Builds the Windows app and installer. Signing by SignPath is on only when the
+# repository variable SIGNPATH_ENABLED is "true". Result: a draft release (tag) or
+# a workflow artifact (manual run). Every signing request needs manual approval.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TARGET: x86_64-pc-windows-gnu
+  OUT: src-tauri/target/x86_64-pc-windows-gnu/release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Read and check version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          C=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          R=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          if [ "$V" != "$C" ] || [ "$V" != "$R" ]; then echo "Versions differ: $V / $C / $R"; exit 1; fi
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$V" ]; then echo "Tag $REF_NAME is not v$V"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+
+      - run: npm ci
+
+      - name: Build app
+        run: npx tauri build --ci --target "$TARGET" --no-bundle --config src-tauri/tauri.release.conf.json -- --locked
+
+      - name: Upload app for signing
+        id: app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-unsigned
+          path: ${{ env.OUT }}/flashr-app.exe
+          if-no-files-found: error
+
+      - name: Sign app
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed-app
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Use signed app
+        if: vars.SIGNPATH_ENABLED == 'true'
+        run: cp signed-app/flashr-app.exe "$OUT/flashr-app.exe"
+
+      # --no-binary-patching: bundling must not change the app, or its signature breaks.
+      - name: Build installer
+        run: npx tauri bundle --ci --target "$TARGET" --bundles nsis --no-binary-patching --config src-tauri/tauri.release.conf.json
+
+      - name: Upload installer for signing
+        id: installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: installer-unsigned
+          path: ${{ env.OUT }}/bundle/nsis/Flashr_${{ steps.version.outputs.version }}_x64-setup.exe
+          if-no-files-found: error
+
+      - name: Sign installer
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed-installer
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Collect files
+        env:
+          V: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ vars.SIGNPATH_ENABLED }}
+        run: |
+          mkdir dist-release
+          cp "$OUT/flashr-app.exe" "dist-release/Flashr-$V-portable.exe"
+          if [ "$SIGNED" = true ]; then S=signed-installer; else S="$OUT/bundle/nsis"; fi
+          cp "$S/Flashr_${V}_x64-setup.exe" dist-release/
+          cd dist-release && sha256sum -- *.exe | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: dist-release/
+          if-no-files-found: error
+
+  draft-release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: release
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" release/* --draft --verify-tag --title "Flashr ${TAG#v}" --generate-notes

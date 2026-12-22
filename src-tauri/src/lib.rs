@@ -1,0 +1,319 @@
+mod builder;
+mod persist;
+mod clean;
+mod catalog;
+mod disks;
+mod engine;
+mod portable;
+mod tools;
+mod util;
+mod windl;
+mod update;
+mod health;
+mod isoinfo;
+mod netserver;
+mod netd;
+mod netpanel;
+
+pub fn netserver_main() -> i32 { netd::main() }
+
+#[tauri::command]
+fn get_catalog() -> catalog::Catalog {
+    catalog::load()
+}
+
+#[tauri::command]
+async fn list_disks() -> Result<Vec<disks::UsbDisk>, String> {
+    disks::list().await
+}
+
+#[tauri::command]
+fn platform() -> &'static str {
+    std::env::consts::OS
+}
+
+#[tauri::command]
+async fn start_build(app: tauri::AppHandle, req: builder::BuildRequest) -> Result<(), String> {
+    builder::run(app, req).await
+}
+
+#[tauri::command]
+async fn installed_items(disk_id: String) -> Result<Vec<String>, String> {
+    builder::installed(&disk_id).await
+}
+
+#[tauri::command]
+async fn remove_item(disk_id: String, item_id: String) -> Result<(), String> {
+    builder::remove(&disk_id, &item_id).await
+}
+
+#[tauri::command]
+async fn prefetch(app: tauri::AppHandle, ids: Vec<String>, windows: Vec<builder::WinPick>, keep: bool) -> Result<builder::Prefetched, String> {
+    builder::prefetch(app, ids, windows, keep).await
+}
+
+#[tauri::command]
+fn prefetch_clean(app: tauri::AppHandle) -> Result<(), String> {
+    builder::prefetch_clean(&app)
+}
+
+#[tauri::command]
+async fn netserver_status(disk_id: String) -> Result<netserver::NetStatus, String> {
+    builder::netserver_status(&disk_id).await
+}
+
+#[tauri::command]
+async fn netserver_set(app: tauri::AppHandle, disk_id: String, on: bool) -> Result<(), String> {
+    builder::netserver_set(app, &disk_id, on).await
+}
+
+#[tauri::command]
+async fn netserver_toggle(disk_id: String, on: bool) -> Result<(), String> {
+    builder::netserver_toggle(&disk_id, on).await
+}
+
+#[tauri::command]
+async fn persist_list(disk_id: String) -> Result<Vec<persist::PersistInfo>, String> {
+    builder::persist_list(&disk_id).await
+}
+
+#[tauri::command]
+async fn persist_set(disk_id: String, id: String, gb: u32) -> Result<(), String> {
+    builder::persist_set(&disk_id, &id, gb).await
+}
+
+#[tauri::command]
+async fn remove_own(disk_id: String, name: String) -> Result<(), String> {
+    builder::remove_own(&disk_id, &name).await
+}
+
+#[tauri::command]
+async fn outdated_items(disk_id: String) -> Result<Vec<builder::Outdated>, String> {
+    builder::outdated(&disk_id).await
+}
+
+#[tauri::command]
+async fn remove_old(disk_id: String, item_id: String) -> Result<(), String> {
+    builder::remove_old(&disk_id, &item_id).await
+}
+
+#[tauri::command]
+async fn verify_files(app: tauri::AppHandle, disk_id: String) -> Result<Vec<builder::FileCheck>, String> {
+    builder::verify(app, &disk_id).await
+}
+
+#[tauri::command]
+async fn hash_file(app: tauri::AppHandle, path: String, algo: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || isoinfo::hash_file(&app, &path, &algo)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn inspect_image(path: String) -> Result<isoinfo::ImageInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || isoinfo::inspect(&path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn capacity_test(app: tauri::AppHandle, disk_id: String) -> Result<health::CapResult, String> {
+    health::capacity_test(app, &disk_id).await
+}
+
+#[tauri::command]
+async fn speed_test(app: tauri::AppHandle, disk_id: String) -> Result<builder::SpeedResult, String> {
+    builder::speed_test(app, &disk_id).await
+}
+
+#[tauri::command]
+async fn stick_status(disk_id: String) -> Result<builder::StickStatus, String> {
+    builder::stick_status(&disk_id).await
+}
+
+#[tauri::command]
+async fn update_stick(app: tauri::AppHandle, disk_id: String, style: Option<String>) -> Result<(), String> {
+    builder::update_stick(app, &disk_id, style).await
+}
+
+#[tauri::command]
+fn cancel_downloads() {
+    crate::util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn cancel_check() {
+    builder::CHECK_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn smart_info(disk_id: String) -> Result<tools::Smart, String> {
+    tools::smart(&disk_id).await
+}
+
+#[tauri::command]
+async fn wipe_disk(app: tauri::AppHandle, disk_id: String, filesystem: String, label: String, gpt: bool, passes: Option<u8>) -> Result<(), String> {
+    let passes = passes.unwrap_or(0).min(3);
+    if passes > 0 { tools::overwrite(app, &disk_id, passes).await?; }
+    tools::wipe_format(&disk_id, &filesystem, &label, gpt).await
+}
+
+/// Wisrapport opslaan in Documenten/Flashr en het pad teruggeven.
+#[tauri::command]
+fn save_report(app: tauri::AppHandle, name: String, content: String) -> Result<String, String> {
+    use tauri::Manager;
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(80).collect();
+    let p = dir.join(format!("{safe}.txt"));
+    std::fs::write(&p, content).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn library_list(app: tauri::AppHandle) -> Result<Vec<builder::LibraryFile>, String> {
+    builder::library(&app)
+}
+
+#[tauri::command]
+fn library_remove(app: tauri::AppHandle, file: String) -> Result<(), String> {
+    builder::library_remove(&app, &file)
+}
+
+#[tauri::command]
+async fn set_password(disk_id: String, password: Option<String>) -> Result<(), String> {
+    builder::set_password(&disk_id, password).await
+}
+
+#[tauri::command]
+async fn disk_contents(disk_id: String) -> Result<Vec<tools::Entry>, String> {
+    tools::contents(&disk_id).await
+}
+
+#[tauri::command]
+async fn stick_junk(disk_id: String) -> Result<Vec<clean::Junk>, String> { clean::stick_junk(&disk_id).await }
+#[tauri::command]
+async fn stick_clean(disk_id: String, names: Vec<String>) -> Result<u64, String> { clean::stick_clean(&disk_id, names).await }
+#[tauri::command]
+fn pc_usage(app: tauri::AppHandle) -> Result<clean::PcUsage, String> { clean::pc_usage(&app) }
+#[tauri::command]
+fn pc_clean(app: tauri::AppHandle, what: String) -> Result<(), String> { clean::pc_clean(&app, &what) }
+
+#[tauri::command]
+async fn eject_disk(disk_id: String) -> Result<(), String> {
+    tools::eject(&disk_id).await
+}
+
+#[tauri::command]
+async fn check_password(disk_id: String, password: String) -> Result<bool, String> {
+    builder::check_password(&disk_id, &password).await
+}
+
+#[tauri::command]
+async fn has_password(disk_id: String) -> Result<bool, String> {
+    builder::has_password(&disk_id).await
+}
+
+#[tauri::command]
+async fn win_languages(product: String) -> Result<windl::WinLangs, String> {
+    windl::languages(&product).await
+}
+
+#[tauri::command]
+async fn win_download(app: tauri::AppHandle, disk_id: String, product: String, session: String, sku: String) -> Result<String, String> {
+    windl::download(app, &disk_id, &product, &session, &sku).await
+}
+
+#[tauri::command]
+async fn library_fetch(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), String> {
+    builder::library_fetch(app, ids).await
+}
+
+/// Eigen bestanden (map "eigen") op een stick.
+#[tauri::command]
+async fn own_files(disk_id: String) -> Result<Vec<String>, String> {
+    let Some(root) = builder::mount_of(&disk_id).await? else { return Ok(vec![]) };
+    Ok(catalog::own_files(&root, &catalog::load()).iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).collect())
+}
+
+#[tauri::command]
+async fn startup_check(app: tauri::AppHandle) -> update::StartupResult {
+    // Restjes van een onderbroken download (app gesloten of pc uit) opruimen: ruimte vrij
+    if let Ok(c) = builder::cache_dir(&app) {
+        for d in ["stage", "multi", "netboot"] { let _ = std::fs::remove_dir_all(c.join(d)); }
+    }
+    update::startup(&app).await
+}
+
+#[tauri::command]
+fn pending_update() -> Option<update::UpdateInfo> {
+    update::pending()
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<String, String> {
+    update::install(app).await
+}
+
+#[tauri::command]
+async fn install_qemu() -> Result<(), String> {
+    tools::install_qemu().await
+}
+
+#[tauri::command]
+async fn test_boot(disk_id: String) -> Result<(), String> {
+    tools::test_boot(&disk_id).await
+}
+
+#[tauri::command]
+fn library_location(app: tauri::AppHandle) -> Result<String, String> {
+    builder::library_location(&app)
+}
+
+#[tauri::command]
+fn set_library_location(app: tauri::AppHandle, dir: Option<String>) -> Result<String, String> {
+    builder::set_library_location(&app, dir)
+}
+
+/// Opstartschermpje klaar: hoofdvenster tonen en het schermpje sluiten.
+#[tauri::command]
+fn splash_done(app: tauri::AppHandle) {
+    show_main(&app);
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.close();
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    portable::init();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            if let Ok(d) = builder::data_dir(app.handle()) { catalog::set_cache(&d); }
+            update::cleanup_old();
+            // Vangnet: toon het hoofdvenster altijd, ook als het schermpje hapert.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(14));
+                // Update loopt in het opstartscherm (met eigen Overslaan-knop): dan wachten tot die klaar is
+                while update::UPDATING.load(std::sync::atomic::Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_millis(500)); }
+                let h = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    use tauri::Manager;
+                    if h.get_webview_window("splash").is_some() { show_main(&h); }
+                });
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
+            cancel_check, stick_status, update_stick, get_catalog, list_disks, platform, start_build, installed_items, remove_item, remove_own])
+        .run(tauri::generate_context!())
+        .expect("Flashr could not start");
+}

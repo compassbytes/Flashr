@@ -1,0 +1,166 @@
+# Maakt het iPXE-menu uit de ISO's op de stick. Elke ISO wordt alleen-lezen gekoppeld;
+# kernel en initrd komen uit de ISO zelf, met netwerk-opstartopties per soort systeem.
+SRV=@SRV@
+alias_of() { # naam uit ventoy.json (menu_alias), anders nette bestandsnaam
+  a=$(awk -v img="$1" 'index($0,"\"image\": \"" img "\"") {f=1; next} f && /"alias"/ { sub(/.*"alias": "/,""); sub(/".*/,""); print; exit } f && /}/ {f=0}' /stick/ventoy/ventoy.json 2>/dev/null)
+  [ -n "$a" ] && { echo "$a"; return; }
+  b=${1##*/}; b=${b%.*}; echo "$b" | tr '_' ' '
+}
+folder_of() {
+  case "$1" in /Linux/*) echo Linux;; /Server/*) echo Server;; /Tools/*) echo Tools;; /Windows/*) echo Windows;; /eigen/*) echo Own;; *) echo Other;; esac
+}
+folder_title() {
+  case "$1" in Windows) echo "Windows";; Linux) echo "Linux";; Server) echo "Server & NAS";; Tools) echo "Tools & rescue";; Own) echo "My own ISOs";; *) echo "Other";; esac
+}
+# Eerste opstartregel uit de eigen bootconfig van de ISO: "kernel|initrd(s)|opties"
+first_entry() {
+  r=$1
+  for c in boot/grub/loopback.cfg boot/grub/grub.cfg EFI/BOOT/grub.cfg EFI/boot/grub.cfg boot/grub2/grub.cfg isolinux/isolinux.cfg isolinux/txt.cfg isolinux/live.cfg syslinux/syslinux.cfg boot/syslinux/syslinux.cfg syslinux.cfg; do
+    [ -f "$r/$c" ] || continue
+    out=$(awk '
+      { l=$0; gsub(/\r/,"",l); gsub(/^[ \t]+/,"",l); n=split(l,w,/[ \t]+/); c=tolower(w[1]); gsub(/[${}]/,"",c) }
+      (c=="linux"||c=="linuxefi"||c=="linux16"||c=="linux_cmd") && !k { k=w[2]; a=""; for(i=3;i<=n;i++) a=a " " w[i]; next }
+      (c=="initrd"||c=="initrdefi"||c=="initrd16"||c=="initrd_cmd") && k && !ir { for(i=2;i<=n;i++) ir=ir " " w[i]; next }
+      c=="kernel" && !k { k=w[2]; next }
+      c=="append" && k && a=="" { for(i=2;i<=n;i++) { if (w[i] ~ /^initrd=/) { x=w[i]; sub(/^initrd=/,"",x); gsub(/,/," ",x); ir=ir " " x } else a=a " " w[i] } }
+      c=="}" && k { exit }
+      END { if (k) print k "|" ir "|" a }' "$r/$c")
+    [ -n "$out" ] && { echo "$out"; return 0; }
+  done
+  return 1
+}
+# Pad uit een bootconfig naar een pad binnen de ISO (zonder ($root), ${...} of /isolinux-relatief)
+isopath() {
+  p=$(echo "$1" | sed 's/^([^)]*)//; s/^\${[^}]*}//')
+  case "$p" in /*) ;; *) p="/isolinux/$p"; [ -e "$2$p" ] || p="/${1}";; esac
+  echo "$p"
+}
+drop_args() { # opties die naar het opstartmedium wijzen weghalen
+  for w in $1; do case "$w" in
+    *'$'*|initrd=*|iso-scan/filename=*|findiso=*|root=*|archisolabel=*|archisodevice=*|archisosearchuuid=*|archisosearchfilename=*|img_dev=*|img_loop=*|inst.stage2=*|inst.repo=*|cdrom-detect/*|live-media=*|live-media-path=*|bootfrom=*|vga=*|BOOT_IMAGE=*|rd.live.check|---|-- ) ;;
+    *) printf ' %s' "$w";; esac; done
+}
+build_menu() {
+  : > /run/names; : > /run/items; mkdir -p /srv/www/f /srv/www/m
+  N=0
+  find /stick -maxdepth 3 \( -iname '*.iso' \) -type f 2>/dev/null | grep -v -e '^/stick/ventoy/' -e '^/stick/persistence/' -e 'flashr-netserver' | sort > /run/isos
+  while IFS= read -r f; do
+    rel=${f#/stick}; folder=$(folder_of "$rel"); name=$(alias_of "$rel")
+    N=$((N+1)); m=/srv/www/m/$N; mkdir -p $m
+    ln -s "$f" /srv/www/f/$N.iso
+    mount_iso "$f" $m
+    echo "$N|$name" >> /run/names
+    kind=sanboot; k=""; i=""; args=""
+    if win_setup $N $m; then
+      echo "$folder|$name|windows|$N|||" >> /run/items; echo "iso $N windows $rel" >> /run/flashr.log; continue
+    fi
+    ent=$(first_entry $m)
+    if [ -n "$ent" ]; then
+      k=$(isopath "${ent%%|*}" $m); rest=${ent#*|}; ir=${rest%%|*}; args=$(drop_args "${rest#*|}")
+      i=""; for x in $ir; do x=$(isopath "$x" $m); [ -f "$m$x" ] && i="$i $x"; done
+      [ -f "$m$k" ] || k=""
+    fi
+    U=http://$SRV/m/$N; ISO=http://$SRV/f/$N.iso
+    if [ -n "$k" ]; then
+      if [ -d $m/casper ]; then kind=linux; args="boot=casper ip=dhcp url=$ISO$(echo "$args" | sed 's/ boot=casper//g')"
+      elif [ -f $m/live/filesystem.squashfs ]; then kind=linux; args="boot=live fetch=$U/live/filesystem.squashfs$(echo "$args" | sed 's/ boot=live//g')"
+      elif [ -d $m/arch ] || [ -d $m/sysresccd ]; then
+        d=arch; [ -d $m/sysresccd ] && d=sysresccd
+        kind=linux; args="archisobasedir=$d archiso_http_srv=$U/ ip=dhcp$(echo "$args" | sed "s/ archisobasedir=[^ ]*//g")"
+      elif [ -f $m/LiveOS/squashfs.img ]; then kind=linux; args="root=live:$ISO rd.live.image rd.neednet=1 ip=dhcp$args"
+      elif [ -f $m/images/install.img ]; then kind=linux; args="inst.repo=$U/ ip=dhcp$args"
+      elif [ -z "$i" ]; then kind=linux                     # alles-in-één kernel (bijv. ShredOS)
+      else kind=try; fi
+    fi
+    echo "$folder|$name|$kind|$N|$k|$i|$args" >> /run/items
+    echo "iso $N $kind $rel" >> /run/flashr.log
+  done < /run/isos
+  ITEMS=$(grep -c . /run/items)
+  write_ipxe
+}
+write_ipxe() {
+  o=/srv/www/menu.ipxe
+  {
+    echo '#!ipxe'
+    echo "set srv $SRV"
+    echo 'console --x 1024 --y 768 --picture http://${srv}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo'
+    printf '%s ||\n' 'colour --rgb 0x0b1020 0' 'colour --rgb 0x0b63e5 4' 'colour --rgb 0xffffff 7' 'colour --rgb 0x7a8499 6' 'colour --rgb 0xd64545 1' \
+      'cpair --foreground 0 --background 9 0' 'cpair --foreground 0 --background 9 1' 'cpair --foreground 7 --background 4 2' 'cpair --foreground 4 --background 9 3' 'cpair --foreground 1 --background 9 5'
+    echo ':top'
+    echo 'menu Flashr network boot'
+    for fo in Windows Linux Server Tools Own Other; do
+      c=$(grep -c "^$fo|" /run/items); [ "$c" -gt 0 ] || continue
+      echo "item dir_$fo $(folder_title $fo)  ($c)"
+    done
+    echo 'item --gap'
+    echo 'item local Start this PC from its own disk'
+    echo 'item reboot Restart this PC'
+    echo 'choose sel || goto top'
+    echo 'goto ${sel}'
+    echo ':local'; echo 'exit 0'
+    echo ':reboot'; echo 'reboot'
+    for fo in Windows Linux Server Tools Own Other; do
+      grep -q "^$fo|" /run/items || continue
+      echo ":dir_$fo"
+      echo "menu $(folder_title $fo)"
+      grep "^$fo|" /run/items | while IFS='|' read -r _ name kind n k i a; do
+        case $kind in
+          linux|windows) echo "item s$n $name" ;;
+          try) echo "item s$n $name  (may not work over the network)" ;;
+          sanboot) echo "item s$n $name  (whole ISO, older PCs only)" ;;
+        esac
+      done
+      echo 'item --gap'; echo 'item top < Back'
+      echo 'choose sel || goto top'; echo 'goto ${sel}'
+    done
+    while IFS='|' read -r _ name kind n k i a; do
+      echo ":s$n"
+      if [ "$kind" = sanboot ]; then
+        echo "sanboot --no-describe http://\${srv}/f/$n.iso || goto failed"
+      elif [ "$kind" = windows ]; then
+        . /srv/www/win/$n/paths
+        echo "kernel http://\${srv}/wimboot gui || goto failed"
+        echo "initrd --name winpeshl.ini http://\${srv}/win/$n/winpeshl.ini || goto failed"
+        echo "initrd --name flashr.cmd http://\${srv}/win/$n/flashr.cmd || goto failed"
+        echo "initrd --name BCD http://\${srv}/m/$n$BCD || goto failed"
+        echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI || goto failed"
+        echo "initrd --name boot.wim http://\${srv}/m/$n$WIM || goto failed"
+      else
+        il=""; j=0; for x in $i; do j=$((j+1)); il="$il initrd=i$j"; done
+        echo "kernel http://\${srv}/m/$n$k$il $a || goto failed"
+        j=0; for x in $i; do j=$((j+1)); echo "initrd --name i$j http://\${srv}/m/$n$x || goto failed"; done
+      fi
+      echo 'boot || goto failed'
+    done < /run/items
+    echo ':failed'
+    echo 'echo Starting failed. Press a key to go back to the menu.'
+    echo 'prompt'; echo 'goto top'
+  } > $o
+}
+
+# ISO koppelen: eerst iso9660, Windows-ISO's (alleen UDF) daarna als udf
+mount_iso() {
+  mount -o ro,loop -t iso9660 "$1" $2 2>/dev/null
+  if [ ! -d $2/boot ] && [ ! -d $2/casper ] && [ ! -d $2/live ] && [ ! -d $2/isolinux ] && [ ! -d $2/EFI ] && [ ! -d $2/efi ]; then
+    umount $2 2>/dev/null; mount -o ro,loop -t udf "$1" $2 2>/dev/null || mount -o ro,loop -t iso9660 "$1" $2 2>/dev/null
+  fi
+}
+ifind() { find "$1" -maxdepth 4 -ipath "$1/$2" 2>/dev/null | head -n 1; }
+# Windows-installatie: wimboot start boot.wim; flashr.cmd koppelt de ISO als netwerkmap en start setup.
+win_setup() {
+  n=$1; m=$2
+  WIM=$(ifind $m sources/boot.wim); [ -n "$WIM" ] || return 1
+  SETUP=$(ifind $m setup.exe); [ -n "$SETUP" ] || return 1
+  BCD=$(ifind $m boot/bcd); [ -n "$BCD" ] || BCD=$(ifind $m efi/microsoft/boot/bcd)
+  SDI=$(ifind $m boot/boot.sdi); [ -n "$BCD" ] && [ -n "$SDI" ] || return 1
+  d=/srv/www/win/$n; mkdir -p $d
+  echo "WIM=${WIM#$m}; BCD=${BCD#$m}; SDI=${SDI#$m}" > $d/paths
+  printf '[LaunchApps]\r\n"%%SYSTEMROOT%%\\System32\\cmd.exe", "/c %%SYSTEMROOT%%\\System32\\flashr.cmd"\r\n' > $d/winpeshl.ini
+  sed "s/@N@/$n/g" /lib/flashr/flashr.cmd > $d/flashr.cmd
+  # ksmbd (kernel 6.8) wil schrijfrechten op de mount om bestanden te openen: overlay op tmpfs,
+  # de share zelf blijft alleen-lezen.
+  modprobe -q overlay; o=/run/ov/$n; mkdir -p $o/u $o/w /srv/smb/$n
+  mount -t overlay overlay -o lowerdir=$m,upperdir=$o/u,workdir=$o/w /srv/smb/$n 2>>/run/flashr.log
+  printf '[win%s]\n  path = /srv/smb/%s\n  read only = yes\n  browseable = yes\n\n' $n $n >> /run/ksmbd-shares.conf
+  return 0
+}

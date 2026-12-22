@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration, slug: installer. Contains the app that was signed in the first step. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Flashr_${version}_x64-setup.exe" product-name="Flashr" product-version="${version}">
+      <authenticode-sign description="Flashr Setup" description-url="https://flashr.compassbytes.com" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Flashr-Netboot: maakt van de Flashr-stick een netwerk-bootserver (proxy-DHCP + TFTP + HTTP).
+export PATH=/bin:/sbin
+mkdir -p /proc /sys /dev /run /tmp /stick /srv/www /srv/tftp /srv/m
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+mount -t tmpfs run /run; mount -t tmpfs tmp /tmp
+echo 1 > /proc/sys/kernel/printk
+exec </dev/tty1 >/dev/tty1 2>>/run/flashr.log
+. /lib/flashr/ui.sh
+. /lib/flashr/net.sh
+. /lib/flashr/menu.sh
+CMDLINE=$(cat /proc/cmdline)
+case "$CMDLINE" in *flashr.hostnic*) (sleep 40; ip link set eth1 up; ip addr add 10.0.2.15/24 dev eth1) & ;; esac
+case "$CMDLINE" in *flashr.debug*) setsid sh -c 'exec sh </dev/tty2 >/dev/tty2 2>&1' & ;; esac
+case "$CMDLINE" in *flashr.testdhcp*) . /lib/flashr/testdhcp.sh ;; esac
+
+ui_init
+ui_step "Starting network server" "Loading drivers..."
+load_drivers
+
+ui_step "Starting network server" "Looking for your Flashr stick..."
+if ! find_stick; then
+  ui_fail "Flashr stick not found" "Restart the PC with the Flashr stick plugged in."
+fi
+
+ui_step "Starting network server" "Reading the systems on your stick..."
+build_menu
+
+ui_step "Starting network server" "Waiting for a network cable..."
+net_up || ui_fail "No network connection" "Plug in a network cable and restart."
+start_services
+ui_loop

@@ -1,0 +1,1161 @@
+//! Flashr netwerkserver op de pc zelf (pagina "Netboot").
+//! Draait als apart hulpproces met beheerrechten: `flashr-app --netserver`.
+//! Proxy-DHCP (de router blijft de DHCP-server), TFTP voor iPXE en een kleine HTTP-server
+//! die kernel/initrd rechtstreeks uit de ISO leest (ISO9660, zonder koppelen).
+//! Windows-ISO's (alleen als de app op Windows draait): koppelen + tijdelijke SMB-share.
+//! Praat met de app via JSON-regels: stdin = eerst de config, daarna commando's; stdout = gebeurtenissen.
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::io::{BufRead, Read, Seek, SeekFrom, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+static UNDI: &[u8] = include_bytes!("../netboot/undionly.kpxe");
+static IPXE_EFI: &[u8] = include_bytes!("../netboot/ipxe.efi");
+static SNP_EFI: &[u8] = include_bytes!("../netboot/snponly.efi");
+static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
+static BG: &[u8] = include_bytes!("../netboot/bg.png");
+static GRUB_EFI: &[u8] = include_bytes!("../netboot/grubx64.efi");
+static GRUB_BG: &[u8] = include_bytes!("../netboot/grub-bg.png");
+static GRUB_PXE: &[u8] = include_bytes!("../netboot/core.0");
+static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
+
+/// Na zoveel stilte (geen verzoeken, geen lopende overdracht) meldt de server een item als "ongebruikt".
+const IDLE: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Deserialize, Clone)]
+struct Cfg {
+    ip: String,
+    #[serde(default)] iface: Option<String>,
+    port: u16,
+    items: Vec<CItem>,
+    #[serde(default)] default: Option<usize>,
+    #[serde(default)] timeout: u32,
+    #[serde(default)] macs: Vec<String>,
+    #[serde(default)] firewall: bool,
+    #[serde(default)] opts: Opts,
+}
+/// Beheeropties die tijdens het draaien kunnen wijzigen.
+#[derive(Deserialize, Clone, Default)]
+struct Opts {
+    #[serde(default)] favs: Vec<usize>,
+    #[serde(default)] pin: String,
+    #[serde(default)] banner: String,
+    #[serde(default)] paused: bool,
+    /// Per pc (IP) een vaste keuze: menu staat daar al op en start na 5 s.
+    #[serde(default)] autos: HashMap<String, usize>,
+}
+#[derive(Deserialize, Clone)]
+struct CItem { name: String, folder: String, #[serde(default)] path: Option<String>, #[serde(default)] size: u64, #[serde(default)] windows: bool,
+    #[serde(default)] icon: Option<String>, #[serde(default)] family: Option<String> }
+
+enum Boot {
+    Linux { kernel: String, initrds: Vec<String>, args: String, sure: bool },
+    Windows { root: String, wim: String, bcd: String, sdi: String },
+    /// Windows PE (zoals Hiren's): wimboot rechtstreeks uit de ISO, zonder Setup of netwerkmap
+    WinPe { wim: String, bcd: String, sdi: String },
+    San,
+}
+enum St { Missing, Down(f64), Failed(String), Checking, Ready(Box<Ready>) }
+struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64 }
+struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
+
+struct Client { n: usize, bytes: u64, last_emit: Instant }
+
+struct Srv {
+    cfg: Cfg,
+    items: Mutex<Vec<Item>>,
+    clients: Mutex<HashMap<String, Client>>,
+    out: Mutex<std::io::Stdout>,
+    stop: std::sync::atomic::AtomicBool,
+    smb_pass: String,
+    host: String,
+    mounted: Mutex<Vec<String>>,
+    blocked: Mutex<std::collections::HashSet<String>>,
+    /// Keuze uit het grafische menu (GRUB) per pc: daarna start iPXE opnieuw en pakt dit item
+    picks: Mutex<HashMap<String, (usize, Instant)>>,
+    opts: Mutex<Opts>,
+    /// Pc's die het grafische menu (GRUB) kregen en nog niets kozen; komen ze terug bij het begin, dan faalde het.
+    gtry: Mutex<HashMap<String, Instant>>,
+    /// Pc's waarop het grafische menu niet werkt: die krijgen het tekstmenu.
+    textonly: Mutex<std::collections::HashSet<String>>,
+}
+
+impl Srv {
+    fn ev(&self, v: serde_json::Value) {
+        let mut o = self.out.lock().unwrap();
+        let _ = writeln!(o, "{v}");
+        let _ = o.flush();
+    }
+    fn log(&self, m: impl Into<String>) { self.ev(serde_json::json!({"ev": "log", "msg": m.into()})); }
+    fn srv(&self) -> String { format!("{}:{}", self.cfg.ip, self.cfg.port) }
+    fn stopped(&self) -> bool { self.stop.load(std::sync::atomic::Ordering::Relaxed) }
+}
+
+pub fn main() -> i32 {
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    let Some(Ok(first)) = lines.next() else { return 2 };
+    let cfg: Cfg = match serde_json::from_str(&first) { Ok(c) => c, Err(e) => { println!("{}", serde_json::json!({"ev":"error","msg":format!("bad config: {e}")})); return 2 } };
+    let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
+    let srv = Arc::new(Srv {
+        cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()),
+    });
+    if let Err(e) = start(&srv) {
+        srv.ev(serde_json::json!({"ev":"error","msg":e}));
+        cleanup(&srv);
+        return 1;
+    }
+    // Aanwezige ISO's nakijken (op de achtergrond, het menu werkt al)
+    { let s = srv.clone(); std::thread::spawn(move || {
+        let n = s.items.lock().unwrap().len();
+        for i in 0..n {
+            let p = s.items.lock().unwrap()[i].c.path.clone();
+            if let Some(p) = p { if std::path::Path::new(&p).is_file() { prepare(&s, i, p); } }
+        }
+        s.ev(serde_json::json!({"ev":"scanned"}));
+    }); }
+    { let s = srv.clone(); std::thread::spawn(move || idle_watch(s)); }
+    srv.ev(serde_json::json!({"ev":"ready","ip":srv.cfg.ip,"port":srv.cfg.port}));
+    // Commando's van de app
+    for l in lines {
+        let Ok(l) = l else { break };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&l) else { continue };
+        let n = v["n"].as_u64().unwrap_or(0) as usize;
+        match v["cmd"].as_str().unwrap_or("") {
+            "stop" => break,
+            "progress" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { if matches!(it.st, St::Down(_) | St::Missing) { it.st = St::Down(v["pct"].as_f64().unwrap_or(0.0)); it.last = Instant::now(); } },
+            "failed" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { it.st = St::Failed(v["msg"].as_str().unwrap_or("").to_string()); },
+            "ready" => { let p = v["path"].as_str().unwrap_or("").to_string(); let s = srv.clone(); std::thread::spawn(move || prepare(&s, n, p)); }
+            "block" => { let ip = v["ip"].as_str().unwrap_or("").to_string(); srv.log(format!("{ip} blocked")); srv.blocked.lock().unwrap().insert(ip); }
+            "unblock" => { let ip = v["ip"].as_str().unwrap_or("").to_string(); srv.log(format!("{ip} allowed again")); srv.blocked.lock().unwrap().remove(&ip); }
+            "opts" => if let Ok(o) = serde_json::from_value::<Opts>(v["opts"].clone()) {
+                if o.paused != srv.opts.lock().unwrap().paused { srv.log(if o.paused { "Paused: PCs start from their own disk" } else { "Running again" }); }
+                *srv.opts.lock().unwrap() = o;
+            },
+            "gone" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { it.st = St::Missing; it.c.path = None; },
+            _ => {}
+        }
+    }
+    srv.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    cleanup(&srv);
+    srv.ev(serde_json::json!({"ev":"stopped"}));
+    0
+}
+
+fn start(s: &Arc<Srv>) -> Result<(), String> {
+    let ip: Ipv4Addr = s.cfg.ip.parse().map_err(|_| "Invalid network address".to_string())?;
+    // HTTP eerst: als de poort bezet is, is dat de meest voorkomende fout
+    let http = TcpListener::bind(("0.0.0.0", s.cfg.port)).map_err(|e| format!("Port {} is already in use ({e}). Pick another port.", s.cfg.port))?;
+    let d67 = udp(ip, 67, s.cfg.iface.as_deref()).map_err(|e| format!("Port 67 (DHCP) is in use by another program ({e}). Is another DHCP or PXE server running on this PC?"))?;
+    let d4011 = udp(ip, 4011, s.cfg.iface.as_deref()).map_err(|e| format!("Port 4011 is in use ({e})"))?;
+    let tftp = udp(ip, 69, s.cfg.iface.as_deref()).map_err(|e| format!("Port 69 (TFTP) is in use by another program ({e})"))?;
+    if s.cfg.firewall { firewall(s, true); }
+    if s.cfg.items.iter().any(|i| i.windows) && cfg!(windows) { win_user(s); }
+    { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d67, ip, false)); }
+    { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d4011, ip, true)); }
+    { let s = s.clone(); std::thread::spawn(move || tftp_loop(s, tftp, ip)); }
+    { let s = s.clone(); std::thread::spawn(move || {
+        for c in http.incoming().flatten() { let s = s.clone(); std::thread::spawn(move || { let _ = http_conn(&s, c); }); }
+    }); }
+    s.log(format!("Server started on {}:{}", s.cfg.ip, s.cfg.port));
+    Ok(())
+}
+
+fn udp(ip: Ipv4Addr, port: u16, _iface: Option<&str>) -> std::io::Result<UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let sk = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    sk.set_reuse_address(true)?;
+    sk.set_broadcast(true)?;
+    // Linux: op 0.0.0.0 luisteren (anders geen broadcasts), vastgezet op de gekozen netwerkkaart.
+    // Windows: op het adres van de netwerkkaart; broadcasts komen daar ook binnen.
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(i) = _iface { let _ = sk.bind_device(Some(i.as_bytes())); }
+        sk.bind(&SocketAddr::from(([0, 0, 0, 0], port)).into())?;
+        let _ = ip;
+    }
+    #[cfg(not(target_os = "linux"))]
+    sk.bind(&SocketAddr::from((ip, port)).into())?;
+    sk.set_read_timeout(Some(Duration::from_millis(500)))?;
+    Ok(sk.into())
+}
+
+// ---------- Proxy-DHCP ----------
+
+fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
+    let mut buf = [0u8; 1500];
+    let mut seen: HashMap<String, Instant> = HashMap::new();
+    while !s.stopped() {
+        let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+        let p = &buf[..n];
+        if n < 240 || p[0] != 1 || p[236..240] != [99, 130, 83, 99] { continue; }
+        let opts = dhcp_opts(&p[240..]);
+        let class = opts.get(&60).map(|v| String::from_utf8_lossy(v).to_string()).unwrap_or_default();
+        if !class.starts_with("PXEClient") { continue; }
+        let mtype = opts.get(&53).and_then(|v| v.first().copied()).unwrap_or(0);
+        if !(mtype == 1 || mtype == 3) { continue; }
+        let mac = p[28..34].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
+        if !s.cfg.macs.is_empty() && !s.cfg.macs.iter().any(|m| m.eq_ignore_ascii_case(&mac)) {
+            if seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(30)).unwrap_or(true) {
+                s.log(format!("Ignored {mac}: not on the allowed list")); seen.insert(mac.clone(), Instant::now());
+            }
+            continue;
+        }
+        let arch = opts.get(&93).filter(|v| v.len() >= 2).map(|v| u16::from_be_bytes([v[0], v[1]])).unwrap_or(0);
+        let ipxe = opts.get(&77).map(|v| v.starts_with(b"iPXE")).unwrap_or(false) || opts.contains_key(&175);
+        let file = match arch { 0 => "undionly.kpxe", 6 | 7 | 9 => "snponly.efi", _ => {
+            s.log(format!("{mac}: this type of PC (architecture {arch}) is not supported")); continue } };
+        let _ = ipxe;
+        if !is4011 && seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
+            seen.insert(mac.clone(), Instant::now());
+            let kind = if arch == 0 { "BIOS" } else { "UEFI" };
+            s.log(format!("PC {mac} asks for network boot ({kind})"));
+            s.ev(serde_json::json!({"ev":"pxe","mac":mac,"arch":kind}));
+        }
+        let mut r = vec![0u8; 240];
+        r[0] = 2; r[1] = p[1]; r[2] = p[2]; r[4..8].copy_from_slice(&p[4..8]);
+        r[10..12].copy_from_slice(&p[10..12]);
+        r[20..24].copy_from_slice(&ip.octets());
+        r[28..44].copy_from_slice(&p[28..44]);
+        let fb = file.as_bytes(); r[108..108 + fb.len()].copy_from_slice(fb);
+        r[236..240].copy_from_slice(&[99, 130, 83, 99]);
+        let ack = is4011 || mtype == 3;
+        r.extend_from_slice(&[53, 1, if ack { 5 } else { 2 }]);
+        r.push(54); r.push(4); r.extend_from_slice(&ip.octets());
+        r.push(60); r.push(9); r.extend_from_slice(b"PXEClient");
+        if let Some(g) = opts.get(&97) { r.push(97); r.push(g.len() as u8); r.extend_from_slice(g); }
+        r.extend_from_slice(&[43, 3, 6, 1, 8]);
+        r.push(67); r.push(fb.len() as u8); r.extend_from_slice(fb);
+        r.push(255);
+        let to: SocketAddr = if is4011 || !from.ip().is_unspecified() && from.ip() != std::net::IpAddr::V4(Ipv4Addr::UNSPECIFIED) && from.port() != 68 { from }
+            else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
+        let _ = sock.send_to(&r, to);
+    }
+}
+
+fn dhcp_opts(mut b: &[u8]) -> HashMap<u8, Vec<u8>> {
+    let mut m = HashMap::new();
+    while let Some(&t) = b.first() {
+        if t == 255 { break; }
+        if t == 0 { b = &b[1..]; continue; }
+        if b.len() < 2 { break; }
+        let l = b[1] as usize;
+        if b.len() < 2 + l { break; }
+        m.insert(t, b[2..2 + l].to_vec());
+        b = &b[2 + l..];
+    }
+    m
+}
+
+// ---------- TFTP ----------
+
+fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
+    match name.trim_start_matches('/') {
+        "grub/menu.cfg" => Some(grub_menu(s, peer).into_bytes()),
+        "undionly.kpxe" => Some(UNDI.to_vec()),
+        "ipxe.efi" => Some(IPXE_EFI.to_vec()),
+        "snponly.efi" => Some(SNP_EFI.to_vec()),
+        "flashr.ipxe" => Some(first_script(s, peer).into_bytes()),
+        _ => None,
+    }
+}
+
+fn tftp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr) {
+    let mut buf = [0u8; 1500];
+    while !s.stopped() {
+        let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+        if n < 4 || buf[1] != 1 { continue; }
+        let parts: Vec<String> = buf[2..n].split(|b| *b == 0).map(|x| String::from_utf8_lossy(x).to_string()).collect();
+        let name = parts.first().cloned().unwrap_or_default();
+        let mut blk = 512usize; let mut want_tsize = false; let mut want_blk = false;
+        let mut i = 2;
+        while i + 1 < parts.len() {
+            match parts[i].to_ascii_lowercase().as_str() {
+                "blksize" => if let Ok(b) = parts[i + 1].parse::<usize>() { blk = b.clamp(512, 1428); want_blk = true; },
+                "tsize" => want_tsize = true,
+                _ => {}
+            }
+            i += 2;
+        }
+        let data = tftp_file(&s, &name, &from.ip().to_string());
+        let s2 = s.clone();
+        std::thread::spawn(move || {
+            let Ok(t) = UdpSocket::bind((if cfg!(target_os = "linux") { Ipv4Addr::UNSPECIFIED } else { ip }, 0)) else { return };
+            let _ = t.set_read_timeout(Some(Duration::from_millis(1000)));
+            let Some(data) = data else {
+                let mut e = vec![0, 5, 0, 1]; e.extend_from_slice(b"File not found\0"); let _ = t.send_to(&e, from); return;
+            };
+            if name.contains("flashr.ipxe") { s2.log(format!("{} loaded the Flashr menu", from.ip())); }
+            let mut ab = [0u8; 64];
+            if want_blk || want_tsize {
+                let mut o = vec![0, 6];
+                if want_blk { o.extend_from_slice(format!("blksize\0{blk}\0").as_bytes()); }
+                if want_tsize { o.extend_from_slice(format!("tsize\0{}\0", data.len()).as_bytes()); }
+                let mut ok = false;
+                for _ in 0..5 {
+                    let _ = t.send_to(&o, from);
+                    if let Ok((m, f)) = t.recv_from(&mut ab) { if f == from && m >= 4 && ab[1] == 4 { ok = true; break; } if f == from && ab[1] == 5 { return; } }
+                }
+                if !ok { return; }
+            } else { blk = 512; }
+            let mut block: u16 = 1;
+            let mut off = 0usize;
+            loop {
+                let end = (off + blk).min(data.len());
+                let mut pk = vec![0, 3]; pk.extend_from_slice(&block.to_be_bytes()); pk.extend_from_slice(&data[off..end]);
+                let mut ok = false;
+                for _ in 0..6 {
+                    let _ = t.send_to(&pk, from);
+                    let until = Instant::now() + Duration::from_millis(1000);
+                    while Instant::now() < until {
+                        if let Ok((m, f)) = t.recv_from(&mut ab) {
+                            if f == from && m >= 4 && ab[1] == 4 && u16::from_be_bytes([ab[2], ab[3]]) == block { ok = true; break; }
+                            if f == from && ab[1] == 5 { return; }
+                        } else { break; }
+                    }
+                    if ok { break; }
+                }
+                if !ok { return; }
+                if end - off < blk { return; }
+                off = end; block = block.wrapping_add(1);
+            }
+        });
+    }
+}
+
+// ---------- ISO's nakijken ----------
+
+fn prepare(s: &Arc<Srv>, n: usize, path: String) {
+    let (name, windows) = { let mut it = s.items.lock().unwrap(); let Some(x) = it.get_mut(n) else { return }; x.st = St::Checking; (x.c.name.clone(), x.c.windows) };
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let idx = iso_index(&path);
+    let srv = s.srv();
+    let mut boot = Boot::San;
+    if let Some(ix) = &idx {
+        if let Some(b) = linux_boot(ix, &path, &srv, n) { boot = b; }
+        else if !ix.has("setup.exe") {
+            let f = |c: &[&str]| c.iter().find(|x| ix.has(x)).map(|x| x.to_string());
+            if let (Some(wim), Some(bcd), Some(sdi)) = (f(&["sources/boot.wim"]), f(&["boot/bcd", "efi/microsoft/boot/bcd"]), f(&["boot/boot.sdi"])) { boot = Boot::WinPe { wim, bcd, sdi }; }
+        }
+    }
+    let looks_win = windows || idx.as_ref().map(|ix| !ix.has("sources/boot.wim") && ix.has("readme.txt") && ix.files.len() < 5).unwrap_or(true);
+    if matches!(boot, Boot::San) && looks_win {
+        match win_prepare(s, n, &path) { Ok(b) => boot = b, Err(e) => if windows { s.log(format!("{name}: {e}")); } }
+    }
+    let kind = match &boot { Boot::Linux { sure: true, .. } => "linux", Boot::Linux { .. } => "try", Boot::Windows { .. } | Boot::WinPe { .. } => "windows", Boot::San => "sanboot" };
+    s.log(format!("{name}: ready ({kind})"));
+    s.ev(serde_json::json!({"ev":"item","n":n,"kind":kind}));
+    let mut it = s.items.lock().unwrap();
+    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size })); x.last = Instant::now(); x.told_idle = false; }
+}
+
+fn first_entry(cfg: &str) -> Option<(String, Vec<String>, Vec<String>)> {
+    let (mut k, mut ir, mut a): (Option<String>, Vec<String>, Vec<String>) = (None, vec![], vec![]);
+    for l in cfg.lines() {
+        let w: Vec<&str> = l.trim().split_whitespace().collect();
+        let Some(c0) = w.first() else { continue };
+        let c: String = c0.to_lowercase().chars().filter(|c| !"${}".contains(*c)).collect();
+        match c.as_str() {
+            "linux" | "linuxefi" | "linux16" | "linux_cmd" if k.is_none() && w.len() > 1 => { k = Some(w[1].into()); a = w[2..].iter().map(|x| x.to_string()).collect(); }
+            "initrd" | "initrdefi" | "initrd16" | "initrd_cmd" if k.is_some() && ir.is_empty() => { ir = w[1..].iter().map(|x| x.to_string()).collect(); }
+            "kernel" if k.is_none() && w.len() > 1 => { k = Some(w[1].into()); }
+            "append" if k.is_some() && a.is_empty() => for x in &w[1..] {
+                if let Some(r) = x.strip_prefix("initrd=") { ir.extend(r.split(',').map(|y| y.to_string())); } else { a.push(x.to_string()); }
+            },
+            "}" if k.is_some() => break,
+            _ => {}
+        }
+    }
+    k.map(|k| (k, ir, a))
+}
+
+fn isopath(p: &str, ix: &IsoIdx) -> String {
+    let mut p = p.to_string();
+    if p.starts_with('(') { if let Some(e) = p.find(')') { p = p[e + 1..].to_string(); } }
+    if p.starts_with("${") { if let Some(e) = p.find('}') { p = p[e + 1..].to_string(); } }
+    if p.starts_with('/') { return p; }
+    let t = format!("/isolinux/{p}");
+    if ix.has(&t) { t } else { format!("/{p}") }
+}
+
+fn drop_args(a: &[String]) -> String {
+    const DROP: [&str; 16] = ["initrd=", "iso-scan/filename=", "findiso=", "root=", "archisolabel=", "archisodevice=", "archisosearchuuid=", "archisosearchfilename=",
+        "img_dev=", "img_loop=", "inst.stage2=", "inst.repo=", "cdrom-detect/", "live-media=", "live-media-path=", "bootfrom="];
+    a.iter().filter(|w| !(w.contains('$') || DROP.iter().any(|d| w.starts_with(d)) || w.starts_with("vga=") || w.starts_with("BOOT_IMAGE=")
+        || *w == "rd.live.check" || *w == "---" || *w == "--")).map(|w| format!(" {w}")).collect()
+}
+
+fn linux_boot(ix: &IsoIdx, path: &str, srv: &str, n: usize) -> Option<Boot> {
+    const CFGS: [&str; 11] = ["boot/grub/loopback.cfg", "boot/grub/grub.cfg", "EFI/BOOT/grub.cfg", "boot/grub2/grub.cfg", "isolinux/isolinux.cfg", "isolinux/txt.cfg",
+        "isolinux/live.cfg", "syslinux/syslinux.cfg", "boot/syslinux/syslinux.cfg", "syslinux.cfg", "EFI/boot/grub.cfg"];
+    let mut ent = None;
+    for c in CFGS {
+        let Some(t) = ix.read_small(path, c) else { continue };
+        if let Some(e) = first_entry(&String::from_utf8_lossy(&t)) { ent = Some(e); break; }
+    }
+    let (k, ir, a) = ent?;
+    let k = isopath(&k, ix);
+    if !ix.has(&k) { return None; }
+    let initrds: Vec<String> = ir.iter().map(|x| isopath(x, ix)).filter(|x| ix.has(x)).collect();
+    let args = drop_args(&a);
+    let u = format!("http://{srv}/m/{n}"); let iso = format!("http://{srv}/f/{n}.iso");
+    let strip = |s: &str, pre: &str| s.split(' ').filter(|w| !w.starts_with(pre)).collect::<Vec<_>>().join(" ");
+    let (args, sure) = if ix.has("casper") { (format!("boot=casper ip=dhcp url={iso}{}", strip(&args, "boot=casper")), true) }
+        else if ix.has("live/filesystem.squashfs") { (format!("boot=live fetch={u}/live/filesystem.squashfs{}", strip(&args, "boot=live")), true) }
+        else if ix.has("arch") || ix.has("sysresccd") {
+            let d = if ix.has("sysresccd") { "sysresccd" } else { "arch" };
+            (format!("archisobasedir={d} archiso_http_srv={u}/ ip=dhcp{}", strip(&args, "archisobasedir=")), true)
+        }
+        else if ix.has("LiveOS/squashfs.img") { (format!("root=live:{iso} rd.live.image rd.neednet=1 ip=dhcp{args}"), true) }
+        else if ix.has("images/install.img") { (format!("inst.repo={u}/ ip=dhcp{args}"), true) }
+        else if initrds.is_empty() { (args, true) }
+        else { (args, false) };
+    Some(Boot::Linux { kernel: k, initrds, args, sure })
+}
+
+// ---------- ISO9660 (+ Rock Ridge / Joliet) ----------
+
+struct IsoIdx { files: HashMap<String, Vec<(u64, u64)>>, dirs: std::collections::HashSet<String> }
+impl IsoIdx {
+    fn key(p: &str) -> String { p.trim_matches('/').to_lowercase() }
+    fn has(&self, p: &str) -> bool { let k = Self::key(p); self.files.contains_key(&k) || self.dirs.contains(&k) }
+    fn ext(&self, p: &str) -> Option<&Vec<(u64, u64)>> { self.files.get(&Self::key(p)) }
+    fn read_small(&self, iso: &str, p: &str) -> Option<Vec<u8>> {
+        let e = self.ext(p)?;
+        let tot: u64 = e.iter().map(|x| x.1).sum();
+        if tot > 1 << 20 { return None; }
+        let mut f = std::fs::File::open(iso).ok()?;
+        let mut out = vec![];
+        for (o, l) in e { f.seek(SeekFrom::Start(*o)).ok()?; let mut b = vec![0; *l as usize]; f.read_exact(&mut b).ok()?; out.extend(b); }
+        Some(out)
+    }
+}
+
+fn iso_index(path: &str) -> Option<IsoIdx> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let sec = |f: &mut std::fs::File, lba: u64, len: usize| -> Option<Vec<u8>> {
+        f.seek(SeekFrom::Start(lba * 2048)).ok()?; let mut b = vec![0u8; len]; f.read_exact(&mut b).ok()?; Some(b)
+    };
+    let (mut prim, mut joliet) = (None, None);
+    for i in 16..40u64 {
+        let d = sec(&mut f, i, 2048)?;
+        if &d[1..6] != b"CD001" { return None; }
+        let root = (u32::from_le_bytes(d[158..162].try_into().ok()?) as u64, u32::from_le_bytes(d[166..170].try_into().ok()?) as u64);
+        match d[0] { 1 if prim.is_none() => prim = Some(root), 2 if d[88] == 0x25 && d[89] == 0x2f && matches!(d[90], 0x40 | 0x43 | 0x45) => joliet = Some(root), 255 => break, _ => {} }
+    }
+    let prim = prim?;
+    // Rock Ridge? Kijk in het eerste record ("." ) van de hoofdmap naar "SP"
+    let r0 = sec(&mut f, prim.0, 2048)?;
+    let l0 = r0[0] as usize; let nl = r0[32] as usize; let su0 = 33 + nl + (1 - nl % 2);
+    let rr = l0 > su0 + 2 && r0[su0..l0].windows(2).any(|w| w == b"SP");
+    let (root, mode) = if rr { (prim, 1) } else if let Some(j) = joliet { (j, 2) } else { (prim, 0) };
+    let mut idx = IsoIdx { files: HashMap::new(), dirs: Default::default() };
+    let mut queue = vec![(String::new(), root.0, root.1, 0u32)];
+    let mut count = 0usize;
+    while let Some((dir, lba, size, depth)) = queue.pop() {
+        if depth > 8 || size > 64 << 20 { continue; }
+        let data = sec(&mut f, lba, size as usize)?;
+        let mut pos = 0usize;
+        let mut last_name = String::new();
+        while pos < data.len() {
+            let l = data[pos] as usize;
+            if l == 0 { pos = (pos / 2048 + 1) * 2048; continue; }
+            if pos + l > data.len() || l < 34 { break; }
+            let r = &data[pos..pos + l];
+            pos += l;
+            let nl = r[32] as usize;
+            if 33 + nl > r.len() { continue; }
+            let raw = &r[33..33 + nl];
+            if nl == 1 && (raw[0] == 0 || raw[0] == 1) { continue; }
+            let mut ext = u32::from_le_bytes(r[2..6].try_into().unwrap()) as u64;
+            let len = u32::from_le_bytes(r[10..14].try_into().unwrap()) as u64;
+            let flags = r[25];
+            let mut is_dir = flags & 2 != 0;
+            let mut name = match mode {
+                2 => { let u: Vec<u16> = raw.chunks(2).filter(|c| c.len() == 2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect(); String::from_utf16_lossy(&u) }
+                _ => String::from_utf8_lossy(raw).to_string(),
+            };
+            if mode == 1 {
+                let su = &r[(33 + nl + (1 - nl % 2)).min(r.len())..];
+                let (mut nm, mut i, mut skip) = (String::new(), 0usize, false);
+                while i + 4 <= su.len() {
+                    let sl = su[i + 2] as usize; if sl < 4 || i + sl > su.len() { break; }
+                    match &su[i..i + 2] {
+                        b"NM" if sl > 5 => nm.push_str(&String::from_utf8_lossy(&su[i + 5..i + sl])),
+                        b"RE" => skip = true,
+                        b"CL" if sl >= 12 => { ext = u32::from_le_bytes(su[i + 4..i + 8].try_into().unwrap()) as u64; is_dir = true; }
+                        _ => {}
+                    }
+                    i += sl;
+                }
+                if skip { continue; }
+                if !nm.is_empty() { name = nm; }
+            }
+            if mode != 1 { if let Some(p) = name.find(';') { name.truncate(p); } if !is_dir { name = name.trim_end_matches('.').to_string(); } }
+            let full = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
+            let key = full.to_lowercase();
+            if is_dir {
+                if mode == 1 && flags & 2 == 0 {
+                    // CL: map is verplaatst, grootte uit het doel lezen
+                    if let Some(t) = sec(&mut f, ext, 2048) { queue.push((full, ext, u32::from_le_bytes(t[10..14].try_into().unwrap()) as u64, depth + 1)); }
+                } else { queue.push((full, ext, len, depth + 1)); }
+                idx.dirs.insert(key);
+            } else {
+                // Grote bestanden kunnen uit meerdere delen bestaan (zelfde naam achter elkaar)
+                let e = idx.files.entry(key.clone()).or_default();
+                if last_name != key { e.clear(); }
+                e.push((ext * 2048, len));
+                last_name = key;
+            }
+            count += 1;
+            if count > 300_000 { return Some(idx); }
+        }
+    }
+    Some(idx)
+}
+
+// ---------- Windows (alleen op een Windows-pc) ----------
+
+#[cfg(windows)]
+fn ps(script: &str) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    let o = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()) } else { Err(String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("error").to_string()) }
+}
+#[cfg(not(windows))]
+fn ps(_: &str) -> Result<String, String> { Err("Windows only".into()) }
+
+#[cfg(target_os = "linux")]
+fn win_prepare(s: &Srv, n: usize, path: &str) -> Result<Boot, String> {
+    lx::prepare(s, n, path)
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn win_prepare(_: &Srv, _: usize, _: &str) -> Result<Boot, String> { Err("Windows installs over the network are not supported on this system".into()) }
+
+#[cfg(windows)]
+fn win_prepare(s: &Srv, n: usize, path: &str) -> Result<Boot, String> {
+    let q = path.replace('\'', "''");
+    let letter = ps(&format!("$i=Get-DiskImage -ImagePath '{q}'; if(-not $i.Attached){{$i=Mount-DiskImage -ImagePath '{q}' -PassThru; 'M'}}; ($i|Get-Volume).DriveLetter"))?;
+    let mounted = letter.starts_with('M');
+    let l = letter.lines().last().unwrap_or("").trim().to_string();
+    if l.len() != 1 { return Err("Could not open the ISO".into()); }
+    if mounted { s.mounted.lock().unwrap().push(path.to_string()); }
+    let root = format!("{l}:\\");
+    let find = |c: &[&str]| c.iter().map(|x| x.to_string()).find(|x| std::path::Path::new(&format!("{root}{}", x.replace('/', "\\"))).is_file());
+    let wim = find(&["sources/boot.wim"]).ok_or("No sources\\boot.wim: not a Windows installer")?;
+    find(&["setup.exe"]).ok_or("No setup.exe")?;
+    let bcd = find(&["boot/bcd", "efi/microsoft/boot/bcd"]).ok_or("No BCD")?;
+    let sdi = find(&["boot/boot.sdi"]).ok_or("No boot.sdi")?;
+    let share = format!("flashrwin{n}");
+    let _ = ps(&format!("Remove-SmbShare -Name {share} -Force -ErrorAction SilentlyContinue; New-SmbShare -Name {share} -Path '{root}' -ReadAccess '{}\\flashrnet' -Temporary | Out-Null", s.host));
+    Ok(Boot::Windows { root, wim, bcd, sdi })
+}
+
+fn win_user(s: &Srv) {
+    let _ = ps(&format!("net user flashrnet /delete 2>$null | Out-Null; net user flashrnet '{}' /add /y /expires:never /passwordchg:no | Out-Null; \
+        reg add 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' /v flashrnet /t REG_DWORD /d 0 /f | Out-Null", s.smb_pass));
+}
+
+fn win_cmd(s: &Srv, n: usize) -> String {
+    format!("@echo off\r\ntitle Flashr network install\r\ncolor f1\r\necho.\r\necho   Flashr - Windows network install\r\necho   Connecting to the Flashr server {ip} ...\r\nwpeinit\r\nset n=0\r\n:retry\r\n\
+net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\r\nset /a n+=1\r\nif %n% GEQ 40 goto fail\r\nping -n 3 127.0.0.1 >nul\r\ngoto retry\r\n:go\r\n\
+echo   Connected. Starting Windows Setup...\r\nZ:\\setup.exe\r\nexit\r\n:fail\r\necho.\r\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\r\necho   Type \"exit\" to restart.\r\ncmd\r\n",
+        ip = s.cfg.ip, pw = s.smb_pass, host = s.host)
+}
+
+fn password() -> String {
+    let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7) as u64 ^ (std::process::id() as u64) << 32;
+    let cs = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut p = String::from("Fx7");
+    for _ in 0..14 { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; p.push(cs[(seed % cs.len() as u64) as usize] as char); }
+    p
+}
+fn hostname() -> String {
+    std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|s| s.trim().to_string())).unwrap_or_else(|| "flashr".into())
+}
+
+fn firewall(s: &Srv, on: bool) {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        let _ = ps("netsh advfirewall firewall delete rule name='Flashr netboot' | Out-Null; netsh advfirewall firewall delete rule name='Flashr netboot SMB' | Out-Null");
+        if on {
+            let r = ps(&format!("netsh advfirewall firewall add rule name='Flashr netboot' dir=in action=allow program='{exe}' enable=yes profile=any | Out-Null"));
+            if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='Flashr netboot SMB' dir=in action=allow protocol=TCP localport=445 profile=any | Out-Null"); }
+            if r.is_ok() { s.log("Firewall: Flashr allowed (removed again when you stop)"); }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
+        if !fw(&["--state"]) { if on { s.log("Firewall: no firewalld running, nothing to open"); } return; }
+        let flag = if on { "--add-port" } else { "--remove-port" };
+        let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
+        if s.cfg.items.iter().any(|i| i.windows) { ports.push("445/tcp".into()); }
+        for p in &ports { fw(&[&format!("{flag}={p}")]); }
+        if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
+    }
+}
+
+fn cleanup(s: &Srv) {
+    if s.cfg.firewall { firewall(s, false); }
+    #[cfg(target_os = "linux")]
+    lx::cleanup(s);
+    if cfg!(windows) && s.cfg.items.iter().any(|i| i.windows) {
+        let _ = ps("Get-SmbShare -Name 'flashrwin*' -ErrorAction SilentlyContinue | Remove-SmbShare -Force; net user flashrnet /delete 2>$null | Out-Null; \
+            reg delete 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' /v flashrnet /f 2>$null | Out-Null");
+        for p in s.mounted.lock().unwrap().iter() { let _ = ps(&format!("Dismount-DiskImage -ImagePath '{}' | Out-Null", p.replace('\'', "''"))); }
+    }
+}
+
+fn idle_watch(s: Arc<Srv>) {
+    while !s.stopped() {
+        std::thread::sleep(Duration::from_secs(15));
+        let mut idle = vec![];
+        {
+            let mut it = s.items.lock().unwrap();
+            for (i, x) in it.iter_mut().enumerate() {
+                if matches!(x.st, St::Ready(_)) && x.active == 0 && !x.told_idle && x.last.elapsed() > IDLE { x.told_idle = true; idle.push(i); }
+            }
+        }
+        for i in idle { s.ev(serde_json::json!({"ev":"idle","n":i})); }
+        // Pc's die al een tijd niets meer vragen uit de lijst halen
+        s.clients.lock().unwrap().retain(|_, c| c.last_emit.elapsed() < Duration::from_secs(30 * 60));
+    }
+}
+
+// ---------- HTTP ----------
+
+fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
+    c.set_read_timeout(Some(Duration::from_secs(30)))?;
+    c.set_write_timeout(Some(Duration::from_secs(90)))?;
+    let peer = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+    if s.blocked.lock().unwrap().contains(&peer) {
+        // Geblokkeerde pc: alleen een korte uitleg, verder niets
+        let b = "#!ipxe\necho This PC is blocked on the Flashr server.\nsleep 10\nexit 1\n";
+        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
+        return Ok(());
+    }
+    let mut r = std::io::BufReader::new(c.try_clone()?);
+    loop {
+        let mut line = String::new();
+        if r.read_line(&mut line)? == 0 { return Ok(()); }
+        let mut parts = line.split_whitespace();
+        let method = parts.next().unwrap_or("").to_string();
+        let url = parts.next().unwrap_or("/").to_string();
+        let mut range: Option<(u64, Option<u64>)> = None;
+        let mut close = line.contains("HTTP/1.0");
+        loop {
+            let mut h = String::new();
+            if r.read_line(&mut h)? == 0 { return Ok(()); }
+            let h = h.trim_end();
+            if h.is_empty() { break; }
+            let lh = h.to_ascii_lowercase();
+            if let Some(v) = lh.strip_prefix("range: bytes=") {
+                let (a, b) = v.split_once('-').unwrap_or((v, ""));
+                if let Ok(a) = a.trim().parse() { range = Some((a, b.trim().parse().ok())); }
+            }
+            if lh == "connection: close" { close = true; }
+        }
+        let path = pct_decode(url.split('?').next().unwrap_or("/"));
+        let head = method == "HEAD";
+        serve(s, &mut c, &peer, &path, range, head)?;
+        if close { return Ok(()); }
+    }
+}
+
+fn pct_decode(p: &str) -> String {
+    let b = p.as_bytes(); let mut o = vec![]; let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() { if let Ok(v) = u8::from_str_radix(&p[i + 1..i + 3], 16) { o.push(v); i += 3; continue; } }
+        o.push(b[i]); i += 1;
+    }
+    String::from_utf8_lossy(&o).to_string()
+}
+
+fn send_bytes(c: &mut TcpStream, ctype: &str, body: &[u8], head: bool) -> std::io::Result<()> {
+    write!(c, "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n", body.len())?;
+    if !head { c.write_all(body)?; }
+    Ok(())
+}
+fn not_found(c: &mut TcpStream) -> std::io::Result<()> { write!(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n") }
+
+fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<(u64, Option<u64>)>, head: bool) -> std::io::Result<()> {
+    let p = path.trim_start_matches('/');
+    if p == "menu.ipxe" { return send_bytes(c, "text/plain", menu(s, &peer).as_bytes(), head); }
+    if p == "bg.png" { return send_bytes(c, "image/png", BG, head); }
+    if p == "wimboot" { return send_bytes(c, "application/octet-stream", WIMBOOT, head); }
+    if p == "after.ipxe" { return send_bytes(c, "text/plain", after_script(s, peer).as_bytes(), head); }
+    if p == "pick/local" { s.picks.lock().unwrap().insert(peer.to_string(), (usize::MAX, Instant::now())); return send_bytes(c, "text/plain", b"Starting from disk...\n", head); }
+    if p == "first.ipxe" { return send_bytes(c, "text/plain", first_script(s, peer).as_bytes(), head); }
+    if (p == "grub/grubx64.efi" || p == "grub/core.0") && !head { s.log(format!("{peer} is loading the graphical menu")); s.gtry.lock().unwrap().insert(peer.to_string(), Instant::now()); }
+    if p.starts_with("pick/") { s.gtry.lock().unwrap().remove(peer); }
+    if p == "pick/restart" { return send_bytes(c, "text/plain", b"Restarting...\n", head); }
+    if p == "grub/menu.cfg" && !head { s.log(format!("{peer} got the menu, loading the look")); }
+    if p == "grub/grubx64.efi" { return send_bytes(c, "application/octet-stream", &grub_efi(s, peer), head); }
+    if p == "grub/core.0" { return send_bytes(c, "application/octet-stream", GRUB_PXE, head); }
+    if p == "grub/menu.cfg" { return send_bytes(c, "text/plain", grub_menu(s, peer).as_bytes(), head); }
+    if p == "ipxe.lkrn" { return send_bytes(c, "application/octet-stream", IPXE_LKRN, head); }
+    if p == "ipxe.efi" { return send_bytes(c, "application/octet-stream", IPXE_EFI, head); }
+    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", GRUB_BG, head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
+    if let Some(t) = p.strip_prefix("grub/theme/") {
+        let Some(f) = crate::builder::THEME.get_file(t) else { return not_found(c) };
+        if t == "theme.txt" {
+            let txt = String::from_utf8_lossy(f.contents()).replace("@VTOY_HOTKEY_TIP@", "Arrow keys: choose    Enter: start    Esc: back")
+                .replace("@VTOY_MEM_DISK@", "").replace("Flashr @FLASHR_VERSION@", "Flashr network").replace("@FLASHR_VERSION@", "network");
+            return send_bytes(c, "text/plain", txt.as_bytes(), head);
+        }
+        return send_bytes(c, "application/octet-stream", f.contents(), head);
+    }
+    if let Some(n) = p.strip_prefix("pick/").and_then(|x| x.parse::<usize>().ok()) {
+        let name = s.items.lock().unwrap().get(n).map(|x| clean(&x.c.name)).unwrap_or_default();
+        s.picks.lock().unwrap().insert(peer.to_string(), (n, Instant::now()));
+        return send_bytes(c, "text/plain", format!("Starting {name}...\n").as_bytes(), head);
+    }
+    if let Some(n) = p.strip_prefix("boot/").and_then(|x| x.parse::<usize>().ok()) { return send_bytes(c, "text/plain", boot_script(s, n, peer).as_bytes(), head); }
+    if let Some(rest) = p.strip_prefix("w/") {
+        let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
+        let n: usize = n.parse().unwrap_or(usize::MAX);
+        if f == "winpeshl.ini" { return send_bytes(c, "text/plain", b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n", head); }
+        if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n).as_bytes(), head); }
+        return not_found(c);
+    }
+    // Bestanden: /f/N.iso (hele ISO) of /m/N/<pad in de ISO>
+    let (n, inner) = if let Some(x) = p.strip_prefix("f/") { (x.trim_end_matches(".iso").parse::<usize>().ok(), None) }
+        else if let Some(x) = p.strip_prefix("m/") { let (a, b) = x.split_once('/').unwrap_or((x, "")); (a.parse().ok(), Some(b.to_string())) }
+        else { (None, None) };
+    let Some(n) = n else { return not_found(c) };
+    // Welke stukken van welk bestand?
+    let (file, parts, name): (String, Vec<(u64, u64)>, String) = {
+        let it = s.items.lock().unwrap();
+        let Some(x) = it.get(n) else { return not_found(c) };
+        let St::Ready(r) = &x.st else { return not_found(c) };
+        match (&inner, &r.boot) {
+            (None, _) => (r.path.clone(), vec![(0, r.size)], x.c.name.clone()),
+            (Some(i), Boot::Windows { root, .. }) => {
+                #[cfg(target_os = "linux")]
+                let f = lx::find_ci(root, i).unwrap_or_default();
+                #[cfg(not(target_os = "linux"))]
+                let f = format!("{root}{}", i.replace('/', "\\"));
+                let l = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+                if l == 0 { return not_found(c); }
+                (f, vec![(0, l)], x.c.name.clone())
+            }
+            (Some(i), _) => match r.idx.as_ref().and_then(|ix| ix.ext(i)) { Some(e) => (r.path.clone(), e.clone(), x.c.name.clone()), None => return not_found(c) },
+        }
+    };
+    let total: u64 = parts.iter().map(|x| x.1).sum();
+    let (start, end) = match range { Some((a, b)) => (a.min(total), b.map(|b| (b + 1).min(total)).unwrap_or(total)), None => (0, total) };
+    if range.is_some() && start >= total && total > 0 { return write!(c, "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\n\r\n"); }
+    let len = end.saturating_sub(start);
+    if range.is_some() { write!(c, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{}/{total}\r\n", end.saturating_sub(1))?; } else { write!(c, "HTTP/1.1 200 OK\r\n")?; }
+    write!(c, "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: {len}\r\n\r\n")?;
+    if head || len == 0 { return Ok(()); }
+    touch(s, n, 1);
+    let res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::open(&file)?;
+        let mut pos = 0u64; // positie binnen het logische bestand
+        let mut buf = vec![0u8; 256 * 1024];
+        for (off, l) in &parts {
+            let (ps_, pe) = (pos, pos + l); pos = pe;
+            if pe <= start || ps_ >= end { continue; }
+            let a = start.max(ps_); let b = end.min(pe);
+            f.seek(SeekFrom::Start(off + (a - ps_)))?;
+            let mut left = b - a;
+            while left > 0 {
+                let k = (buf.len() as u64).min(left) as usize;
+                f.read_exact(&mut buf[..k])?;
+                c.write_all(&buf[..k])?;
+                left -= k as u64;
+                served(s, peer, n, k as u64, &name, inner.as_deref().unwrap_or("ISO"));
+            }
+        }
+        Ok(())
+    })();
+    touch(s, n, -1);
+    served(s, peer, n, 0, &name, "");
+    // Verbinding weg midden in het laden: de app meldt dit als "vastgelopen"
+    if res.is_err() { s.ev(serde_json::json!({"ev":"broken","ip":peer,"n":n,"name":name,"file":inner.as_deref().unwrap_or("ISO")})); }
+    res
+}
+
+fn touch(s: &Srv, n: usize, d: i32) {
+    if let Some(x) = s.items.lock().unwrap().get_mut(n) { x.active = (x.active as i32 + d).max(0) as u32; x.last = Instant::now(); x.told_idle = false; }
+}
+
+fn served(s: &Srv, peer: &str, n: usize, add: u64, name: &str, file: &str) {
+    let mut cl = s.clients.lock().unwrap();
+    let e = cl.entry(peer.to_string()).or_insert(Client { n, bytes: 0, last_emit: Instant::now() - Duration::from_secs(5) });
+    if e.n != n { e.n = n; e.bytes = 0; }
+    e.bytes += add;
+    if add == 0 || e.last_emit.elapsed() > Duration::from_millis(800) {
+        e.last_emit = Instant::now();
+        let b = e.bytes;
+        drop(cl);
+        s.ev(serde_json::json!({"ev":"client","ip":peer,"n":n,"name":name,"bytes":b,"file":file}));
+        if let Some(x) = s.items.lock().unwrap().get_mut(n) { x.last = Instant::now(); }
+    }
+}
+
+// ---------- iPXE-menu ----------
+
+const FOLDERS: [(&str, &str); 6] = [("Windows", "Windows"), ("Linux", "Linux"), ("Server", "Server & NAS"), ("Tools", "Tools & rescue"), ("Own", "My own ISOs"), ("Other", "Other")];
+
+fn gb(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{} MB", (b >> 20).max(1)) } }
+
+fn clean(t: &str) -> String { t.chars().filter(|c| !"$|\"\r\n".contains(*c)).collect() }
+
+fn menu(s: &Srv, peer: &str) -> String {
+    if s.opts.lock().unwrap().paused { return PAUSED.into(); }
+    let op = s.opts.lock().unwrap().clone();
+    let it = s.items.lock().unwrap();
+    let mut o = String::from("#!ipxe\n");
+    o += &format!("set srv {}\n", s.srv());
+    o += "console --x 1024 --y 768 --picture http://${srv}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo\n";
+    for l in ["colour --rgb 0x0b1020 0", "colour --rgb 0x0b63e5 4", "colour --rgb 0xffffff 7", "colour --rgb 0x7a8499 6", "colour --rgb 0xd64545 1",
+        "cpair --foreground 0 --background 9 0", "cpair --foreground 0 --background 9 1", "cpair --foreground 7 --background 4 2", "cpair --foreground 4 --background 9 3", "cpair --foreground 1 --background 9 5"] {
+        o += &format!("{l} ||\n");
+    }
+    let label = |i: usize, x: &Item| -> String {
+        let n = clean(&x.c.name);
+        match &x.st {
+            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"), _ => n },
+            St::Down(p) => format!("{n}  (server is downloading it: {:.0}%)", p * 100.0),
+            _ if x.c.path.is_none() => format!("{n}  (server downloads it first, {})", gb(x.c.size)),
+            _ => { let _ = i; n }
+        }
+    };
+    o += ":top\nmenu Flashr network boot\n";
+    if !op.banner.trim().is_empty() { o += &format!("item --gap {}\nitem --gap\n", clean(op.banner.trim())); }
+    let dt = default_for(s, peer, it.len());
+    let def = dt.map(|x| x.0);
+    if let Some(d) = def { o += &format!("item s{d} {}\n", label(d, &it[d])); }
+    for f in op.favs.iter().filter(|f| **f < it.len() && Some(**f) != def) { o += &format!("item s{f} * {}\n", label(*f, &it[*f])); }
+    if def.is_some() || !op.favs.is_empty() { o += "item --gap\n"; }
+    for (k, t) in FOLDERS {
+        let c = it.iter().filter(|x| x.c.folder == k).count();
+        if c > 0 { o += &format!("item dir_{k} {t}  ({c})\n"); }
+    }
+    o += "item --gap\nitem local Start this PC from its own disk\nitem reboot Restart this PC\n";
+    match dt {
+        Some((d, t)) if t > 0 => o += &format!("choose --default s{d} --timeout {} sel || goto top\n", t as u64 * 1000),
+        _ => o += "choose sel || goto top\n",
+    }
+    o += "goto ${sel}\n:local\nexit 0\n:reboot\nreboot\n";
+    for (k, t) in FOLDERS {
+        if !it.iter().any(|x| x.c.folder == k) { continue; }
+        o += &format!(":dir_{k}\nmenu {t}\n");
+        for (i, x) in it.iter().enumerate().filter(|(_, x)| x.c.folder == k) { o += &format!("item s{i} {}\n", label(i, x)); }
+        o += "item --gap\nitem top < Back\nchoose sel || goto top\ngoto ${sel}\n";
+    }
+    let pin = clean(op.pin.trim());
+    let ask = if pin.is_empty() { String::new() } else { format!("echo Enter the access code (any user name).\nlogin || goto top\niseq ${{password}} {pin} || goto badpin\n") };
+    for i in 0..it.len() { o += &format!(":s{i}\n{ask}chain --replace http://${{srv}}/boot/{i} || goto failed\n"); }
+    o += ":badpin\necho Wrong access code.\nsleep 2\ngoto top\n";
+    o += ":failed\necho Starting failed. Press a key to go back to the menu.\nprompt\ngoto top\n";
+    o
+}
+
+fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
+    let srv = s.srv();
+    let back = format!(":back\nchain --replace http://{srv}/menu.ipxe\n");
+    let fail = format!(":failed\necho\necho Starting failed. Press a key to go back to the menu.\nprompt\n{back}");
+    let mut it = s.items.lock().unwrap();
+    let Some(x) = it.get_mut(n) else { return format!("#!ipxe\n{back}") };
+    x.last = Instant::now();
+    let name = clean(&x.c.name);
+    let wait = |msg: String| format!("#!ipxe\necho\necho {msg}\necho (Ctrl+C = back to the menu)\nsleep 3 || goto back\nchain --replace http://{srv}/boot/{n}\n{back}");
+    match &x.st {
+        St::Ready(r) => {
+            drop_log(s, format!("{peer} starts {}", x.c.name));
+            s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
+            match &r.boot {
+                Boot::San => format!("#!ipxe\necho Starting {name} as a whole ISO...\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
+                Boot::Linux { kernel, initrds, args, .. } => {
+                    let il: String = (1..=initrds.len()).map(|j| format!(" initrd=i{j}")).collect();
+                    let mut o = format!("#!ipxe\necho Starting {name}...\nkernel http://{srv}/m/{n}{kernel}{il} {args} || goto failed\n");
+                    for (j, x) in initrds.iter().enumerate() { o += &format!("initrd --name i{} http://{srv}/m/{n}{x} || goto failed\n", j + 1); }
+                    o + "boot || goto failed\n" + &fail
+                }
+                Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\necho Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
+initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\nboot || goto failed\n{fail}"),
+                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\necho Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
+initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
+initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\nboot || goto failed\n{fail}"),
+            }
+        }
+        St::Checking => wait(format!("The Flashr server is checking {name}...")),
+        St::Down(p) => { let p = *p; drop(it); seen(s, peer, &format!("{name} (server downloading {:.0}%)", p * 100.0)); wait(format!("The Flashr server is downloading {name}: {:.0}%", p * 100.0)) }
+        St::Failed(m) => {
+            let m = clean(m);
+            x.st = St::Missing;
+            format!("#!ipxe\necho\necho The Flashr server could not download {name}:\necho {m}\necho Press a key to go back to the menu.\nprompt\n{back}")
+        }
+        St::Missing => {
+            x.st = St::Down(0.0);
+            drop(it);
+            s.log(format!("{peer} asks for {}: downloading it first", name));
+            s.ev(serde_json::json!({"ev":"need","n":n}));
+            seen(s, peer, &format!("{name} (server downloading 0%)"));
+            wait(format!("The Flashr server is downloading {name}: 0%"))
+        }
+    }
+}
+
+/// Pc meteen tonen in de app (ook als hij nog in het menu zit of op een download wacht).
+fn seen(s: &Srv, peer: &str, name: &str) {
+    s.ev(serde_json::json!({"ev":"client","ip":peer,"n":usize::MAX,"name":name,"bytes":0,"file":""}));
+}
+
+fn drop_log(s: &Srv, m: String) {
+    // Niet loggen onder de items-lock vandaan: stdout is apart, dus dit mag.
+    s.ev(serde_json::json!({"ev":"log","msg":m}));
+}
+
+// ---------- Grafisch menu (GRUB met het Flashr-thema van de stick) ----------
+
+/// Eerste script voor iPXE: heeft deze pc net iets gekozen in het grafische menu, dan dat starten;
+/// anders het grafische menu laden (lukt dat niet: het tekstmenu).
+fn first_script(s: &Srv, peer: &str) -> String {
+    let srv = s.srv();
+    if let Some(t) = pick_script(s, peer) { return t; }
+    if s.opts.lock().unwrap().paused { return PAUSED.into(); }
+    seen(s, peer, "");
+    // Faalde het grafische menu op deze pc (terug bij het begin zonder keuze)? Dan voortaan het tekstmenu.
+    let failed = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
+    if failed && s.textonly.lock().unwrap().insert(peer.to_string()) {
+        s.log(format!("{peer}: the graphical menu did not work on this PC, it gets the simple text menu"));
+    }
+    if s.textonly.lock().unwrap().contains(peer) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
+    let ip = srv.split(':').next().unwrap_or("");
+    format!("#!ipxe\nprompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||\niseq ${{platform}} efi || goto bios\nchain http://{srv}/grub/grubx64.efi ||\nchain --replace http://{srv}/after.ipxe\n:text\nchain --replace http://{srv}/menu.ipxe\n:bios\niseq ${{platform}} pcbios && set netX.dhcp/next-server {ip} ; iseq ${{platform}} pcbios && set netX/next-server {ip} ; iseq ${{platform}} pcbios && chain --replace http://{srv}/grub/core.0 ||\nchain --replace http://{srv}/menu.ipxe\n")
+}
+
+/// Keuze die deze pc net in het grafische menu maakte (max 3 min oud).
+fn pick_script(s: &Srv, peer: &str) -> Option<String> {
+    let srv = s.srv();
+    let (n, _) = s.picks.lock().unwrap().remove(peer).filter(|(_, t)| t.elapsed() < Duration::from_secs(180))?;
+    if n == usize::MAX { return Some("#!ipxe\nexit\n".into()); }
+    Some(format!("#!ipxe\nchain --replace http://{srv}/boot/{n}\n"))
+}
+
+/// Na het grafische menu (UEFI): de keuze starten, of anders het tekstmenu.
+fn after_script(s: &Srv, peer: &str) -> String {
+    pick_script(s, peer).unwrap_or_else(|| format!("#!ipxe\nchain --replace http://{}/menu.ipxe\n", s.srv()))
+}
+
+/// GRUB-EFI met het serveradres erin (vaste plek van 24 tekens, aangevuld met _).
+fn grub_efi(s: &Srv, peer: &str) -> Vec<u8> {
+    let mut b = GRUB_EFI.to_vec();
+    let put = |b: &mut Vec<u8>, ph: &[u8], val: &str| {
+        let mut v = val.as_bytes().to_vec(); v.resize(ph.len(), b'_');
+        if let Some(i) = b.windows(ph.len()).position(|w| w == ph) { b[i..i + ph.len()].copy_from_slice(&v); }
+    };
+    put(&mut b, b"FLASHRSRV_______________", &s.srv());
+    // IP van de pc zelf: GRUB valt hierop terug als DHCP in GRUB niet lukt (echte netwerkkaarten).
+    put(&mut b, b"FLASHRCIP_______", peer.split(':').next().unwrap_or(""));
+    b
+}
+
+const PAUSED: &str = "#!ipxe\necho\necho Flashr network boot is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
+
+/// Standaardkeuze voor deze pc: eigen vaste keuze, anders die van de server.
+fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
+    if let Some(n) = s.opts.lock().unwrap().autos.get(peer).copied().filter(|n| *n < len) { return Some((n, 5)); }
+    s.cfg.default.filter(|d| *d < len).map(|d| (d, s.cfg.timeout))
+}
+
+fn gq(t: &str) -> String { t.chars().filter(|c| !"\"\\$`'\n\r{}".contains(*c)).collect() }
+
+fn grub_menu(s: &Srv, peer: &str) -> String {
+    let op = s.opts.lock().unwrap().clone();
+    let it = s.items.lock().unwrap();
+    let srv = s.srv();
+    let icon = |x: &Item| -> String {
+        let i = x.c.icon.clone().unwrap_or_default();
+        if !i.is_empty() && crate::builder::THEME.get_file(format!("icons/{i}.png")).is_some() { i }
+        else if x.c.folder == "Windows" { "win11".into() } else { "flashr-own".into() }
+    };
+    let mut o = format!("set srv={srv}\nexport srv\nset root=http,$srv\ninsmod all_video\ninsmod gfxterm\ninsmod png\n");
+    for f in crate::builder::THEME.files().filter(|f| f.path().extension().map(|e| e == "pf2").unwrap_or(false)) {
+        o += &format!("loadfont (http,$srv)/grub/theme/{}\n", f.path().display());
+    }
+    o += "set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto\nterminal_output gfxterm\nset theme=(http,$srv)/grub/theme/theme.txt\nexport theme\n";
+    let dt = default_for(s, peer, it.len());
+    match dt {
+        Some((d, t)) if t > 0 => o += &format!("set default=pick{d}\nset timeout={t}\n"),
+        _ => o += "set timeout=-1\n",
+    }
+    let pin = gq(op.pin.trim());
+    let un = if pin.is_empty() { "" } else { " --unrestricted" };
+    if !pin.is_empty() { o += &format!("set superusers=\"flashr\"\npassword flashr {pin}\nexport superusers\n"); }
+    let go = |i: usize| format!("    cat (http,$srv)/pick/{i}\n    if [ \"$grub_platform\" = \"efi\" ]; then exit; fi\n    linux16 (http,$srv)/ipxe.lkrn\n    boot\n");
+    let label = |x: &Item| -> String {
+        let n = gq(&x.c.name);
+        match &x.st {
+            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs)"), _ => n },
+            St::Down(p) => format!("{n}  (downloading {:.0}%)", p * 100.0),
+            _ if x.c.path.is_none() => format!("{n}  (downloads first, {})", gb(x.c.size)),
+            _ => n,
+        }
+    };
+    let entry = |i: usize, x: &Item, ind: &str| format!("{ind}menuentry \"{}\" --class {} --id pick{i} {{\n{}{ind}}}\n", label(x), icon(x), go(i));
+    if !op.banner.trim().is_empty() { o += &format!("menuentry \"{}\" --class flashr-own{un} {{ true }}\n", gq(op.banner.trim())); }
+    let def = dt.map(|x| x.0);
+    if let Some(d) = def { o += &entry(d, &it[d], ""); }
+    for f in op.favs.iter().filter(|f| **f < it.len() && Some(**f) != def) { o += &entry(*f, &it[*f], "").replacen(&format!("--id pick{f}"), &format!("--id fav{f}"), 1); }
+    for (k, t) in FOLDERS {
+        let list: Vec<(usize, &Item)> = it.iter().enumerate().filter(|(_, x)| x.c.folder == k).collect();
+        if list.is_empty() { continue; }
+        let fic = match k { "Windows" => "folder-windows", "Server" => "folder-server", "Tools" => "folder-tools", "Linux" => "folder-linux", _ => "folder-own" };
+        o += &format!("submenu \"{t}  ({})\" --class {fic}{un} {{\n", list.len());
+        let mut done = std::collections::HashSet::new();
+        for (i, x) in &list {
+            match &x.c.family {
+                Some(f) if list.iter().filter(|(_, y)| y.c.family.as_ref() == Some(f)).count() > 1 => {
+                    if !done.insert(f.clone()) { continue; }
+                    let fam: Vec<&(usize, &Item)> = list.iter().filter(|(_, y)| y.c.family.as_ref() == Some(f)).collect();
+                    o += &format!("  submenu \"{}  ({})\" --class {}{un} {{\n", gq(f), fam.len(), icon(x));
+                    for (j, y) in fam { o += &entry(*j, y, "    "); }
+                    o += "  }\n";
+                }
+                _ => o += &entry(*i, x, "  "),
+            }
+        }
+        o += "}\n";
+    }
+    o += "menuentry \"Start this PC from its own disk\" --class vtoyret --unrestricted { if [ \"$grub_platform\" = \"efi\" ]; then cat (http,$srv)/pick/local; fi; exit }\nmenuentry \"Restart this PC\" --class vtoyret --unrestricted { cat (http,$srv)/pick/restart; reboot }\n";
+    o
+}
+
+
+// ---------- Windows op een Linux-server: ISO koppelen + eigen Samba ----------
+
+#[cfg(target_os = "linux")]
+mod lx {
+    use super::*;
+    use std::process::Command;
+    const BASE: &str = "/run/flashr-netboot";
+    static SMBD: Mutex<Option<std::process::Child>> = Mutex::new(None);
+    static SHARES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    static USER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    fn run(c: &str, a: &[&str]) -> Result<String, String> {
+        let o = Command::new(c).args(a).output().map_err(|e| format!("{c}: {e}"))?;
+        if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).to_string()) }
+        else { Err(format!("{c}: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("failed"))) }
+    }
+    fn which(b: &str) -> Option<String> {
+        ["/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin"].iter().map(|d| format!("{d}/{b}")).find(|p| std::path::Path::new(p).is_file())
+    }
+
+    /// Bestand in de gekoppelde ISO zoeken, hoofdletters maken niet uit (UDF van Windows-ISO's).
+    pub fn find_ci(root: &str, rel: &str) -> Option<String> {
+        let mut cur = std::path::PathBuf::from(root);
+        for part in rel.split(['/', '\\']).filter(|x| !x.is_empty()) {
+            let direct = cur.join(part);
+            if direct.exists() { cur = direct; continue; }
+            let hit = std::fs::read_dir(&cur).ok()?.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))?;
+            cur = hit.path();
+        }
+        Some(cur.to_string_lossy().to_string())
+    }
+
+    /// Samba installeren als het er niet is (de server draait al als root).
+    fn ensure_samba(s: &Srv) -> Result<String, String> {
+        if let Some(p) = which("smbd") { return Ok(p); }
+        s.log("Installing Samba (needed for Windows over the network)...");
+        let tries: [(&str, &[&str]); 4] = [("dnf", &["install", "-y", "samba"]), ("apt-get", &["install", "-y", "samba"]), ("zypper", &["--non-interactive", "install", "samba"]), ("pacman", &["-S", "--noconfirm", "samba"])];
+        for (pm, args) in tries {
+            if which(pm).is_none() { continue; }
+            if pm == "apt-get" { let _ = run("apt-get", &["update"]); }
+            run(pm, args)?;
+            // Debian/Ubuntu starten Samba meteen als dienst: die bezet poort 445, dus uitzetten.
+            let _ = run("systemctl", &["disable", "--now", "smbd", "nmbd"]);
+            if let Some(p) = which("smbd") { s.log("Samba installed"); return Ok(p); }
+        }
+        Err("Samba could not be installed. Install the package \"samba\" yourself and start the server again.".into())
+    }
+
+    fn write_conf(s: &Srv) -> Result<String, String> {
+        let d = format!("{BASE}/smb");
+        for sub in ["private", "lock", "state", "cache", "pid", "log", "ncalrpc"] { std::fs::create_dir_all(format!("{d}/{sub}")).map_err(|e| e.to_string())?; }
+        let mut c = format!("[global]\n server role = standalone server\n workgroup = WORKGROUP\n netbios name = FLASHR\n interfaces = {ip}\n bind interfaces only = yes\n smb ports = 445\n\
+ security = user\n map to guest = never\n passdb backend = tdbsam:{d}/private/passdb.tdb\n private dir = {d}/private\n lock directory = {d}/lock\n state directory = {d}/state\n\
+ cache directory = {d}/cache\n ncalrpc dir = {d}/ncalrpc\n pid directory = {d}/pid\n log file = {d}/log/%m.log\n max log size = 500\n load printers = no\n printing = bsd\n printcap name = /dev/null\n disable spoolss = yes\n\
+ server min protocol = SMB2_02\n disable netbios = yes\n", ip = s.cfg.ip);
+        for (name, path) in SHARES.lock().unwrap().iter() { c += &format!("[{name}]\n path = {path}\n read only = yes\n browseable = no\n valid users = flashrnet\n"); }
+        let f = format!("{d}/smb.conf");
+        std::fs::write(&f, c).map_err(|e| e.to_string())?;
+        Ok(f)
+    }
+
+    fn ensure_user(s: &Srv, conf: &str) -> Result<(), String> {
+        if USER.load(std::sync::atomic::Ordering::SeqCst) { return Ok(()); }
+        if run("id", &["flashrnet"]).is_err() {
+            let nologin = which("nologin").unwrap_or("/bin/false".into());
+            run("useradd", &["--system", "--no-create-home", "--shell", &nologin, "flashrnet"])?;
+        }
+        let pw = format!("{0}\n{0}\n", s.smb_pass);
+        let mut ch = Command::new(which("smbpasswd").ok_or("smbpasswd is missing (package samba)")?)
+            .args(["-c", conf, "-s", "-a", "flashrnet"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        ch.stdin.take().map(|mut i| i.write_all(pw.as_bytes()));
+        let o = ch.wait_with_output().map_err(|e| e.to_string())?;
+        if !o.status.success() { return Err(format!("smbpasswd: {}", String::from_utf8_lossy(&o.stderr).trim())); }
+        USER.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn start_or_reload(s: &Srv, smbd: &str, conf: &str) -> Result<(), String> {
+        let mut g = SMBD.lock().unwrap();
+        if let Some(ch) = g.as_mut() {
+            if ch.try_wait().ok().flatten().is_none() { let _ = run("kill", &["-HUP", &ch.id().to_string()]); return Ok(()); }
+        }
+        if std::net::TcpListener::bind((s.cfg.ip.as_str(), 445)).is_err() {
+            return Err("Port 445 is in use by another file share on this PC (Samba). Stop it (systemctl stop smb smbd) and start the server again.".into());
+        }
+        let ch = Command::new(smbd).args(["--foreground", "--no-process-group", "-s", conf]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map_err(|e| format!("smbd: {e}"))?;
+        *g = Some(ch);
+        std::thread::sleep(Duration::from_millis(1500));
+        if let Some(st) = g.as_mut().and_then(|c| c.try_wait().ok().flatten()) {
+            *g = None;
+            return Err(format!("The file share for Windows Setup stopped right away ({st}). Log: {BASE}/smb/log/smbd.log"));
+        }
+        drop(g);
+        s.log("File share for Windows Setup started");
+        Ok(())
+    }
+
+    pub fn prepare(s: &Srv, n: usize, path: &str) -> Result<Boot, String> {
+        let mp = format!("{BASE}/win{n}");
+        std::fs::create_dir_all(&mp).map_err(|e| e.to_string())?;
+        let _ = run("umount", &[&mp]);
+        if run("mount", &["-t", "udf", "-o", "loop,ro", path, &mp]).is_err() {
+            run("mount", &["-o", "loop,ro", path, &mp]).map_err(|e| format!("Could not open the ISO ({e})"))?;
+        }
+        s.mounted.lock().unwrap().push(mp.clone());
+        let root = format!("{mp}/");
+        let rel = |c: &[&str]| c.iter().find(|x| find_ci(&root, x).map(|p| std::path::Path::new(&p).is_file()).unwrap_or(false)).map(|x| x.to_string());
+        let wim = rel(&["sources/boot.wim"]).ok_or("No sources/boot.wim: not a Windows installer")?;
+        rel(&["setup.exe"]).ok_or("No setup.exe")?;
+        let bcd = rel(&["boot/bcd", "efi/microsoft/boot/bcd"]).ok_or("No BCD")?;
+        let sdi = rel(&["boot/boot.sdi"]).ok_or("No boot.sdi")?;
+        let smbd = ensure_samba(s)?;
+        { let mut sh = SHARES.lock().unwrap(); let name = format!("flashrwin{n}"); sh.retain(|x| x.0 != name); sh.push((name, mp.clone())); }
+        let conf = write_conf(s)?;
+        ensure_user(s, &conf)?;
+        start_or_reload(s, &smbd, &conf)?;
+        Ok(Boot::Windows { root, wim, bcd, sdi })
+    }
+
+    pub fn cleanup(s: &Srv) {
+        if let Some(mut ch) = SMBD.lock().unwrap().take() { let _ = ch.kill(); let _ = ch.wait(); }
+        for mp in s.mounted.lock().unwrap().drain(..) { let _ = run("umount", &[&mp]); let _ = std::fs::remove_dir(&mp); }
+        if USER.swap(false, std::sync::atomic::Ordering::SeqCst) { let _ = run("userdel", &["flashrnet"]); }
+        let _ = std::fs::remove_dir_all(format!("{BASE}/smb"));
+    }
+}

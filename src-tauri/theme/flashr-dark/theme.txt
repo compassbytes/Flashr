@@ -1,0 +1,58 @@
+# Flashr bootmenu-thema voor Ventoy (GRUB2-thema), DONKERE stijl (grafiet) (keuze in de app).
+# Ontworpen voor 1920x1080; posities in procenten zodat het ook op andere resoluties schaalt.
+
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#0E0F11"
+terminal-font: "Inter Regular 18"
+terminal-box: "terminal_box_*.png"
+terminal-left: "10%"
+terminal-top: "12%"
+terminal-width: "80%"
+terminal-height: "76%"
+
++ boot_menu {
+    left = 30%
+    top = 32%+6
+    width = 62%+10
+    height = 41%
+    item_font = "Inter Regular 24"
+    item_color = "#E6ECF7"
+    selected_item_font = "Inter SemiBold Regular 24"
+    selected_item_color = "#FFFFFF"
+    selected_item_pixmap_style = "select_*.png"
+    item_height = 48
+    item_padding = 14
+    item_spacing = 22
+    icon_width = 44
+    icon_height = 44
+    item_icon_space = 18
+    scrollbar = true
+    scrollbar_width = 6
+    scrollbar_frame = "scrollbar_frame_*.png"
+    scrollbar_thumb = "scrollbar_thumb_*.png"
+}
+
+# Sneltoetsen van Ventoy (F1 hulp, F2 bladeren, enz.) in de ronde balk onderin
++ hbox {
+    left = 31%
+    top = 82%+7
+    width = 62%
+    height = 34
+    + label { text = "@VTOY_HOTKEY_TIP@" color = "#C9D3E6" font = "Inter Regular 24" align = "left" }
+}
+
+# Aftellen (alleen zichtbaar als er een timeout is ingesteld)
++ label { id = "__timeout__" left = 80% top = 82%+10 width = 12% height = 30 text = "Boot in %d s" color = "#D0D3DA" font = "Inter Regular 18" align = "right" }
+
+# Melding als een ISO in het geheugen draait
++ hbox {
+    left = 64%
+    top = 24%+6
+    width = 16%
+    height = 30
+    + label { text = "@VTOY_MEM_DISK@" color = "#D0D3DA" font = "Inter Regular 18" align = "right" }
+}
+
+# Versie van Flashr in de chip rechtsboven (Flashr vult @FLASHR_VERSION@ in bij het schrijven)
++ label { left = 83%+12 top = 20%+18 width = 196 height = 24 text = "Flashr @FLASHR_VERSION@" color = "#5BD08A" font = "Inter Regular 18" align = "left" }

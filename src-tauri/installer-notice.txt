@@ -1,0 +1,12 @@
+FLASHR - LICENSE AND PRIVACY
+
+Flashr is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or later, as published by the Free Software Foundation. It comes with ABSOLUTELY NO WARRANTY. The full license text is in the LICENSE file of the source code and at https://www.gnu.org/licenses/gpl-3.0.html
+
+Flashr formats and erases the USB drives you select. Make a backup first.
+
+PRIVACY
+Flashr has no account, no telemetry, no tracking and no advertising. It does not send your files, settings or history anywhere.
+
+When it starts, Flashr downloads two small files from flashr.compassbytes.com to see if there is a new version or an updated catalog. If that address cannot be reached, it tries compassbytes.com. The systems and tools you choose are downloaded from their official sources. As with any website, those servers see your IP address and the name and version of the program that asks.
+
+Full privacy policy: PRIVACY.md in the source code.

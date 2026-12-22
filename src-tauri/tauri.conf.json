@@ -1,0 +1,108 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Flashr",
+  "version": "0.1.86",
+  "identifier": "com.compassbytes.flashr",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Flashr",
+        "width": 1208,
+        "height": 788,
+        "center": true,
+        "theme": "Light",
+        "decorations": false,
+        "shadow": false,
+        "transparent": true,
+        "resizable": true,
+        "maximizable": true,
+        "minWidth": 1068,
+        "minHeight": 728,
+        "label": "main",
+        "visible": false
+      },
+      {
+        "label": "splash",
+        "title": "Flashr",
+        "url": "index.html#splash",
+        "width": 660,
+        "height": 240,
+        "center": true,
+        "decorations": false,
+        "shadow": false,
+        "transparent": true,
+        "resizable": false,
+        "skipTaskbar": false,
+        "alwaysOnTop": true,
+        "theme": "Light"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Compassbytes",
+    "copyright": "\u00a9 2026 Compassbytes \u00b7 GPLv3",
+    "shortDescription": "Maak een multiboot-USB-stick",
+    "category": "Utility",
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": [
+          "Dutch",
+          "English"
+        ],
+        "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "pkexec | policykit-1",
+          "udisks2",
+          "util-linux",
+          "dosfstools",
+          "exfatprogs | exfat-utils"
+        ],
+        "recommends": [
+          "ntfs-3g",
+          "smartmontools",
+          "qemu-system-x86"
+        ],
+        "section": "utils"
+      },
+      "rpm": {
+        "depends": [
+          "polkit",
+          "udisks2",
+          "util-linux",
+          "dosfstools",
+          "exfatprogs"
+        ],
+        "recommends": [
+          "ntfs-3g",
+          "smartmontools",
+          "qemu-system-x86"
+        ]
+      }
+    }
+  }
+}

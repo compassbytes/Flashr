@@ -1,0 +1,1330 @@
+//! Het stappenplan dat een Flashr-stick maakt. Stuurt voortgang naar de UI
+//! via het event "build-progress".
+
+use crate::{catalog, disks, engine};
+use include_dir::{include_dir, Dir};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub(crate) static THEME: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr");
+static THEME_DARK: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-dark");
+static THEME_NAVY: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-navy");
+const STYLES: [&str; 3] = ["light", "dark", "navy"];
+fn norm_style(s: &str) -> &'static str { STYLES.iter().find(|x| **x == s).copied().unwrap_or("light") }
+
+/// Bootmenu-stijl op de stick (light/dark/navy), bewaard in flashr.json. Licht is standaard.
+pub(crate) fn stick_style(root: &Path) -> String {
+    let m: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    norm_style(m["style"].as_str().unwrap_or("light")).into()
+}
+fn set_style(root: &Path, style: &str) {
+    let p = root.join("flashr.json");
+    let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    m["style"] = serde_json::json!(norm_style(style));
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default());
+}
+/// Sticks waar nu aan gewerkt wordt: per stick één taak, verschillende sticks mogen tegelijk.
+static BUSY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+struct BusyGuard(String);
+impl BusyGuard {
+    fn take(disk: &str) -> Result<Self, String> {
+        let mut b = BUSY.lock().unwrap();
+        if b.iter().any(|d| d == disk) { return Err("Flashr is already making a stick.".into()); }
+        b.push(disk.to_string());
+        Ok(BusyGuard(disk.to_string()))
+    }
+}
+impl Drop for BusyGuard {
+    fn drop(&mut self) { BUSY.lock().unwrap().retain(|d| d != &self.0); }
+}
+/// Zet de gezondheidscheck stop (knop Annuleren).
+pub static CHECK_CANCEL: AtomicBool = AtomicBool::new(false);
+fn cancelled() -> Result<(), String> {
+    if CHECK_CANCEL.load(Ordering::Relaxed) { Err("cancelled".into()) } else { Ok(()) }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildRequest {
+    pub disk_id: String,
+    pub item_ids: Vec<String>,
+    pub custom_isos: Vec<String>,
+    /// "fresh" = wissen en opnieuw indelen, "keep" = installeren zonder wissen,
+    /// "update" = bestaande Flashr-stick alleen aanvullen.
+    pub mode: String,
+    pub gpt: bool,
+    pub secure_boot: bool,
+    pub filesystem: String,
+    pub reserve_mb: u32,
+    /// Stick klonen: kopieer alles van deze (Flashr-)stick in plaats van te downloaden.
+    #[serde(default)]
+    pub clone_from: Option<String>,
+    /// Offline modus: downloads ook in de bibliotheek op de pc bewaren (en daar eerst zoeken).
+    #[serde(default)]
+    pub use_library: bool,
+    /// Windows bij Microsoft ophalen tijdens de downloadstap (na het opzetten van de stick).
+    #[serde(default)]
+    pub windows: Vec<WinPick>,
+    /// Meerdere sticks: alles is al één keer gedownload en gecontroleerd in deze map.
+    #[serde(default)]
+    pub from_dir: Option<String>,
+    /// Lege map voor eigen spullen van de gebruiker, in zijn eigen taal ("Extra bestanden").
+    #[serde(default)]
+    pub extra_dir: Option<String>,
+    /// Bootmenu licht of donker ("light"/"dark"); leeg = wat de stick al had (standaard licht).
+    #[serde(default)]
+    pub boot_style: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WinPick { pub product: String, pub session: String, pub sku: String, pub label: String }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// Voor welke stick (meerdere sticks tegelijk)
+    pub disk: String,
+    pub step: &'static str,
+    /// "running", "done", "skipped" of "error"
+    pub state: &'static str,
+    pub progress: f64,
+    pub message: String,
+}
+
+struct Reporter {
+    app: AppHandle,
+    disk: String,
+    last: std::time::Instant,
+}
+
+impl Reporter {
+    fn send(&mut self, step: &'static str, state: &'static str, progress: f64, message: impl Into<String>) {
+        let progress = progress.clamp(0.0, 1.0);
+        let throttled = state == "running" && progress > 0.0 && progress < 1.0;
+        if throttled && self.last.elapsed().as_millis() < 150 {
+            return;
+        }
+        self.last = std::time::Instant::now();
+        let _ = self.app.emit(
+            "build-progress",
+            Progress { disk: self.disk.clone(), step, state, progress, message: message.into() },
+        );
+    }
+}
+
+fn gb(b: u64) -> String {
+    format!("{:.1}", b as f64 / 1_073_741_824.0)
+}
+
+static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub async fn run(app: AppHandle, req: BuildRequest) -> Result<(), String> {
+    let _busy = BusyGuard::take(&req.disk_id)?;
+    crate::util::STOP.store(false, Ordering::Relaxed);
+    run_inner(app.clone(), req).await
+}
+
+async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
+    let mut r = Reporter { app: app.clone(), disk: req.disk_id.clone(), last: std::time::Instant::now() };
+    let cat = catalog::load();
+    let cache = cache_dir(&app)?;
+    // Veiligheid: alleen USB-sticks (geen interne schijven), ook als bron bij klonen.
+    crate::tools::ensure_usb(&req.disk_id).await?;
+    if let Some(src) = &req.clone_from { crate::tools::ensure_usb(src).await?; }
+    // Downloads naar de pc starten meteen, terwijl de motor en de stick worden klaargezet
+    let mut stager = if req.clone_from.is_none() { Some(Stager::spawn(&app, &req, &cat, None)?) } else { None };
+
+    // 1 + 2. Motor ophalen en stick indelen
+    let fresh_engine = req.mode != "update";
+    let mount: String = if fresh_engine {
+        r.send("engine", "running", 0.0, "Fetching the Flashr engine");
+        let dir = {
+            let mut cb = |d: u64, t: u64| {
+                if t > 0 {
+                    r.send("engine", "running", d as f64 / t as f64, "Fetching the Flashr engine");
+                }
+            };
+            let _one = ENGINE_LOCK.lock().await;
+            engine::ensure(&cat.engine, &cache, &mut cb).await
+        };
+        let dir = dir.map_err(|e| fail(&mut r, "engine", e))?;
+        r.send("engine", "done", 1.0, "Engine ready and verified");
+
+        let label = if req.mode == "keep" { "Installing Flashr without wiping" } else { "Wiping and partitioning the stick" };
+        r.send("prepare", "running", 0.0, label);
+        let opts = engine::InstallOptions {
+            gpt: req.gpt,
+            secure_boot: req.secure_boot,
+            filesystem: req.filesystem.clone(),
+            reserve_mb: req.reserve_mb,
+            keep_data: req.mode == "keep",
+            update: false,
+        };
+        let res = {
+            // Meerdere sticks: de motor-installer één voor één (kort), het schrijven daarna tegelijk
+            r.send("prepare", "running", 0.0, "Waiting for the other stick");
+            let _one = ENGINE_LOCK.lock().await;
+            let mut cb = |p: f64| r.send("prepare", "running", p, label);
+            engine::install(&dir, &req.disk_id, &opts, &mut cb).await
+        };
+        res.map_err(|e| fail(&mut r, "prepare", e))?;
+        r.send("prepare", "running", 1.0, "Waiting for the stick to appear");
+        let m = disks::wait_for_mount(&req.disk_id).await.map_err(|e| fail(&mut r, "prepare", e))?;
+        r.send("prepare", "done", 1.0, format!("Stick ready at {m}"));
+        m
+    } else {
+        r.send("engine", "skipped", 1.0, "Adding to existing stick");
+        r.send("prepare", "skipped", 1.0, "Not wiped");
+        disks::wait_for_mount(&req.disk_id).await.map_err(|e| fail(&mut r, "prepare", e))?
+    };
+    let root = PathBuf::from(&mount);
+    disks::name_flashr(&mount).await;
+    if fresh_engine { set_manifest_engine(&root, &cat.engine.version); }
+
+    // 3. Direct het Flashr-uiterlijk erop, zodat de stick al opstart met Flashr-menu
+    r.send("theme", "running", 0.5, "Adding the Flashr boot menu and theme");
+    if let Some(st) = req.boot_style.as_deref().filter(|s| !s.is_empty()) { set_style(&root, st); }
+    write_theme(&root).map_err(|e| fail(&mut r, "theme", e))?;
+    write_config(&root, &cat).map_err(|e| fail(&mut r, "theme", e))?;
+    if let Some(x) = req.extra_dir.as_deref().map(str::trim).filter(|x| !x.is_empty() && x.len() < 40 && !x.contains(['/', '\\', ':', '.'])) {
+        let _ = std::fs::create_dir_all(root.join(x));
+    }
+    r.send("theme", "done", 1.0, "Stick now boots into the Flashr menu");
+
+    // 4. Downloads met checksum-controle (of kopiëren van de bronstick bij klonen)
+    let src_root = match &req.clone_from {
+        Some(src) => Some(stick_root(src).await.map_err(|e| fail(&mut r, "downloads", e))?),
+        None => None,
+    };
+    let mut req = req;
+    if let Some(src) = &src_root {
+        req.item_ids = cat.items.iter().filter(|i| i.path_on(&src).exists()).map(|i| i.id.clone()).collect();
+        req.custom_isos = catalog::own_files(src, &cat).into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+    }
+    // Downloads gaan NOOIT rechtstreeks naar de stick (te traag): altijd eerst naar de pc
+    // (offline map of tijdelijke map), daarna kopiëren, teruglezen en controleren.
+    let mut st = match stager.take() {
+        Some(s) => s,
+        None => Stager::spawn(&app, &req, &cat, src_root.clone()).map_err(|e| fail(&mut r, "downloads", e))?,
+    };
+    let plan = st.plan.take().ok_or_else(|| "internal".to_string())?.await
+        .unwrap_or_else(|_| Err("The download stopped unexpectedly.".into()));
+    let (owned, skipped) = plan.map_err(|e| fail(&mut r, "downloads", e))?;
+    let items: Vec<&catalog::Item> = owned.iter().collect();
+    // Vooraf controleren: past het, en kan het bestandssysteem zulke grote bestanden aan?
+    {
+        let info = disks::list().await.ok().and_then(|l| l.into_iter().find(|d| d.id == req.disk_id));
+        let fsys = info.as_ref().and_then(|d| d.filesystem.clone()).unwrap_or_default().to_lowercase();
+        let total: u64 = items.iter().map(|i| i.size_bytes).sum();
+        let own: u64 = req.custom_isos.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum();
+        let biggest = items.iter().map(|i| i.size_bytes).chain(req.custom_isos.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))).max().unwrap_or(0);
+        if (fsys == "fat32" || fsys == "vfat" || fsys == "fat") && (biggest >= 4 * 1024 * 1024 * 1024 || !req.windows.is_empty()) {
+            return Err(fail(&mut r, "downloads", "This stick uses FAT32, which cannot hold files larger than 4 GB. Make the stick again with exFAT (the default) and try again.".into()));
+        }
+        let already: u64 = items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.size_bytes).sum();
+        if let Some(free) = info.and_then(|d| d.free_bytes) {
+            let need = (total + own).saturating_sub(already);
+            if need > free {
+                return Err(fail(&mut r, "downloads", format!("Not enough space on the stick: {} GB needed, {} GB free.", gb(need), gb(free))));
+            }
+        }
+    }
+    let jobs = req.windows.len() + items.len();
+    if jobs == 0 {
+        r.send("downloads", "skipped", 1.0, "Nothing chosen from the catalog");
+    } else {
+        let done = st.done.clone();
+        let dl_total = st.total.clone();
+        let label = st.label.clone();
+        // Balk: helft downloaden (loopt vooruit), helft naar de stick schrijven en controleren
+        let bar = |n: usize, f: f64| {
+            let d = done.load(Ordering::Relaxed) as f64 / dl_total.load(Ordering::Relaxed).max(1) as f64;
+            0.5 * d.min(1.0) + 0.5 * (n as f64 + f) / jobs as f64
+        };
+        // Eerst ALLES op de pc downloaden en controleren; pas daarna gaat er iets naar de stick.
+        // (Nooit tegelijk downloaden en naar de stick schrijven.)
+        let mut staged = Vec::with_capacity(jobs);
+        while staged.len() < jobs {
+            let got = loop {
+                tokio::select! {
+                    m = st.rx.recv() => break m,
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(400)) => {
+                        let l = label.lock().unwrap().clone();
+                        // Melding van de controle of een nieuwe poging: die zelf tonen
+                        let msg = if l.contains(" · ") { l } else { format!("Downloading to this PC · {} · {} of {} GB", l, gb(done.load(Ordering::Relaxed)), gb(dl_total.load(Ordering::Relaxed))) };
+                        r.send("downloads", "running", bar(0, 0.0), msg);
+                    }
+                }
+            };
+            staged.push(got.unwrap_or_else(|| Err("The download stopped unexpectedly.".into())).map_err(|e| fail(&mut r, "downloads", e))?);
+        }
+        let mut written = 0usize;
+        for (n, got) in staged.into_iter().enumerate() {
+            match got {
+                Staged::Win { path: None, .. } => {}
+                Staged::Win { label: name, path: Some(p), ours } => {
+                    let file = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    let want = std::fs::read_to_string(crate::util::sidecar(&p)).unwrap_or_default();
+                    if want.trim().is_empty() { return Err(fail(&mut r, "downloads", format!("{name}: download incomplete, please try again."))); }
+                    let dest = root.join(catalog::own_dir(&file)).join(&file);
+                    put_on_stick(&mut r, &p, &dest, want.trim(), &name, true, |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    if ours { st.forget(&p); }
+                    written += 1;
+                }
+                Staged::Item { item, path, ours } => {
+                    let dest = item.path_on(&root);
+                    let name = format!("{} {} ({} of {})", item.name, item.version, n + 1, jobs);
+                    put_on_stick(&mut r, &path, &dest, &item.sha256, &name, src_root.is_none(), |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    // Offline modus uit: de kopie op de pc meteen weg, ruimte vrij
+                    if ours { st.forget(&path); }
+                    written += 1;
+                }
+            }
+        }
+        r.send("downloads", "done", 1.0, format!("{written} file(s) verified with SHA-256"));
+    }
+    drop(st);
+
+    // 5. Eigen ISO's kopiëren
+    if req.custom_isos.is_empty() {
+        r.send("custom", "skipped", 1.0, "No own files");
+    } else {
+        let n = req.custom_isos.len();
+        for (i, src) in req.custom_isos.iter().enumerate() {
+            let src = Path::new(src);
+            let name = src.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let dest = root.join(catalog::own_dir(&name)).join(&name);
+            let res = {
+                let mut cb = |d: u64, t: u64| {
+                    let p = (i as f64 + d as f64 / t.max(1) as f64) / n as f64;
+                    r.send("custom", "running", p, format!("Copying {name}"));
+                };
+                crate::util::copy_hashed(src, &dest, &mut cb).await
+            };
+            let src_sha = res.map_err(|e| fail(&mut r, "custom", e))?;
+            // Download zonder officiële checksum (Windows): bron moet gelijk zijn aan wat binnenkwam
+            if let Ok(want) = std::fs::read_to_string(crate::util::sidecar(src)) {
+                if !want.trim().eq_ignore_ascii_case(&src_sha) {
+                    let _ = std::fs::remove_file(&dest);
+                    let _ = std::fs::remove_file(src);
+                    return Err(fail(&mut r, "custom", format!("{name} was damaged on this PC after downloading. Flashr removed it; please try again.")));
+                }
+            }
+            // Altijd teruglezen van de stick (buiten de cache om) en vergelijken
+            r.send("custom", "running", (i as f64 + 1.0) / n as f64, format!("Checking {name} on the stick (SHA-256)"));
+            let got = crate::health::sha256_direct(&dest, |_| {}).await.map_err(|e| fail(&mut r, "custom", e))?;
+            if !got.eq_ignore_ascii_case(&src_sha) {
+                let _ = std::fs::remove_file(&dest);
+                return Err(fail(&mut r, "custom", format!("{name} did not arrive intact on the stick (read-back check failed). The stick may be faulty; try another stick or USB port.")));
+            }
+            // Windows uit de catalogus (tijdelijk op de pc): offline modus aan = naar de offline map, uit = weg
+            if src.starts_with(cache.join("windows")) {
+                if req.use_library {
+                    if let Ok(lib) = library_dir(&app) {
+                        let to = lib.join(&name);
+                        if std::fs::rename(src, &to).is_err() && std::fs::copy(src, &to).is_ok() { let _ = std::fs::remove_file(src); }
+                        let _ = std::fs::write(crate::util::sidecar(&to), &src_sha);
+                    }
+                } else { let _ = std::fs::remove_file(src); }
+                let _ = std::fs::remove_file(crate::util::sidecar(src));
+            }
+        }
+        r.send("custom", "done", 1.0, format!("{n} own file(s) copied"));
+    }
+
+    // 6. Updating the menu met nette namen voor alles wat erop staat
+    r.send("finish", "running", 0.5, "Updating the menu");
+    write_config(&root, &cat).map_err(|e| fail(&mut r, "finish", e))?;
+    // Eindcontrole: staat alles echt op de stick? Anders geen "klaar" melden.
+    let mut missing = vec![];
+    for f in ["ventoy/ventoy.json", "ventoy/theme/flashr/theme.txt", "ventoy/theme/flashr/background.png"] {
+        if !root.join(f).exists() { missing.push(f.to_string()); }
+    }
+    for i in &items {
+        let p = i.path_on(&root);
+        if std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0) == 0 { missing.push(format!("{}/{}", i.dir(), i.file)); }
+    }
+    for src in &req.custom_isos {
+        let name = Path::new(src).file_name().unwrap_or_default().to_string_lossy().to_string();
+        let d = catalog::own_dir(&name);
+        if !root.join(d).join(&name).exists() { missing.push(format!("{d}/{name}")); }
+    }
+    if !missing.is_empty() {
+        return Err(fail(&mut r, "finish", format!("Some files are not on the stick: {}", missing.join(", "))));
+    }
+    if !skipped.is_empty() { r.send("skipped", "done", 1.0, skipped.join(", ")); }
+    r.send("finish", "done", 1.0, "Ready to boot");
+    Ok(())
+}
+
+/// Wat de downloader op de pc heeft klaargezet (of de bron bij klonen / meerdere sticks).
+enum Staged {
+    /// path None = deze Windows staat al op de stick
+    Win { label: String, path: Option<PathBuf>, ours: bool },
+    /// ours = tijdelijke kopie, na de controle op de stick weghalen
+    Item { item: catalog::Item, path: PathBuf, ours: bool },
+}
+
+type Plan = Result<(Vec<catalog::Item>, Vec<String>), String>;
+
+/// Downloadt op de achtergrond naar de pc, steeds hooguit één bestand vooruit,
+/// terwijl de stick het vorige bestand krijgt. Tijdelijke bestanden gaan weg bij Drop (ook bij fouten).
+struct Stager {
+    plan: Option<tokio::sync::oneshot::Receiver<Plan>>,
+    rx: tokio::sync::mpsc::Receiver<Result<Staged, String>>,
+    done: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    total: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    label: std::sync::Arc<std::sync::Mutex<String>>,
+    temp: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
+}
+
+fn rm_staged(p: &Path) {
+    if p.is_dir() { let _ = std::fs::remove_dir_all(p); return; }
+    let _ = std::fs::remove_file(p);
+    let _ = std::fs::remove_file(p.with_extension("part"));
+    let _ = std::fs::remove_file(crate::util::sidecar(p));
+}
+
+impl Stager {
+    fn spawn(app: &AppHandle, req: &BuildRequest, cat: &catalog::Catalog, src_root: Option<PathBuf>) -> Result<Self, String> {
+        use std::sync::{atomic::AtomicU64, Arc, Mutex};
+        let keep = req.use_library;
+        let safe: String = req.disk_id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let tmp = cache_dir(app)?.join("stage").join(if safe.is_empty() { "x".into() } else { safe });
+        // Offline modus aan: de offline map. Uit: de gekozen offline map als die er is (daarna opruimen), anders een tijdelijke map.
+        let chosen = settings(app)["libraryDir"].as_str().map(PathBuf::from);
+        let stage = if keep { library_dir(app)? } else { chosen.unwrap_or_else(|| tmp.clone()) };
+        let lib = library_dir(app)?;
+        std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+        let items: Vec<catalog::Item> = cat.items.iter().filter(|i| req.item_ids.contains(&i.id) && i.manual.is_none()).cloned().collect();
+        let windows = req.windows.clone();
+        let from_dir = req.from_dir.clone().map(PathBuf::from);
+        let already = if req.mode == "update" { req.disk_id.clone() } else { String::new() };
+        let (plan_tx, plan_rx) = tokio::sync::oneshot::channel::<Plan>();
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        let done = Arc::new(AtomicU64::new(0));
+        let total = Arc::new(AtomicU64::new(1));
+        let label = Arc::new(Mutex::new(String::new()));
+        // Tijdelijke map altijd opruimen
+        let temp = Arc::new(Mutex::new(vec![tmp.clone()]));
+        let (app, d2, t2, l2, tmp2) = (app.clone(), done.clone(), total.clone(), label.clone(), temp.clone());
+        let task = tauri::async_runtime::spawn(async move {
+            let (done, total, label, temp) = (d2, t2, l2, tmp2);
+            let mut kept = vec![]; let mut skipped = vec![];
+            for mut it in items {
+                match resolve_offline(&app, &mut it).await {
+                    Ok(()) => kept.push(it),
+                    Err(e) if e.starts_with(catalog::SOURCE_DOWN) => skipped.push(it.name.clone()),
+                    Err(e) => { let _ = plan_tx.send(Err(e)); return; }
+                }
+            }
+            total.store((kept.iter().map(|i| i.size_bytes).sum::<u64>() + 6_500_000_000 * windows.len() as u64).max(1), Ordering::Relaxed);
+            // Ruimtecheck vooraf: past alles wat nog gedownload moet worden op de pc?
+            if src_root.is_none() {
+                let have = |it: &catalog::Item| {
+                    from_dir.as_ref().is_some_and(|d| d.join(&it.file).exists())
+                        || [&lib, &stage].iter().any(|d| d.join(&it.file).is_file()
+                            && std::fs::read_to_string(d.join(format!("{}.sha256", it.file))).map(|h| h.trim().eq_ignore_ascii_case(&it.sha256)).unwrap_or(false))
+                };
+                let need: u64 = kept.iter().filter(|i| !have(i)).map(|i| i.size_bytes).sum::<u64>() + 7_000_000_000 * windows.len() as u64;
+                if let Err(e) = crate::util::ensure_room(&stage, need).await { let _ = plan_tx.send(Err(e)); return; }
+            }
+            let _ = plan_tx.send(Ok((kept.clone(), skipped)));
+            let mut base = 0u64;
+            for w in windows {
+                *label.lock().unwrap() = format!("{} (Microsoft)", w.label);
+                // Offline modus aan: Windows blijft ook in de offline map (de ISO blijft geldig, alleen de link verloopt)
+                let win_dir = if keep { stage.clone() } else { tmp.join("win") };
+                let d = done.clone();
+                let res = crate::windl::download_with(&app, &already, &w.product, &w.session, &w.sku, Some(&win_dir), |x, _| d.store(base + x, Ordering::Relaxed)).await;
+                base += 6_500_000_000; done.store(base, Ordering::Relaxed);
+                let msg = match res {
+                    Ok(p) => Ok(Staged::Win { label: w.label.clone(), path: Some(PathBuf::from(p)), ours: !keep }),
+                    Err(e) if e.starts_with("ALREADY:") => Ok(Staged::Win { label: w.label.clone(), path: None, ours: false }),
+                    Err(e) => Err(e),
+                };
+                let stop = msg.is_err();
+                if tx.send(msg).await.is_err() || stop { return; }
+            }
+            for it in kept {
+                let staged: Result<(PathBuf, bool), String> = async {
+                    if let Some(src) = &src_root { return Ok((it.path_on(src), false)); }
+                    if let Some(p) = from_dir.as_ref().map(|d| d.join(&it.file)).filter(|p| p.exists()) { return Ok((p, false)); }
+                    // Staat hij al (goed) in de offline map? Dan niet opnieuw downloaden, ook als offline modus uit staat
+                    { let l = label.clone(); if library_has(&lib, &it, move |n| *l.lock().unwrap() = n).await { return Ok((lib.join(&it.file), false)); } }
+                    let p = stage.join(&it.file);
+                    let side = stage.join(format!("{}.sha256", it.file));
+                    // Al eerder gedownload en gecontroleerd: meteen gebruiken (de kopie wordt onderweg opnieuw gecontroleerd)
+                    let known = !it.sha256.is_empty() && p.exists()
+                        && std::fs::read_to_string(&side).map(|h| h.trim().eq_ignore_ascii_case(&it.sha256)).unwrap_or(false);
+                    if known { return Ok((p, false)); }
+                    let ours = !keep && !p.exists();
+                    if ours { temp.lock().unwrap().push(p.clone()); }
+                    *label.lock().unwrap() = format!("{} {}", it.name, it.version);
+                    let d = done.clone();
+                    let l = label.clone();
+                    crate::util::download_verified_noted(&it.url, &it.sha256, &p, |x, _| d.store(base + x, Ordering::Relaxed),
+                        move |n| *l.lock().unwrap() = n).await?;
+                    if keep && !it.sha256.is_empty() { let _ = std::fs::write(&side, &it.sha256); }
+                    Ok((p, ours))
+                }.await;
+                base += it.size_bytes; done.store(base, Ordering::Relaxed);
+                let msg = staged.map(|(path, ours)| Staged::Item { item: it, path, ours });
+                let stop = msg.is_err();
+                if tx.send(msg).await.is_err() || stop { return; }
+            }
+        });
+        Ok(Stager { plan: Some(plan_rx), rx, done, total, label, temp, task: Some(task) })
+    }
+
+    /// Tijdelijk bestand staat veilig op de stick: nu weghalen.
+    fn forget(&self, p: &Path) {
+        rm_staged(p);
+        self.temp.lock().unwrap().retain(|x| x != p);
+    }
+}
+
+impl Drop for Stager {
+    fn drop(&mut self) {
+        let list: Vec<PathBuf> = std::mem::take(&mut *self.temp.lock().unwrap());
+        let task = self.task.take();
+        tauri::async_runtime::spawn(async move {
+            // Eerst de downloader stoppen (open bestanden), dan opruimen
+            if let Some(t) = task { t.abort(); let _ = t.await; }
+            for p in list { rm_staged(&p); }
+        });
+    }
+}
+
+/// Kopieert van de pc naar de stick, controleert de bron onderweg en leest daarna de stick terug (SHA-256).
+async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, name: &str, own_src: bool, bar: impl Fn(f64) -> f64) -> Result<(), String> {
+    let src_sha = {
+        let mut cb = |d: u64, t: u64| r.send("downloads", "running", bar(0.85 * d as f64 / t.max(1) as f64), format!("{name} · PC → stick · {} of {} GB", gb(d), gb(t)));
+        crate::util::copy_hashed(src, dest, &mut cb).await?
+    };
+    if !want.is_empty() && !src_sha.eq_ignore_ascii_case(want) {
+        let _ = std::fs::remove_file(dest);
+        if own_src { rm_staged(src); let _ = std::fs::remove_file(src.with_file_name(format!("{}.sha256", src.file_name().unwrap_or_default().to_string_lossy()))); }
+        return Err(format!("{name} was damaged on this PC after downloading. Flashr removed it; please try again."));
+    }
+    let want = if want.is_empty() { src_sha } else { want.to_string() };
+    r.send("downloads", "running", bar(0.85), format!("Checking {name} on the stick (SHA-256) · finishing the write"));
+    let (tx, mut rx) = tokio::sync::watch::channel(0f64);
+    let fut = crate::health::sha256_direct(dest, move |f| { let _ = tx.send(f); });
+    tokio::pin!(fut);
+    let started = std::time::Instant::now();
+    let res = loop {
+        tokio::select! {
+            res = &mut fut => break res.inspect_err(|_| { let _ = std::fs::remove_file(dest); }),
+            ch = rx.changed() => {
+                if ch.is_err() { break (&mut fut).await; }
+                let f = *rx.borrow();
+                let secs = started.elapsed().as_secs_f64();
+                let left = if f > 0.02 { secs / f * (1.0 - f) } else { 0.0 };
+                let eta = if left <= 0.0 { String::new() } else if left < 90.0 { format!(" · about {} s left", left.round() as u64) } else { format!(" · about {} min left", (left / 60.0).round() as u64) };
+                r.send("downloads", "running", bar(0.85 + 0.15 * f), format!("Checking {name} on the stick (SHA-256) · {}%{eta}", (f * 100.0).round() as u64));
+            }
+        }
+    };
+    let got = res?;
+    if !got.eq_ignore_ascii_case(&want) {
+        let _ = std::fs::remove_file(dest);
+        return Err(format!("{name} did not arrive intact on the stick (read-back check failed). Try again, or try another stick or USB port."));
+    }
+    Ok(())
+}
+
+fn fail(r: &mut Reporter, step: &'static str, e: String) -> String {
+    r.send(step, "error", 0.0, e.clone());
+    e
+}
+
+fn write_theme(root: &Path) -> Result<(), String> {
+    let base = root.join("ventoy").join("theme").join("flashr");
+    // Oude iconen eerst weg: een achtergebleven vtoyiso.png zou alle eigen iconen verdringen
+    let _ = std::fs::remove_dir_all(base.join("icons"));
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let theme = match stick_style(root).as_str() { "dark" => &THEME_DARK, "navy" => &THEME_NAVY, _ => &THEME };
+    // Alle bestanden, ook in submappen (icons/)
+    fn put(dir: &include_dir::Dir, base: &Path) -> Result<(), String> {
+        for f in dir.files() {
+            let dest = base.join(f.path());
+            if let Some(p) = dest.parent() { std::fs::create_dir_all(p).map_err(|e| e.to_string())?; }
+            // Versienummer in het bootmenu invullen
+            let bytes = if f.path().file_name().map_or(false, |n| n == "theme.txt") {
+                String::from_utf8_lossy(f.contents()).replace("@FLASHR_VERSION@", env!("CARGO_PKG_VERSION")).into_bytes()
+            } else { f.contents().to_vec() };
+            std::fs::write(&dest, bytes).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
+        }
+        for d in dir.dirs() { put(d, base)?; }
+        Ok(())
+    }
+    put(theme, &base)
+}
+
+/// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
+pub const THEME_VERSION: &str = "23";
+
+fn set_manifest_engine(root: &Path, v: &str) {
+    let p = root.join("flashr.json");
+    let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    m["engine"] = serde_json::json!(v);
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default());
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StickStatus { pub engine: Option<String>, pub engine_latest: String, pub theme: Option<String>, pub theme_latest: String, pub style: String }
+
+/// Motor- en themaversie op de stick tegenover de nieuwste.
+pub async fn stick_status(disk_id: &str) -> Result<StickStatus, String> {
+    let cat = catalog::load();
+    let m: serde_json::Value = match mount_of(disk_id).await? {
+        Some(root) => std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+        None => serde_json::Value::Null,
+    };
+    Ok(StickStatus {
+        engine: m["engine"].as_str().map(String::from),
+        engine_latest: cat.engine.version.clone(),
+        theme: m["theme"].as_str().map(String::from),
+        theme_latest: THEME_VERSION.into(),
+        style: norm_style(m["style"].as_str().unwrap_or("light")).into(),
+    })
+}
+
+/// Stick bijwerken zonder bestanden te wissen: nieuwste motor (indien nodig) en nieuwste thema.
+pub async fn update_stick(app: AppHandle, disk_id: &str, style: Option<String>) -> Result<(), String> {
+    let _busy = BusyGuard::take(disk_id)?;
+    let res = async {
+        crate::tools::ensure_usb(disk_id).await?;
+        let cat = catalog::load();
+        let st = stick_status(disk_id).await?;
+        if st.engine.as_deref() != Some(cat.engine.version.as_str()) {
+            let dir = engine::ensure(&cat.engine, &cache_dir(&app)?, |_, _| {}).await?;
+            let opts = engine::InstallOptions { gpt: false, secure_boot: true, filesystem: String::new(), reserve_mb: 0, keep_data: true, update: true };
+            engine::install(&dir, disk_id, &opts, |_| {}).await?;
+        }
+        let root = PathBuf::from(disks::wait_for_mount(disk_id).await?);
+        if let Some(st) = style.as_deref().filter(|s| !s.is_empty()) { set_style(&root, st); }
+        write_theme(&root)?;
+        write_config(&root, &cat)?;
+        set_manifest_engine(&root, &cat.engine.version);
+        // Netwerkserver op de stick? Dan ook die naar de nieuwste versie.
+        if crate::netserver::on_stick(&root) {
+            if let Some(n) = catalog::netserver() {
+                if crate::netserver::version_on(&root).as_deref() != Some(n.version.as_str()) { netserver_put(&app, &root, &cat).await?; }
+            }
+        }
+        Ok::<(), String>(())
+    }.await;
+    res
+}
+
+pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), String> {
+    migrate_legacy(root, cat);
+    // Thema op de stick ouder dan deze app? Eerst bijwerken (anders ontbreken nieuwe iconen, zoals Netboot).
+    let stamped: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if stamped["theme"].as_str() != Some(THEME_VERSION) || !root.join("ventoy/theme/flashr/icons/netserver.png").exists() {
+        write_theme(root)?;
+    }
+    // Menunamen, iconen en tips voor alles wat al op de stick staat (ook van eerdere keren).
+    let mut aliases = vec![];
+    let mut classes = vec![];
+    let mut tips = vec![];
+    let mut boot_count = 0;
+    for item in &cat.items {
+        let p = item.path_on(&root);
+        if item.bootable() && p.exists() {
+            boot_count += 1;
+            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            let image = format!("/{rel}");
+            aliases.push(serde_json::json!({ "image": image, "alias": format!("{} {}", item.name, item.version) }));
+            // App-tegel in de kleur van het product (icons/<id>.png in het thema)
+            classes.push(serde_json::json!({ "key": item.file, "class": item.id }));
+            tips.push(serde_json::json!({
+                "image": image,
+                "tip": format!("{} - official download, checked by Flashr", item.summary.trim_end_matches('.'))
+            }));
+        }
+    }
+    // Eigen bestanden: nette naam (zonder extensie en streepjes) en een herkenbaar icoon.
+    for p in catalog::own_files(root, cat) {
+        boot_count += 1;
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+        let image = format!("/{rel}");
+        aliases.push(serde_json::json!({ "image": image, "alias": pretty_name(&name) }));
+        classes.push(serde_json::json!({ "key": name, "class": own_class(&name) }));
+    }
+    // Netwerkserver (Flashr-Netboot) in de root: eigen naam, icoon en tip.
+    if crate::netserver::on_stick(root) {
+        let image = format!("/{}", crate::netserver::FILE);
+        aliases.push(serde_json::json!({ "image": image, "alias": crate::netserver::ALIAS }));
+        classes.push(serde_json::json!({ "key": crate::netserver::FILE, "class": "netserver" }));
+        tips.push(serde_json::json!({ "image": image, "tip": crate::netserver::TIP }));
+    }
+    // Ventoy zoekt de key als stukje van de bestandsnaam en neemt de eerste treffer:
+    // langste eerst, anders krijgt "kubuntu-…" het icoon van "ubuntu-…".
+    classes.sort_by_key(|c| std::cmp::Reverse(c["key"].as_str().map(|k| k.len()).unwrap_or(0)));
+    // Mappen (boomweergave): nette naam, eigen icoon en tip per categorie.
+    for (dir, alias, class, tip) in MENU_FOLDERS {
+        aliases.push(serde_json::json!({ "dir": format!("/{dir}"), "alias": alias }));
+        classes.push(serde_json::json!({ "dir": format!("/{dir}"), "class": class }));
+        tips.push(serde_json::json!({ "dir": format!("/{dir}"), "tip": tip }));
+    }
+    // Altijd mappen (ook bij weinig items); F3 wisselt naar één lijst.
+    let tree = boot_count > 0;
+    // Een ingesteld bootwachtwoord blijft bewaard.
+    let old: serde_json::Value = std::fs::read_to_string(root.join("ventoy").join("ventoy.json"))
+        .ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut config = serde_json::json!({
+        "theme": {
+            "file": "/ventoy/theme/flashr/theme.txt",
+            "gfxmode": "1920x1080",
+            // Kan het scherm geen 1920x1080? Dan de dichtstbijzijnde resolutie kiezen in plaats van tekstmodus
+            "resolution_fit": 1,
+            "display_mode": "GUI",
+            "ventoy_left": "9%",
+            "ventoy_top": "105%",
+            "ventoy_color": "#BBC3D1",
+            "fonts": [
+                "/ventoy/theme/flashr/inter-regular-18.pf2",
+                "/ventoy/theme/flashr/inter-regular-24.pf2",
+                "/ventoy/theme/flashr/inter-semibold-24.pf2"
+            ]
+        },
+        "menu_alias": aliases,
+        "menu_class": classes,
+        "menu_tip": { "left": "32%", "top": "76%", "color": match stick_style(root).as_str() { "dark" => "#B4B8C0", "navy" => "#A9BEE0", _ => "#3A4566" }, "tips": tips },
+        "control": [
+            { "VTOY_FILT_DOT_UNDERSCORE_FILE": "1" },
+            { "VTOY_DEFAULT_MENU_MODE": if tree { "1" } else { "0" } },
+            { "VTOY_TREE_VIEW_MENU_STYLE": "1" }
+        ]
+    });
+    if old.get("password").is_some() {
+        config["password"] = old["password"].clone();
+    }
+    // Linux-persistentie: bewaarbestanden in /persistence horen bij hun systeem.
+    let pers = crate::persist::config_entries(root, cat);
+    if !pers.is_empty() { config["persistence"] = serde_json::Value::Array(pers); }
+    let dir = root.join("ventoy");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("ventoy.json"), text).map_err(|e| e.to_string())?;
+
+    let old_m: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let manifest = serde_json::json!({
+        "flashr": env!("CARGO_PKG_VERSION"),
+        "catalog": cat.version,
+        // De motor op de stick verandert alleen bij installeren of bijwerken, niet bij het toevoegen van apps
+        "engine": old_m["engine"].as_str().unwrap_or(&cat.engine.version),
+        "theme": THEME_VERSION,
+        "style": stick_style(root),
+        "netserver": if crate::netserver::on_stick(root) { old_m["netserver"].clone() } else { serde_json::Value::Null },
+        "items": cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect::<Vec<_>>(),
+        "files": manifest_files(root, cat),
+        // Eigen bestanden (map /eigen), zodat de app ze ook kent
+        "own": catalog::own_files(root, cat).iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).collect::<Vec<_>>(),
+    });
+    std::fs::write(root.join("flashr.json"), serde_json::to_string_pretty(&manifest).unwrap())
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+
+/// Map op de stick, naam in het menu, icoonklasse en tip.
+const MENU_FOLDERS: [(&str, &str, &str, &str); 5] = [
+    ("Windows", "Windows", "folder-windows", "Windows installers"),
+    ("Linux", "Linux", "folder-linux", "Linux desktops - try live or install"),
+    ("Server", "Server & NAS", "folder-server", "Server, NAS and homelab systems"),
+    ("Tools", "Tools & rescue", "folder-tools", "Repair, backup, disk and wipe tools"),
+    ("eigen", "My own ISOs", "folder-own", "Files you added yourself"),
+];
+
+/// Bestanden van voor 0.1.32 (alles in /flashr) naar hun categoriemap verplaatsen.
+fn migrate_legacy(root: &Path, cat: &catalog::Catalog) {
+    let old = root.join(catalog::LEGACY_DIR);
+    let Ok(rd) = std::fs::read_dir(&old) else { return };
+    let known: std::collections::HashMap<String, String> = read_manifest_files(root).into_iter().map(|e| (e.file, e.id)).collect();
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let item = cat.items.iter().find(|i| i.file == name)
+            .or_else(|| known.get(&name).and_then(|id| cat.items.iter().find(|i| &i.id == id)));
+        if let Some(i) = item.filter(|i| i.bootable()) {
+            let dir = root.join(i.dir());
+            let _ = std::fs::create_dir_all(&dir);
+            let dest = dir.join(&name);
+            if !dest.exists() { let _ = std::fs::rename(e.path(), dest); }
+        }
+    }
+    // Lege oude map opruimen (remove_dir faalt vanzelf als er nog iets in staat)
+    let _ = std::fs::remove_dir(&old);
+}
+
+/// "Win11_24H2_Dutch_x64.iso" -> "Win11 24H2 Dutch x64"
+/// "Windows11_Client_x64_en-us_26300.9457.iso" -> "Windows 11 (en-us, build 26300.9457)"
+fn pretty_name(file: &str) -> String {
+    let stem = match file.rfind('.') { Some(i) if i > 0 => &file[..i], _ => file };
+    let low = stem.to_lowercase();
+    let win = if low.starts_with("windows11") || low.starts_with("win11") { Some("Windows 11") }
+        else if low.starts_with("windows10") || low.starts_with("win10") { Some("Windows 10") } else { None };
+    if let Some(w) = win {
+        let parts: Vec<&str> = stem.split(['_', ' ']).collect();
+        let lang = parts.iter().find(|p| p.len() == 5 && p.as_bytes()[2] == b'-' && p.chars().all(|c| c.is_ascii_alphabetic() || c == '-'));
+        let build = parts.iter().find(|p| p.len() >= 5 && p.chars().next().is_some_and(|c| c.is_ascii_digit()) && p.chars().all(|c| c.is_ascii_digit() || c == '.'));
+        let release = parts.iter().find(|p| p.len() == 4 && p.to_uppercase().ends_with("H2") || p.to_uppercase().ends_with("H1") && p.len() == 4);
+        let extra: Vec<String> = [lang.map(|l| l.to_string()), release.map(|r| r.to_uppercase()), build.map(|b| format!("build {b}"))].into_iter().flatten().collect();
+        return if extra.is_empty() { w.to_string() } else { format!("{w} ({})", extra.join(", ")) };
+    }
+    stem.replace(['_', '-'], " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Icoon voor een eigen bestand: Windows-ISO's krijgen het Windows-icoon.
+fn own_class(file: &str) -> &'static str {
+    let n = file.to_lowercase();
+    if n.starts_with("win11") { "win11" } else if n.starts_with("win10") { "win10" }
+    else if n.starts_with("win8") { "win81" } else if n.starts_with("win7") { "win7" }
+    else if n.starts_with("win") { "folder-windows" } else { "flashr-own" }
+}
+
+pub async fn mount_of(disk_id: &str) -> Result<Option<PathBuf>, String> {
+    let list = disks::list().await?;
+    let d = list.into_iter().find(|d| d.id == disk_id).ok_or("Stick not found.")?;
+    #[cfg(target_os = "linux")]
+    if d.mount.is_none() {
+        // Alleen kijken, zonder wachtwoordvraag: proberen stil te koppelen.
+        if let Some(part) = disks::data_partition(disk_id).await {
+            if disks::udisks_mount(&part, false).await.is_ok() {
+                let again = disks::list().await?;
+                return Ok(again.into_iter().find(|x| x.id == disk_id).and_then(|x| x.mount).map(PathBuf::from));
+            }
+        }
+    }
+    Ok(d.mount.map(PathBuf::from))
+}
+
+/// Schrijfbaar pad van de stick; koppelt en wacht zo nodig (Windows en Linux).
+pub async fn stick_root(disk_id: &str) -> Result<PathBuf, String> {
+    disks::ensure_mounted(disk_id, 20).await.map(PathBuf::from)
+}
+
+/// Welke catalogus-items staan al op de stick?
+pub async fn installed(disk_id: &str) -> Result<Vec<String>, String> {
+    let Some(root) = mount_of(disk_id).await? else { return Ok(vec![]) };
+    let cat = catalog::load();
+    Ok(cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect())
+}
+
+/// Haalt een item van de stick en werkt het menu bij.
+pub async fn remove(disk_id: &str, item_id: &str) -> Result<(), String> {
+    let root = stick_root(disk_id).await?;
+    let cat = catalog::load();
+    let item = cat.items.iter().find(|i| i.id == item_id).ok_or("Unknown item.")?;
+    let file = item.path_on(&root);
+    let part = file.with_extension("part");
+    let _ = std::fs::remove_file(&part);
+    // Bewaarbestand (persistentie) hoort bij dit systeem en gaat mee weg.
+    let _ = std::fs::remove_file(crate::persist::file_of(&root, item));
+    if file.exists() {
+        std::fs::remove_file(&file).map_err(|e| format!("Could not delete {}: {e}", item.file))?;
+    }
+    if file.exists() {
+        return Err(format!("{} is still on the stick.", item.file));
+    }
+    write_config(&root, &cat)
+}
+
+/// Verwijdert een eigen bestand of Windows-ISO (alleen namen uit /eigen of /Windows) en controleert dat het weg is.
+pub async fn remove_own(disk_id: &str, name: &str) -> Result<(), String> {
+    let root = stick_root(disk_id).await?;
+    let cat = catalog::load();
+    let file = catalog::own_files(&root, &cat).into_iter()
+        .find(|p| p.file_name().map(|f| f.to_string_lossy() == name).unwrap_or(false))
+        .ok_or("This file is not on the stick.")?;
+    std::fs::remove_file(&file).map_err(|e| format!("Could not delete {name}: {e}"))?;
+    if file.exists() { return Err(format!("{name} is still on the stick.")); }
+    write_config(&root, &cat)
+}
+
+pub async fn persist_list(disk_id: &str) -> Result<Vec<crate::persist::PersistInfo>, String> {
+    let Some(root) = mount_of(disk_id).await? else { return Ok(vec![]) };
+    Ok(crate::persist::list(&root, &catalog::load()))
+}
+
+pub async fn persist_set(disk_id: &str, id: &str, gb: u32) -> Result<(), String> {
+    let root = stick_root(disk_id).await?;
+    let cat = catalog::load();
+    let item = cat.items.iter().find(|i| i.id == id).cloned().ok_or("Unknown system.")?;
+    let r2 = root.clone();
+    tokio::task::spawn_blocking(move || crate::persist::set(&r2, &item, gb)).await.map_err(|e| e.to_string())??;
+    write_config(&root, &cat)
+}
+
+/// Bestanden op de stick met hun versie. Oude versies blijven bekend zolang het bestand er staat,
+/// zodat Flashr kan melden dat er een update is.
+fn manifest_files(root: &Path, cat: &catalog::Catalog) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = read_manifest_files(root)
+        .into_iter()
+        .filter(|e| entry_path(root, cat, &e.id, &e.file).exists() && !cat.items.iter().any(|i| i.file == e.file))
+        .map(|e| serde_json::json!({ "id": e.id, "version": e.version, "file": e.file }))
+        .collect();
+    for i in &cat.items {
+        if i.path_on(&root).exists() {
+            out.push(serde_json::json!({ "id": i.id, "version": i.version, "file": i.file }));
+        }
+    }
+    out
+}
+
+fn entry_path(root: &Path, cat: &catalog::Catalog, id: &str, file: &str) -> PathBuf {
+    match cat.items.iter().find(|i| i.id == id) {
+        Some(i) => i.file_on(root, file),
+        None => root.join(catalog::LEGACY_DIR).join(file),
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FileEntry { pub id: String, pub version: String, pub file: String }
+
+pub(crate) fn read_manifest_files(root: &Path) -> Vec<FileEntry> {
+    let Ok(text) = std::fs::read_to_string(root.join("flashr.json")) else { return vec![] };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return vec![] };
+    serde_json::from_value(v["files"].clone()).unwrap_or_default()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outdated { pub id: String, pub old_version: String, pub new_version: String }
+
+/// Welke items staan in een oudere versie op de stick dan in de catalogus?
+pub async fn outdated(disk_id: &str) -> Result<Vec<Outdated>, String> {
+    let Some(root) = mount_of(disk_id).await? else { return Ok(vec![]) };
+    let cat = catalog::load();
+    let mut out = vec![];
+    for e in read_manifest_files(&root) {
+        if let Some(i) = cat.items.iter().find(|i| i.id == e.id) {
+            if i.file != e.file && i.path_on(&root).with_file_name(&e.file).exists() && !out.iter().any(|o: &Outdated| o.id == e.id) {
+                out.push(Outdated { id: e.id, old_version: e.version, new_version: i.version.clone() });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Na een update: oude versies van dit item van de stick halen.
+pub async fn remove_old(disk_id: &str, item_id: &str) -> Result<(), String> {
+    let root = stick_root(disk_id).await?;
+    let cat = catalog::load();
+    let current = cat.items.iter().find(|i| i.id == item_id).map(|i| i.file.clone()).unwrap_or_default();
+    for e in read_manifest_files(&root) {
+        if e.id == item_id && e.file != current {
+            let _ = std::fs::remove_file(entry_path(&root, &cat, &e.id, &e.file));
+        }
+    }
+    write_config(&root, &cat)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileCheck { pub name: String, pub ok: bool }
+
+/// Controleert alle catalogusbestanden op de stick opnieuw met hun SHA-256.
+pub async fn verify(app: AppHandle, disk_id: &str) -> Result<Vec<FileCheck>, String> {
+    let root = stick_root(disk_id).await?;
+    let cat = catalog::load();
+    let mut owned: Vec<catalog::Item> = cat.items.iter().filter(|i| i.manual.is_none() && i.path_on(&root).exists()).cloned().collect();
+    for it in owned.iter_mut() { let _ = catalog::resolve_sha(it).await; }
+    let items: Vec<&catalog::Item> = owned.iter().collect();
+    let mut out = vec![];
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    CHECK_CANCEL.store(false, Ordering::Relaxed);
+    let paths: Vec<_> = items.iter().map(|i| i.path_on(&root)).collect();
+    let total: u64 = paths.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>().max(1);
+    let mut done: u64 = 0;
+    let mut last = std::time::Instant::now();
+    for (i, path) in items.iter().zip(paths.iter()) {
+        let mut h = Sha256::new();
+        let got = match tokio::fs::File::open(path).await {
+            Ok(mut f) => {
+                let mut buf = vec![0u8; 4 << 20];
+                loop {
+                    cancelled()?;
+                    let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
+                    if n == 0 { break; }
+                    h.update(&buf[..n]);
+                    done += n as u64;
+                    if last.elapsed().as_millis() > 400 {
+                        last = std::time::Instant::now();
+                        let _ = app.emit("check-progress", serde_json::json!({ "step": "files", "progress": done as f64 / total as f64, "message": i.name, "done": done, "total": total }));
+                    }
+                }
+                hex::encode(h.finalize())
+            }
+            Err(_) => String::new(),
+        };
+        out.push(FileCheck { name: format!("{} {}", i.name, i.version), ok: got.eq_ignore_ascii_case(&i.sha256) });
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedResult { pub write_mbps: f64, pub read_mbps: f64, pub data_ok: bool }
+
+/// Snelheids- en schrijftest: schrijft 256 MB testdata, leest die terug en vergelijkt.
+pub async fn speed_test(app: AppHandle, disk_id: &str) -> Result<SpeedResult, String> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncWriteExt;
+    let root = stick_root(disk_id).await?;
+    let path = root.join("flashr-speedtest.tmp");
+    const MB: usize = 1 << 20;
+    const TOTAL: usize = 256;
+    let mut block = vec![0u8; 4 * MB];
+    let mut seed: u32 = 0x9E37_79B9;
+    for b in block.iter_mut() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; *b = seed as u8; }
+    let mut h = Sha256::new();
+    let t = std::time::Instant::now();
+    {
+        let mut f = tokio::fs::File::create(&path).await.map_err(|e| e.to_string())?;
+        CHECK_CANCEL.store(false, Ordering::Relaxed);
+        for i in 0..TOTAL / 4 {
+            if CHECK_CANCEL.load(Ordering::Relaxed) { drop(f); let _ = tokio::fs::remove_file(&path).await; return Err("cancelled".into()); }
+            if i % 4 == 0 { let _ = app.emit("check-progress", serde_json::json!({ "step": "speed", "progress": i as f64 / (TOTAL / 2) as f64 })); }
+            block[0] = i as u8;
+            h.update(&block);
+            f.write_all(&block).await.map_err(|e| format!("Write failed: {e}"))?;
+        }
+        f.sync_all().await.map_err(|e| e.to_string())?;
+    }
+    let write = TOTAL as f64 / t.elapsed().as_secs_f64();
+    let expect = h.finalize();
+    // Teruglezen buiten de cache om, anders meet je het RAM-geheugen en niet de stick
+    let t = std::time::Instant::now();
+    let p2 = path.clone(); let app2 = app.clone();
+    let got_hash = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let mut h = Sha256::new();
+        let mut f = crate::health::open_direct(&p2).map_err(|e| e.to_string())?;
+        let mut buf = crate::health::Aligned::new(4 * MB);
+        let mut got = 0usize;
+        loop {
+            let n = crate::health::read_full(&mut f, buf.buf()).map_err(|e| e.to_string())?;
+            if n == 0 { break; }
+            h.update(&buf.buf()[..n]);
+            got += n;
+            if got % (16 * MB) == 0 { let _ = app2.emit("check-progress", serde_json::json!({ "step": "speed", "progress": 0.5 + got as f64 / (2 * TOTAL * MB) as f64 })); }
+        }
+        Ok(h.finalize().to_vec())
+    }).await.map_err(|e| e.to_string())??;
+    let read = TOTAL as f64 / t.elapsed().as_secs_f64();
+    let _ = tokio::fs::remove_file(&path).await;
+    Ok(SpeedResult { write_mbps: write, read_mbps: read, data_ok: got_hash.as_slice() == expect.as_slice() })
+}
+
+/// Waar de offline bibliotheek staat. Standaard in de app-map; de gebruiker kan een eigen map
+/// kiezen (ook een map die door OneDrive, Dropbox of Google Drive wordt gesynchroniseerd).
+/// Later kan hier een echte cloud-koppeling achter komen ("storage provider").
+pub fn library_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = settings(app)["libraryDir"].as_str().map(PathBuf::from)
+        .unwrap_or(data_dir(app)?.join("library"));
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFile { pub id: Option<String>, pub file: String, pub size_bytes: u64 }
+
+/// Vooruit downloaden naar de offline map (zonder stick). Controleert elke download met de officiële checksum.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prefetched { pub dir: String, pub windows: Vec<String>, pub skipped: Vec<String> }
+
+fn multi_dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(cache_dir(app)?.join("multi")) }
+
+/// Meerdere sticks: alles één keer downloaden en controleren (offline modus: in de bibliotheek,
+/// anders in een tijdelijke map), daarna schrijft elke stick tegelijk vanaf de pc.
+pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, keep: bool) -> Result<Prefetched, String> {
+    crate::util::STOP.store(false, Ordering::Relaxed);
+    let cat = catalog::load();
+    let dir = if keep { library_dir(&app)? } else { multi_dir(&app)? };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let emit = |p: f64, msg: String, done: u64, total: u64| { let _ = app.emit("prefetch-progress", serde_json::json!({ "progress": p.clamp(0.0, 1.0), "message": msg, "done": done, "total": total })); };
+    // Motor alvast in de cache, zodat de sticks hem niet tegelijk ophalen
+    emit(0.0, "Fetching the Flashr engine".into(), 0, 0);
+    { let _one = ENGINE_LOCK.lock().await; engine::ensure(&cat.engine, &cache_dir(&app)?, |_, _| {}).await?; }
+    let mut items = vec![]; let mut skipped = vec![];
+    for mut it in cat.items.iter().filter(|i| ids.contains(&i.id) && i.manual.is_none()).cloned() {
+        match resolve_offline(&app, &mut it).await {
+            Ok(()) => items.push(it),
+            Err(e) if e.starts_with(catalog::SOURCE_DOWN) => skipped.push(it.name.clone()),
+            Err(e) => return Err(e),
+        }
+    }
+    let win_guess: u64 = 7_000_000_000 * windows.len() as u64;
+    let need: u64 = items.iter().filter(|i| !dir.join(&i.file).is_file()).map(|i| i.size_bytes).sum::<u64>() + win_guess;
+    crate::util::ensure_room(&dir, need).await?;
+    let total: u64 = items.iter().map(|i| i.size_bytes).sum::<u64>() + win_guess;
+    let mut before = 0u64;
+    let mut last = std::time::Instant::now();
+    let mut win_paths = vec![];
+    // Offline modus aan: Windows blijft in de offline map, anders tijdelijke map
+    let win_dir = if keep { dir.clone() } else { multi_dir(&app)?.join("win") };
+    for w in &windows {
+        let p = crate::windl::download_with(&app, "", &w.product, &w.session, &w.sku, Some(&win_dir), |d, t| {
+            if last.elapsed().as_millis() > 300 { last = std::time::Instant::now(); emit((before + d.min(t.max(1))) as f64 / total.max(1) as f64, format!("{} · Microsoft → PC", w.label), before + d, total); }
+        }).await?;
+        before += 7_000_000_000;
+        win_paths.push(p);
+    }
+    for (n, it) in items.iter().enumerate() {
+        let dest = dir.join(&it.file);
+        let label = format!("{} {} ({} of {})", it.name, it.version, n + 1, items.len());
+        // Al goed in de offline map: niet opnieuw downloaden
+        if keep && library_has(&dir, it, |m| emit((before as f64) / total.max(1) as f64, m, before, total)).await { before += it.size_bytes; continue; }
+        crate::util::download_verified(&it.url, &it.sha256, &dest, |d, _| {
+            if last.elapsed().as_millis() > 300 { last = std::time::Instant::now(); emit((before + d) as f64 / total.max(1) as f64, label.clone(), before + d, total); }
+        }).await?;
+        if keep { let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256); }
+        before += it.size_bytes;
+    }
+    emit(1.0, "Downloaded and checked".into(), total, total);
+    Ok(Prefetched { dir: dir.to_string_lossy().to_string(), windows: win_paths, skipped })
+}
+
+/// Tijdelijke downloads van meerdere sticks weghalen (de bibliotheek blijft).
+pub fn prefetch_clean(app: &AppHandle) -> Result<(), String> {
+    let d = multi_dir(app)?;
+    if d.exists() { std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?; }
+    Ok(())
+}
+
+pub async fn library_fetch(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    crate::util::STOP.store(false, Ordering::Relaxed);
+    let cat = catalog::load();
+    let dir = library_dir(&app)?;
+    let mut items: Vec<catalog::Item> = cat.items.iter().filter(|i| ids.contains(&i.id) && i.manual.is_none()).cloned().collect();
+    for it in items.iter_mut() { catalog::resolve_sha(it).await?; }
+    let total: u64 = items.iter().map(|i| i.size_bytes).sum::<u64>().max(1);
+    // Ruimtecheck vooraf (bestanden die er al staan tellen niet mee)
+    let need: u64 = items.iter().filter(|i| !dir.join(&i.file).is_file()).map(|i| i.size_bytes).sum();
+    crate::util::ensure_room(&dir, need).await?;
+    let mut before = 0u64;
+    let mut last = std::time::Instant::now();
+    for it in &items {
+        // Al (goed) in de offline map: overslaan
+        let a2 = app.clone(); let nm = it.name.clone();
+        if library_has(&dir, it, move |n| { let _ = a2.emit("lib-progress", serde_json::json!({ "progress": 0.0, "message": n })); let _ = &nm; }).await { before += it.size_bytes; continue; }
+        crate::util::download_verified(&it.url, &it.sha256, &dir.join(&it.file), |d, _| {
+            if last.elapsed().as_millis() > 400 {
+                last = std::time::Instant::now();
+                let _ = app.emit("lib-progress", serde_json::json!({ "progress": (before + d) as f64 / total as f64, "message": it.name }));
+            }
+        }).await?;
+        // Checksum ernaast bewaren, zodat de controle later ook zonder internet werkt
+        let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256);
+        before += it.size_bytes;
+    }
+    Ok(())
+}
+
+/// Staat dit item al compleet en goed in de offline map? Met controlegetal ernaast = meteen ja.
+/// Zonder (of verouderd) controlegetal: één keer controleren; beschadigd = weghalen en melden.
+pub(crate) async fn library_has(dir: &Path, it: &catalog::Item, mut note: impl FnMut(String)) -> bool {
+    let p = dir.join(&it.file);
+    if it.sha256.is_empty() || !p.is_file() { return false; }
+    let side = dir.join(format!("{}.sha256", it.file));
+    if std::fs::read_to_string(&side).map(|h| h.trim().eq_ignore_ascii_case(&it.sha256)).unwrap_or(false) { return true; }
+    note(format!("{} · checking the copy in the offline folder", it.name));
+    match crate::util::sha256_file(&p).await {
+        Ok(h) if h.eq_ignore_ascii_case(&it.sha256) => { let _ = std::fs::write(&side, &it.sha256); true }
+        Ok(_) => {
+            note(format!("{} in the offline folder is damaged · downloading it again", it.name));
+            let _ = std::fs::remove_file(&p); let _ = std::fs::remove_file(&side);
+            false
+        }
+        Err(_) => false,
+    }
+}
+
+/// Checksum van een item: vast, uit de officiële lijst, of (offline) uit de map naast de download.
+pub(crate) async fn resolve_offline(app: &AppHandle, it: &mut catalog::Item) -> Result<(), String> {
+    match catalog::resolve_sha(it).await {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let side = library_dir(app)?.join(format!("{}.sha256", it.file));
+            match std::fs::read_to_string(side) {
+                Ok(h) if h.trim().len() == 64 => { it.sha256 = h.trim().to_lowercase(); Ok(()) }
+                _ => Err(e),
+            }
+        }
+    }
+}
+
+/// Wat staat er in de offline bibliotheek op deze pc?
+pub fn library(app: &AppHandle) -> Result<Vec<LibraryFile>, String> {
+    let cat = catalog::load();
+    let dir = library_dir(app)?;
+    let mut out = vec![];
+    for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
+        let file = e.file_name().to_string_lossy().to_string();
+        if file.ends_with(".part") || file.ends_with("sha256") { continue; }
+        let size_bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
+        out.push(LibraryFile { id: cat.items.iter().find(|i| i.file == file).map(|i| i.id.clone()), file, size_bytes });
+    }
+    Ok(out)
+}
+
+pub fn library_remove(app: &AppHandle, file: &str) -> Result<(), String> {
+    if file.contains(['/', '\\']) || file.contains("..") { return Err("Invalid file name.".into()); }
+    let _ = std::fs::remove_file(library_dir(app)?.join(format!("{file}.sha256")));
+    let _ = std::fs::remove_file(crate::util::sidecar(&library_dir(app)?.join(file)));
+    std::fs::remove_file(library_dir(app)?.join(file)).map_err(|e| e.to_string())
+}
+
+/// Optioneel wachtwoord voor het bootmenu (Ventoy-plugin "password"). None = wachtwoord weghalen.
+pub async fn set_password(disk_id: &str, password: Option<String>) -> Result<(), String> {
+    use md5::{Digest, Md5};
+    let root = stick_root(disk_id).await?;
+    let path = root.join("ventoy").join("ventoy.json");
+    let mut v: serde_json::Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    match password.filter(|p| !p.is_empty()) {
+        Some(p) => { v["password"] = serde_json::json!({ "bootpwd": format!("md5#{}", hex::encode(Md5::digest(p.as_bytes()))) }); }
+        None => { if let Some(o) = v.as_object_mut() { o.remove("password"); } }
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// Klopt het ingevoerde wachtwoord met het bootwachtwoord op de stick? (zelfde md5 als Ventoy)
+pub async fn check_password(disk_id: &str, password: &str) -> Result<bool, String> {
+    use md5::{Digest, Md5};
+    let Some(root) = mount_of(disk_id).await? else { return Ok(false) };
+    let v: serde_json::Value = std::fs::read_to_string(root.join("ventoy").join("ventoy.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    match v.pointer("/password/bootpwd").and_then(|x| x.as_str()) {
+        None => Ok(true),
+        Some(stored) => Ok(stored.eq_ignore_ascii_case(&format!("md5#{}", hex::encode(Md5::digest(password.as_bytes()))))),
+    }
+}
+
+pub async fn has_password(disk_id: &str) -> Result<bool, String> {
+    let Some(root) = mount_of(disk_id).await? else { return Ok(false) };
+    let v: serde_json::Value = std::fs::read_to_string(root.join("ventoy").join("ventoy.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    Ok(v.get("password").is_some())
+}
+
+fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = data_dir(app)?;
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d.join("settings.json"))
+}
+
+fn settings(app: &AppHandle) -> serde_json::Value {
+    settings_path(app).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}))
+}
+
+pub fn library_location(app: &AppHandle) -> Result<String, String> {
+    Ok(library_dir(app)?.to_string_lossy().to_string())
+}
+
+/// Nieuwe plek voor de bibliotheek. None = terug naar de standaardmap.
+pub fn set_library_location(app: &AppHandle, dir: Option<String>) -> Result<String, String> {
+    let mut s = settings(app);
+    match dir {
+        Some(d) => {
+            let p = PathBuf::from(&d);
+            std::fs::create_dir_all(&p).map_err(|e| format!("Could not use this folder: {e}"))?;
+            let probe = p.join(".flashr-write-test");
+            std::fs::write(&probe, b"ok").map_err(|e| format!("Flashr cannot write to this folder: {e}"))?;
+            let _ = std::fs::remove_file(probe);
+            s["libraryDir"] = serde_json::json!(d);
+        }
+        None => { if let Some(o) = s.as_object_mut() { o.remove("libraryDir"); } }
+    }
+    std::fs::write(settings_path(app)?, serde_json::to_string_pretty(&s).unwrap()).map_err(|e| e.to_string())?;
+    library_location(app)
+}
+
+/// Gegevensmap: naast de exe in portable modus, anders de gewone app-map.
+pub(crate) fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    match crate::portable::dir() {
+        Some(d) => Ok(d),
+        None => app.path().app_data_dir().map_err(|e| e.to_string()),
+    }
+}
+
+/// Map waar Flashr de motor (Ventoy) en tijdelijke bestanden bewaart.
+pub fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    match crate::portable::dir() {
+        Some(d) => Ok(d.join("cache")),
+        None => app.path().app_cache_dir().map_err(|e| e.to_string()),
+    }
+}
+
+
+
+/// Netwerkserver op de stick: aan of uit, met versie.
+pub async fn netserver_status(disk_id: &str) -> Result<crate::netserver::NetStatus, String> {
+    let root = mount_of(disk_id).await?;
+    Ok(crate::netserver::status(root.as_deref()))
+}
+
+/// Netwerkserver aanzetten (eerst downloaden en controleren op de pc, dan naar de stick en teruglezen)
+/// of uitzetten (bestand weg). Daarna het bootmenu bijwerken.
+pub async fn netserver_set(app: AppHandle, disk_id: &str, on: bool) -> Result<(), String> {
+    let _busy = BusyGuard::take(disk_id)?;
+    let root = stick_root(disk_id).await?;
+    let cat = catalog::load();
+    let dest = root.join(crate::netserver::FILE);
+    if !on {
+        for f in [dest.clone(), root.join(crate::netserver::OFF_FILE)] {
+            if f.exists() { std::fs::remove_file(&f).map_err(|e| format!("Could not delete the network server: {e}"))?; }
+        }
+        return write_config(&root, &cat);
+    }
+    netserver_put(&app, &root, &cat).await
+}
+
+/// Netboot op een al ingestelde stick aan/uit: alleen hernoemen, het bootmenu toont hem dan wel of niet.
+pub async fn netserver_toggle(disk_id: &str, on: bool) -> Result<(), String> {
+    let _busy = BusyGuard::take(disk_id)?;
+    let root = stick_root(disk_id).await?;
+    let (a, b) = (root.join(crate::netserver::FILE), root.join(crate::netserver::OFF_FILE));
+    let (from, to) = if on { (b, a) } else { (a, b) };
+    if from.exists() { std::fs::rename(&from, &to).map_err(|e| format!("Could not change the network server: {e}"))?; }
+    else if !to.exists() { return Err("This stick is not set up for netboot yet.".into()); }
+    write_config(&root, &catalog::load())
+}
+
+async fn netserver_put(app: &AppHandle, root: &Path, cat: &catalog::Catalog) -> Result<(), String> {
+    let dest = root.join(crate::netserver::FILE);
+    let n = catalog::netserver().ok_or("The network server is not available in this version.")?;
+    let cache = cache_dir(&app)?.join("netserver");
+    let src = cache.join(&n.file);
+    crate::util::ensure_room(&cache, 60 << 20).await?;
+    let a2 = app.clone();
+    crate::util::download_verified(&n.url, &n.sha256, &src, move |d, t| {
+        let _ = a2.emit("netserver-progress", serde_json::json!({ "step": "download", "done": d, "total": t }));
+    }).await?;
+    let a3 = app.clone();
+    let tmp = root.join(format!("{}.part", crate::netserver::FILE));
+    let got = crate::util::copy_hashed(&src, &tmp, move |d, t| {
+        let _ = a3.emit("netserver-progress", serde_json::json!({ "step": "copy", "done": d, "total": t }));
+    }).await?;
+    let back = crate::health::sha256_direct(&tmp, |_| {}).await?;
+    if !got.eq_ignore_ascii_case(&n.sha256) || !back.eq_ignore_ascii_case(&n.sha256) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("The network server did not read back correctly from the stick. Try again.".into());
+    }
+    if dest.exists() { let _ = std::fs::remove_file(&dest); }
+    let _ = std::fs::remove_file(root.join(crate::netserver::OFF_FILE));
+    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    write_config(root, cat)?;
+    let p = root.join("flashr.json");
+    let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    m["netserver"] = serde_json::json!(n.version);
+    std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default()).map_err(|e| e.to_string())
+}

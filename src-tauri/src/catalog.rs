@@ -1,0 +1,256 @@
+//! De Flashr-catalogus: welke besturingssystemen en tools beschikbaar zijn,
+//! met officiële downloadlink en SHA-256 per bestand.
+
+use serde::{Deserialize, Serialize};
+
+const CATALOG_JSON: &str = include_str!("../catalog.json");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    pub url: String,
+    pub sha256: String,
+    pub file: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetServer {
+    pub version: String,
+    pub url: String,
+    pub sha256: String,
+    pub file: String,
+}
+
+/// Netwerkserver uit de catalogus; een oudere online catalogus zonder dit veld valt terug op de ingebouwde.
+pub fn netserver() -> Option<NetServer> {
+    let ok = |n: &NetServer| (n.url.starts_with("https://flashr.compassbytes.com/") || n.url.starts_with("https://compassbytes.com/"))
+        && n.sha256.len() == 64 && n.sha256.chars().all(|c| c.is_ascii_hexdigit());
+    load().netserver.filter(ok).or_else(|| builtin().netserver.filter(ok))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Engine {
+    pub name: String,
+    pub version: String,
+    pub license: String,
+    pub windows: Download,
+    pub linux: Download,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// "os" of "tool"
+    pub category: String,
+    pub group: String,
+    pub summary: String,
+    pub size_bytes: u64,
+    pub url: String,
+    /// Vaste checksum; leeg als `sha256_url` gebruikt wordt.
+    #[serde(default)]
+    pub sha256: String,
+    /// Officieel checksum-bestand (SHA256SUMS/CHECKSUM) van de maker; Flashr leest de regel van dit bestand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256_url: Option<String>,
+    /// Geen directe download (Windows): officiële pagina, of leeg als die er niet meer is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual: Option<String>,
+    /// Distro-familie (één tegel met keuzemenu) en de naam van deze versie daarbinnen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// Map op de stick voor niet-opstartbare pakketten (bijv. "Drivers/Intel"). Leeg = flashr/.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Subcategorie bij Hulptools (disks, backup, repair, wipe, net, test).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    pub file: String,
+    pub license: String,
+    pub homepage: String,
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    pub version: u32,
+    pub updated: String,
+    pub engine: Engine,
+    /// Netwerkserver-image (Flashr-Netboot) voor in de root van de stick
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netserver: Option<NetServer>,
+    pub items: Vec<Item>,
+    /// Probleemkeuzes voor de pagina Repareren.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problems: Option<serde_json::Value>,
+}
+
+/// Online catalogus (statisch bestand, geen server nodig). Zo krijgt Flashr de nieuwste motor
+/// en ISO-versies zonder app-update. Gaat er iets mis, dan blijft de ingebouwde versie gelden.
+pub const REMOTE_URL: &str = "https://flashr.compassbytes.com/catalog.json";
+pub const REMOTE_URL_OLD: &str = "https://compassbytes.com/flashr/catalog.json";
+static CACHE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+fn builtin() -> Catalog {
+    serde_json::from_str(CATALOG_JSON).expect("catalog.json is ongeldig")
+}
+
+/// Alleen een catalogus met https-links, geldige checksums en een motor van Ventoy's eigen GitHub.
+fn valid(c: &Catalog) -> bool {
+    let sha = |s: &str| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit());
+    let eng = |d: &Download| d.url.starts_with("https://github.com/ventoy/Ventoy/releases/download/") && sha(&d.sha256) && !d.file.contains(['/', '\\']);
+    eng(&c.engine.windows) && eng(&c.engine.linux) && !c.items.is_empty()
+        && c.items.iter().all(|i| i.url.starts_with("https://") && (i.manual.is_some() || sha(&i.sha256) || i.sha256_url.as_deref().is_some_and(|u| u.starts_with("https://"))) && !i.file.contains(['/', '\\']) && !i.file.contains(".."))
+}
+
+/// Vult de checksum in vanuit het officiële checksum-bestand als die niet vast in de catalogus staat.
+/// Kent de vormen "HASH  bestand", "HASH *bestand" en "SHA256 (bestand) = HASH".
+impl Item {
+    /// Map voor dit item op de stick: alleen "Drivers/<Naam>" is toegestaan, anders flashr/.
+    pub fn dir(&self) -> String {
+        match &self.folder {
+            Some(f) if f.starts_with("Drivers/") && f.len() > 8 && f[8..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => f.clone(),
+            // Bootbare bestanden per categorie in een eigen map: zo krijgt het bootmenu mappen.
+            _ => match self.group.as_str() {
+                "Windows" => "Windows",
+                "Server & NAS" => "Server",
+                "Tools" => "Tools",
+                _ => "Linux",
+            }.into(),
+        }
+    }
+    /// Pad van (een versie van) dit bestand op de stick. Sticks van voor 0.1.32 hebben alles in /flashr.
+    pub fn file_on(&self, root: &std::path::Path, file: &str) -> std::path::PathBuf {
+        let p = root.join(self.dir()).join(file);
+        let legacy = root.join(LEGACY_DIR).join(file);
+        if !p.exists() && self.bootable() && legacy.exists() { legacy } else { p }
+    }
+    pub fn path_on(&self, root: &std::path::Path) -> std::path::PathBuf { self.file_on(root, &self.file) }
+    pub fn bootable(&self) -> bool { !self.dir().starts_with("Drivers/") }
+}
+
+/// Oude plek van alle bootbestanden (tot en met 0.1.31).
+pub const LEGACY_DIR: &str = "flashr";
+/// Mappen met bootbare bestanden die Flashr beheert (ook de oude).
+pub const BOOT_DIRS: [&str; 5] = ["Linux", "Server", "Tools", "Windows", LEGACY_DIR];
+/// Map voor eigen bestanden: Windows-ISO's in /Windows, de rest in /eigen.
+pub fn own_dir(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    if n.starts_with("win") && n.ends_with(".iso") { "Windows" } else { "eigen" }
+}
+/// Eigen bestanden op de stick (zonder de catalogusbestanden in /Windows), als volledige paden.
+pub fn own_files(root: &std::path::Path, cat: &Catalog) -> Vec<std::path::PathBuf> {
+    let mut out = vec![];
+    for d in ["eigen", "Windows"] {
+        if let Ok(rd) = std::fs::read_dir(root.join(d)) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if e.path().is_file() && !name.ends_with(".part") && !cat.items.iter().any(|i| i.file == name) { out.push(e.path()); }
+            }
+        }
+    }
+    out
+}
+
+/// Opgehaalde checksumlijsten (per URL), gedeeld door alle sticks en taken in deze sessie.
+static SHA_LISTS: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
+/// Begin van de foutmelding als de officiële checksumbron niet antwoordt (de app herkent dit).
+pub const SOURCE_DOWN: &str = "Checksum source not reachable";
+
+async fn fetch_list(url: &str) -> Result<String, String> {
+    if let Some(t) = SHA_LISTS.lock().unwrap().as_ref().and_then(|m| m.get(url).cloned()) { return Ok(t); }
+    let client = reqwest::Client::builder().referer(false).user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let mut last = String::new();
+    // Drie pogingen met oplopende wachttijd: mirrors weigeren soms even bij veel verkeer
+    for wait in [0u64, 3, 8] {
+        if wait > 0 { tokio::time::sleep(std::time::Duration::from_secs(wait)).await; }
+        match client.get(url).send().await.and_then(|r| r.error_for_status()) {
+            Ok(r) => match r.text().await {
+                Ok(t) => { SHA_LISTS.lock().unwrap().get_or_insert_with(Default::default).insert(url.to_string(), t.clone()); return Ok(t); }
+                Err(e) => last = e.to_string(),
+            },
+            Err(e) => last = e.status().map(|s| format!("HTTP {}", s.as_u16())).unwrap_or_else(|| if e.is_timeout() { "timeout".into() } else { "no answer".into() }),
+        }
+    }
+    Err(last)
+}
+
+pub async fn resolve_sha(item: &mut Item) -> Result<(), String> {
+    let is_sha = |s: &str| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit());
+    if is_sha(&item.sha256) { return Ok(()); }
+    let url = item.sha256_url.clone().filter(|u| u.starts_with("https://")).ok_or(format!("No checksum known for {}.", item.name))?;
+    let host = url.trim_start_matches("https://").split('/').next().unwrap_or_default().to_string();
+    let txt = fetch_list(&url).await
+        .map_err(|why| format!("{SOURCE_DOWN}: the official checksum list for {} ({host}) did not answer ({why}).", item.name))?;
+    for line in txt.lines() {
+        let l = line.trim();
+        let names_file = l.split(|c: char| c.is_whitespace() || c == '*' || c == '(' || c == ')').any(|w| w == item.file);
+        if !names_file { continue; }
+        if let Some(h) = l.split(|c: char| !c.is_ascii_hexdigit()).find(|w| is_sha(w)) {
+            item.sha256 = h.to_lowercase();
+            return Ok(());
+        }
+    }
+    // Eén-regelig .sha256-bestand met alleen de hash
+    if let Some(h) = txt.split_whitespace().find(|w| is_sha(w)).filter(|_| txt.lines().filter(|l| !l.trim().is_empty()).count() == 1) {
+        item.sha256 = h.to_lowercase();
+        return Ok(());
+    }
+    Err(format!("{SOURCE_DOWN}: the official checksum list ({host}) does not mention {} yet.", item.file))
+}
+
+pub fn load() -> Catalog {
+    let base = builtin();
+    if let Some(p) = CACHE.get() {
+        if let Some(c) = std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Catalog>(&t).ok()) {
+            if c.version >= base.version && valid(&c) { return c; }
+        }
+    }
+    base
+}
+
+/// Bij het opstarten op de achtergrond de online catalogus ophalen en bewaren.
+/// Plek van de online kopie vastleggen (bij het starten).
+pub fn set_cache(data_dir: &std::path::Path) { let _ = CACHE.set(data_dir.join("catalog-online.json")); }
+
+/// Online catalogus ophalen en (alleen als hij geldig en niet ouder is) bewaren.
+/// Geeft "updated", "same" of "offline" terug.
+pub async fn refresh_now(data_dir: std::path::PathBuf) -> &'static str {
+    set_cache(&data_dir);
+    let path = data_dir.join("catalog-online.json");
+    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() else { return "offline" };
+    let mut got = None;
+    for u in [REMOTE_URL, REMOTE_URL_OLD] {
+        if let Ok(r) = client.get(u).send().await { if r.status().is_success() { got = Some(r); break; } }
+    }
+    let Some(r) = got else { return "offline" };
+    let Ok(text) = r.text().await else { return "offline" };
+    let Ok(c) = serde_json::from_str::<Catalog>(&text) else { return "offline" };
+    if c.version < builtin().version || !valid(&c) { return "same"; }
+    let old = std::fs::read_to_string(&path).ok();
+    if old.as_deref() == Some(text.as_str()) { return "same"; }
+    let _ = std::fs::create_dir_all(&data_dir);
+    let _ = std::fs::write(&path, &text);
+    "updated"
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn catalog_parses() {
+        let c = super::load();
+        assert!(!c.items.is_empty());
+        for i in &c.items {
+            assert!(i.sha256.len() == 64 || i.sha256_url.is_some() || i.manual.is_some(), "{}", i.id);
+        }
+    }
+}
