@@ -2,31 +2,31 @@
   "en": [
     "Fixed: Linux picked in the graphical netboot menu crashed on UEFI PCs.",
     "The netboot menu can be Light, Dark or Navy and shows size, memory, server name and address.",
-    "Netboot is sturdier and the log explains why a PC gets stuck."
+    "Netboot now also works with Secure Boot on, for Windows and signed Linux. Start the PC from the network twice."
   ],
   "nl": [
     "Opgelost: Linux gekozen in het grafische netboot-menu liep vast op UEFI-pc's.",
     "Het netboot-menu kan Licht, Donker of Navy zijn en toont grootte, geheugen, servernaam en adres.",
-    "Netboot is steviger en het logboek legt uit waarom een pc blijft hangen."
+    "Netboot werkt nu ook met Secure Boot aan, voor Windows en ondertekende Linux. Start de pc twee keer via het netwerk."
   ],
   "de": [
     "Behoben: Linux aus dem grafischen Netboot-Menü stürzte auf UEFI-PCs ab.",
     "Das Netboot-Menü gibt es in Hell, Dunkel oder Navy, mit Größe, Speicher, Servername und Adresse.",
-    "Netboot ist robuster und das Protokoll erklärt, warum ein PC hängt."
+    "Netboot geht jetzt auch mit Secure Boot, für Windows und signiertes Linux. Den PC zweimal über das Netzwerk starten."
   ],
   "fr": [
     "Corrigé : Linux choisi dans le menu Netboot graphique plantait sur les PC UEFI.",
     "Le menu Netboot existe en Clair, Sombre ou Navy et affiche taille, mémoire, nom et adresse du serveur.",
-    "Netboot est plus solide et le journal explique pourquoi un PC bloque."
+    "Netboot marche aussi avec Secure Boot, pour Windows et les Linux signés. Démarrez le PC deux fois par le réseau."
   ],
   "es": [
     "Corregido: Linux elegido en el menú gráfico de Netboot fallaba en PC con UEFI.",
     "El menú de Netboot puede ser Claro, Oscuro o Navy y muestra tamaño, memoria, nombre y dirección del servidor.",
-    "Netboot es más robusto y el registro explica por qué se queda un PC."
+    "Netboot funciona también con Secure Boot, para Windows y Linux firmado. Arranca el PC dos veces por la red."
   ],
   "it": [
     "Risolto: Linux scelto nel menu grafico Netboot si bloccava sui PC UEFI.",
     "Il menu Netboot può essere Chiaro, Scuro o Navy e mostra dimensione, memoria, nome e indirizzo del server.",
-    "Netboot è più solido e il registro spiega perché un PC si blocca."
+    "Netboot funziona anche con Secure Boot, per Windows e Linux firmati. Avvia il PC due volte dalla rete."
   ]
 }

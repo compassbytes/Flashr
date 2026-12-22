@@ -77,6 +77,7 @@ build_menu() {
   done < /run/isos
   ITEMS=$(grep -c . /run/items)
   write_ipxe
+  write_ipxe sb
   write_grub
 }
 # iPXE-regels om systeem $n te starten (variabelen uit de lus over /run/items)
@@ -95,6 +96,7 @@ boot_lines() {
     il=""; j=0; for x in $i; do j=$((j+1)); il="$il initrd=i$j"; done
     echo "kernel http://\${srv}/m/$n$k$il $a || goto failed"
     j=0; for x in $i; do j=$((j+1)); echo "initrd --name i$j http://\${srv}/m/$n$x || goto failed"; done
+    if [ -n "$SB" ]; then x=$(shim_of $n); [ -z "$x" ] || echo "shim http://\${srv}$x || goto failed"; fi
   fi
 }
 # Grootte en geschat geheugen (Ubuntu, Fedora en Debian live laden de ISO in het RAM)
@@ -109,8 +111,16 @@ need_of() {
     if (r > 0) { r = (r == int(r)) ? r : int(r) + 1; if (r < 2) r = 2; o = o ", " r " GB RAM" }
     print o }'
 }
+# Ondertekende UEFI-lader (shim) in de ISO, of niets. Zonder start de kernel niet met Secure Boot aan.
+shim_of() {
+  f=$(ifind /srv/www/m/$1 efi/boot/bootx64.efi); [ -n "$f" ] || return 0
+  pe=$(od -An -tu4 -j60 -N4 "$f" | tr -d ' ')
+  sig=$(od -An -tu4 -j$((pe + 172)) -N4 "$f" | tr -d ' ')   # lengte van de handtekening (PE32+)
+  [ "${sig:-0}" -gt 0 ] && echo "${f#/srv/www}"
+}
+# $1 = sb: menu voor pc's met Secure Boot aan (menu-sb.ipxe)
 write_ipxe() {
-  o=/srv/www/menu.ipxe; mkdir -p /srv/www/boot
+  SB=$1; o=/srv/www/menu${SB:+-sb}.ipxe; mkdir -p /srv/www/boot
   {
     echo '#!ipxe'
     echo "set srv $SRV"
@@ -135,6 +145,9 @@ write_ipxe() {
       echo ":dir_$fo"
       echo "menu $(folder_title $fo)"
       grep "^$fo|" /run/items | while IFS='|' read -r _ name kind n k i a; do
+        if [ -n "$SB" ] && [ $kind != windows ] && [ $kind != sanboot ] && [ -z "$(shim_of $n)" ]; then
+          echo "item s$n $name  (needs Secure Boot off)"; continue
+        fi
         case $kind in
           linux|windows) echo "item s$n $name   ($(need_of $n $kind "$a"))" ;;
           try) echo "item s$n $name  (may not work over the network)" ;;
@@ -147,7 +160,7 @@ write_ipxe() {
     while IFS='|' read -r _ name kind n k i a; do
       echo ":s$n"; boot_lines; echo 'boot || goto failed'
       # los opstartscript per systeem, voor de keuze uit het grafische menu
-      { echo '#!ipxe'; echo "set srv $SRV"; boot_lines; echo 'boot || goto failed'; echo ':failed'
+      [ -n "$SB" ] || { echo '#!ipxe'; echo "set srv $SRV"; boot_lines; echo 'boot || goto failed'; echo ':failed'
         echo 'echo Starting failed. Press a key to go back to the menu.'; echo 'prompt'; echo "chain --replace http://$SRV/menu.ipxe"; } > /srv/www/boot/$n.ipxe
     done < /run/items
     echo ':failed'

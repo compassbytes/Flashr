@@ -2,6 +2,8 @@
 # Eerste script voor iPXE: gekozen systeem starten, anders het grafische menu (of het tekstmenu).
 . /run/srv; ip=$REMOTE_ADDR; mkdir -p /run/pick /run/gtry /run/gfail
 echo '#!ipxe'
+# Secure Boot aan: GRUB is niet ondertekend, dus het tekstmenu met alleen ondertekende starts
+[ "$PATH_INFO" = /sb ] && { echo "chain --replace http://$S/menu-sb.ipxe"; exit 0; }
 if [ -f /run/pick/$ip ]; then
   n=$(cat /run/pick/$ip); rm -f /run/pick/$ip /run/gtry/$ip
   case $n in local) echo 'exit' ;; *) echo "chain --replace http://$S/boot/$n.ipxe" ;; esac; exit 0

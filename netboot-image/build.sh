@@ -30,6 +30,7 @@ rustc -O -C panic=abort -C strip=symbols --edition 2021 --target x86_64-unknown-
 # zelfde iPXE en GRUB als de app (src-tauri/netboot), plus achtergronden en kleine letters voor het grafische menu
 N=$S/../src-tauri/netboot
 cp $N/undionly.kpxe $N/ipxe.efi $N/snponly.efi $R/lib/flashr/ipxe/
+mkdir -p $R/lib/flashr/ipxe/sb; cp $N/sb/shimx64.efi $R/lib/flashr/ipxe/sb/snponly-shim.efi; cp $N/sb/snponly.efi $R/lib/flashr/ipxe/sb/
 mkdir -p $R/lib/flashr/grub
 cp $N/grubx64.efi $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $R/lib/flashr/grub/
 for s in light dark navy; do cp $N/grub-bg-$s.png $R/lib/flashr/grub/bg-$s.png; done

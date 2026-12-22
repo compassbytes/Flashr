@@ -17,6 +17,7 @@ Use Ubuntu 24.04 as root, with an empty work folder:
 
 - The start script finds the stick and mounts each ISO read-only.
 - It makes an iPXE menu with a group per folder.
+- A UEFI PC that fetches the boot file but never starts iPXE probably has Secure Boot on. Next time it gets the signed iPXE from the iPXE project (`src-tauri/netboot/sb`), with the text menu.
 - If the network has a router, it only adds the boot information. Without a router it hands out addresses in 10.42.0.x.
 - PCs get the graphical menu (GRUB) in the style of the stick. If it fails on a PC, that PC gets a safe screen mode, then the text menu (`cgi-bin/first`).
 - Files are served by dnsmasq and a small web server (`httpd.rs`). It keeps connections open, which the HTTP driver of UEFI needs. Windows Setup reads its files from a temporary read-only share.

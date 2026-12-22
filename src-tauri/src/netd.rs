@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 static UNDI: &[u8] = include_bytes!("../netboot/undionly.kpxe");
 static IPXE_EFI: &[u8] = include_bytes!("../netboot/ipxe.efi");
 static SNP_EFI: &[u8] = include_bytes!("../netboot/snponly.efi");
+/// Officiële, door Microsoft ondertekende shim + ondertekende iPXE (github.com/ipxe/ipxe, ipxeboot.tar.gz), voor Secure Boot.
+static SB_SHIM: &[u8] = include_bytes!("../netboot/sb/shimx64.efi");
+static SB_IPXE: &[u8] = include_bytes!("../netboot/sb/snponly.efi");
 static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
 static BG: &[u8] = include_bytes!("../netboot/bg.png");
 static GRUB_EFI: &[u8] = include_bytes!("../netboot/grubx64.efi");
@@ -68,6 +71,8 @@ enum St { Missing, Down(f64), Failed(String), Checking, Ready(Box<Ready>) }
 struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64 }
 struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
 
+struct EfiTry { signed: bool, at: Instant, ok: bool }
+
 struct Client { n: usize, bytes: u64, last_emit: Instant }
 
 struct Srv {
@@ -94,6 +99,11 @@ struct Srv {
     /// Diagnose: aanbod per MAC (tijd), opstartbestand per IP (tijd, UEFI) en laatste TFTP-verzoek.
     offered: Mutex<HashMap<String, Instant>>,
     bootfile: Mutex<HashMap<String, (Instant, bool)>>,
+    /// Per MAC: welk UEFI-bootbestand we het laatst aanboden, wanneer, en of iPXE daarna echt startte.
+    efi_try: Mutex<HashMap<String, EfiTry>>,
+    last_efi: Mutex<Option<Instant>>,
+    /// Pc's (IP) die met de ondertekende iPXE draaien (Secure Boot aan).
+    sb: Mutex<std::collections::HashSet<String>>,
     last_tftp: Mutex<Option<Instant>>,
 }
 
@@ -116,7 +126,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
     });
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
@@ -224,14 +234,13 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
         }
         let arch = opts.get(&93).filter(|v| v.len() >= 2).map(|v| u16::from_be_bytes([v[0], v[1]])).unwrap_or(0);
         let ipxe = opts.get(&77).map(|v| v.starts_with(b"iPXE")).unwrap_or(false) || opts.contains_key(&175);
-        let file = match arch { 0 => "undionly.kpxe", 7 | 9 => "snponly.efi", _ => {
+        let file = match arch { 0 => "undionly.kpxe", 7 | 9 => efi_file(&s, &mac, ipxe, mtype == 1 && !is4011), _ => {
             if seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
                 seen.insert(mac.clone(), Instant::now());
                 let what = match arch { 6 => "32-bit UEFI", 10 | 11 => "ARM", _ => "this type of PC" };
                 s.log(format!("PC {mac} asks for network boot, but {what} (architecture {arch}) is not supported. Switch that PC to 64-bit UEFI or Legacy/CSM if it can."));
             }
             continue } };
-        let _ = ipxe;
         if !is4011 && seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
             seen.insert(mac.clone(), Instant::now());
             let kind = if arch == 0 { "BIOS" } else { "UEFI" };
@@ -260,6 +269,39 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
     }
 }
 
+/// Bootbestand voor een UEFI-pc. Haalde hij de vorige keer een bestand op zonder dat iPXE daarna startte,
+/// dan staat waarschijnlijk Secure Boot aan: volgende keer de ondertekende versie (en omgekeerd).
+fn efi_file(s: &Srv, mac: &str, ipxe: bool, discover: bool) -> &'static str {
+    let mut m = s.efi_try.lock().unwrap();
+    let t = m.entry(mac.to_string()).or_insert(EfiTry { signed: false, at: Instant::now(), ok: true });
+    if ipxe { t.ok = true; }
+    else if discover {
+        let fetched = s.last_efi.lock().unwrap().map(|l| l > t.at).unwrap_or(false);
+        if !t.ok && fetched {
+            t.signed = !t.signed;
+            if t.signed { s.log(format!("PC {mac} did not start the boot file last time. Secure Boot is probably on: it now gets the signed version.")); }
+        }
+        if t.ok || fetched { t.at = Instant::now(); }
+        t.ok = false;
+    }
+    if t.signed { "sb/snponly-shim.efi" } else { "snponly.efi" }
+}
+
+/// Heeft de ISO een ondertekende UEFI-lader (shim)? Zonder kan de kernel niet starten met Secure Boot aan.
+fn sb_signed(r: &Ready) -> bool {
+    let Some(b) = r.idx.as_ref().and_then(|i| i.read_small(&r.path, "EFI/BOOT/BOOTX64.EFI")) else { return false };
+    let u32at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize).unwrap_or(0);
+    let pe = u32at(60);
+    // PE32+: het vijfde item uit de datamap is de handtekening
+    b.get(pe..pe + 4) == Some(b"PE\0\0") && b.get(pe + 24..pe + 26) == Some(&[0x0b, 0x02]) && u32at(pe + 24 + 112 + 4 * 8 + 4) > 0
+}
+
+/// Startscript voor de ondertekende iPXE. Staat Secure Boot toch uit, dan verder met onze eigen iPXE.
+fn sb_script(ip: &str) -> String {
+    format!("#!ipxe\nset n:int32 0\n:retry\ndhcp && goto go ||\ninc n\niseq ${{n}} 6 && exit 1 ||\nsleep 3\ngoto retry\n:go\n\
+iseq ${{efi/SecureBoot}} 01 || chain --autofree tftp://{ip}/snponly.efi ||\nchain --replace tftp://{ip}/flashr-sb.ipxe\n")
+}
+
 fn dhcp_opts(mut b: &[u8]) -> HashMap<u8, Vec<u8>> {
     let mut m = HashMap::new();
     while let Some(&t) = b.first() {
@@ -282,7 +324,14 @@ fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
         "undionly.kpxe" => Some(UNDI.to_vec()),
         "ipxe.efi" => Some(IPXE_EFI.to_vec()),
         "snponly.efi" => Some(SNP_EFI.to_vec()),
-        "flashr.ipxe" => Some(first_script(s, peer).into_bytes()),
+        "sb/snponly-shim.efi" => Some(SB_SHIM.to_vec()),
+        "sb/snponly.efi" => Some(SB_IPXE.to_vec()),
+        "sb/autoexec.ipxe" | "autoexec.ipxe" => Some(sb_script(&s.cfg.ip).into_bytes()),
+        "flashr-sb.ipxe" => {
+            if s.sb.lock().unwrap().insert(peer.to_string()) { s.log(format!("{peer} runs with Secure Boot on: simple text menu, only signed systems start")); }
+            Some(first_script(s, peer).into_bytes())
+        }
+        "flashr.ipxe" => { s.sb.lock().unwrap().remove(peer); Some(first_script(s, peer).into_bytes()) }
         _ => None,
     }
 }
@@ -314,8 +363,8 @@ fn tftp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr) {
             };
             let fip = from.ip().to_string();
             *s2.last_tftp.lock().unwrap() = Some(Instant::now());
-            if name.contains("flashr.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); s2.bootfile.lock().unwrap().remove(&fip); }
-            else if name.ends_with(".efi") || name.ends_with(".kpxe") { s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
+            if name.contains("flashr.ipxe") || name.contains("flashr-sb.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); s2.bootfile.lock().unwrap().remove(&fip); }
+            else if name.ends_with(".efi") || name.ends_with(".kpxe") { if name.ends_with(".efi") { *s2.last_efi.lock().unwrap() = Some(Instant::now()); } s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
             let mut ab = [0u8; 64];
             if want_blk || want_tsize {
                 let mut o = vec![0, 6];
@@ -453,7 +502,7 @@ impl IsoIdx {
     fn read_small(&self, iso: &str, p: &str) -> Option<Vec<u8>> {
         let e = self.ext(p)?;
         let tot: u64 = e.iter().map(|x| x.1).sum();
-        if tot > 1 << 20 { return None; }
+        if tot > 4 << 20 { return None; }
         let mut f = std::fs::File::open(iso).ok()?;
         let mut out = vec![];
         for (o, l) in e { f.seek(SeekFrom::Start(*o)).ok()?; let mut b = vec![0; *l as usize]; f.read_exact(&mut b).ok()?; out.extend(b); }
@@ -682,7 +731,7 @@ fn diag_watch(s: Arc<Srv>) {
         let mut stuck = vec![];
         s.bootfile.lock().unwrap().retain(|ip, (t, efi)| { if t.elapsed() < Duration::from_secs(30) { return true; } stuck.push((ip.clone(), *efi)); false });
         for (ip, efi) in stuck {
-            if efi { s.log(format!("{ip} downloaded the boot file but did not start it. Secure Boot is probably on: turn it off in the BIOS of that PC.")); }
+            if efi { s.log(format!("{ip} downloaded the boot file but did not start it. Secure Boot is probably on. Start it from the network once more: it then gets the signed version. Still nothing? Turn Secure Boot off in the BIOS of that PC.")); }
             else { s.log(format!("{ip} downloaded the boot file but did not start it. Try Legacy/CSM boot off and UEFI on, or update the BIOS of that PC.")); }
         }
     }
@@ -899,10 +948,12 @@ fn menu(s: &Srv, peer: &str) -> String {
         "cpair --foreground 0 --background 9 0", "cpair --foreground 0 --background 9 1", "cpair --foreground 7 --background 4 2", "cpair --foreground 4 --background 9 3", "cpair --foreground 1 --background 9 5"] {
         o += &format!("{l} ||\n");
     }
+    let sb = s.sb.lock().unwrap().contains(peer);
     let label = |i: usize, x: &Item| -> String {
         let n = clean(&x.c.name);
         match &x.st {
-            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"), _ => format!("{n}   ({})", need(x)) },
+            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"),
+                Boot::Linux { .. } if sb && !sb_signed(r) => format!("{n}  (needs Secure Boot off)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (server is downloading it: {:.0}%)", p * 100.0),
             _ if x.c.path.is_none() => format!("{n}  (server downloads it first, {})", gb(x.c.size)),
             _ => { let _ = i; n }
@@ -958,6 +1009,10 @@ fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
                     let il: String = (1..=initrds.len()).map(|j| format!(" initrd=i{j}")).collect();
                     let mut o = format!("#!ipxe\necho Starting {name}...\nkernel http://{srv}/m/{n}{kernel}{il} {args} || goto failed\n");
                     for (j, x) in initrds.iter().enumerate() { o += &format!("initrd --name i{} http://{srv}/m/{n}{x} || goto failed\n", j + 1); }
+                    // Secure Boot: de kernel start alleen via de ondertekende shim uit de ISO zelf.
+                    let sb = s.sb.lock().unwrap().contains(peer);
+                    if sb && sb_signed(r) { o += &format!("shim http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\n"); }
+                    let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
                     o + "boot || goto failed\n" + &fail
                 }
                 Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\necho Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
@@ -1005,6 +1060,8 @@ fn first_script(s: &Srv, peer: &str) -> String {
     if let Some(t) = pick_script(s, peer) { return t; }
     if s.opts.lock().unwrap().paused { return PAUSED.into(); }
     seen(s, peer, "");
+    // Secure Boot aan: GRUB is niet ondertekend, dus meteen het tekstmenu.
+    if s.sb.lock().unwrap().contains(peer) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
     // Faalde het grafische menu op deze pc (terug bij het begin zonder keuze)? Dan voortaan het tekstmenu.
     let shown = s.gstage.lock().unwrap().get(peer) == Some(&"menu on screen");
     // Stond het menu al op het scherm, dan herstartte iemand de pc zelf: dat telt niet als mislukt.
