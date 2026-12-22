@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Made by tools/build_metainfo.py -->
 <component type="desktop-application">
-  <id>com.compassbytes.flashr</id>
+  <id>Flashr.desktop</id>
   <name>Flashr</name>
   <summary>Make one USB stick that boots everything</summary>
   <summary xml:lang="nl">Maak één USB-stick die alles opstart</summary>
@@ -70,6 +70,7 @@
     </screenshot>
   </screenshots>
   <provides>
+    <id>com.compassbytes.flashr</id>
     <binary>flashr-app</binary>
   </provides>
   <content_rating type="oars-1.1"/>

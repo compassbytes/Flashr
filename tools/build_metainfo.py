@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Writes the software store page of the Linux packages: texts, screenshots and the notes of this version.
-Reads the version from package.json and the notes from release-notes.json. Usage: build_metainfo.py [YYYY-MM-DD]"""
+Reads the version from package.json and the notes from release-notes.json. Usage: build_metainfo.py [YYYY-MM-DD]
+The id has to be the name of the .desktop file: GNOME Software looks an opened .rpm or .deb up by that name,
+and shows the bare package name without an icon when it finds nothing."""
 import datetime
 import json
 import pathlib
@@ -43,7 +45,7 @@ release = [{lang: notes[lang][i] for lang in notes if i < len(notes[lang])} for 
 xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- Made by tools/build_metainfo.py -->
 <component type="desktop-application">
-  <id>com.compassbytes.flashr</id>
+  <id>Flashr.desktop</id>
   <name>Flashr</name>
 {tag("summary", SUMMARY, "  ")}  <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
@@ -81,6 +83,7 @@ for i, (name, caption) in enumerate(SHOTS):
     xml += f'    <screenshot{" type=" + chr(34) + "default" + chr(34) if i == 0 else ""}>\n{tag("caption", caption, "      ")}      <image>{IMAGES}{name}.png</image>\n    </screenshot>\n'
 xml += f"""  </screenshots>
   <provides>
+    <id>com.compassbytes.flashr</id>
     <binary>flashr-app</binary>
   </provides>
   <content_rating type="oars-1.1"/>
