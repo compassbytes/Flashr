@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made by tools/build_metainfo.py -->
+<components version="1.0" origin="flashr">
+  <component type="desktop-application">
+    <id>Flashr.desktop</id>
+    <pkgname>flashr</pkgname>
+    <name>Flashr</name>
+    <summary>Make one USB stick that boots everything</summary>
+    <summary xml:lang="nl">Maak één USB-stick die alles opstart</summary>
+    <metadata_license>CC0-1.0</metadata_license>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer id="com.compassbytes">
+      <name>Compassbytes</name>
+    </developer>
+    <description>
+      <p>Flashr makes a bootable USB stick with several operating systems and rescue tools on it. Pick a stick, choose systems from the catalog and start any PC from one clean menu.</p>
+      <p>Every download comes from its official source and is checked after it is written to the stick. Flashr is free and open source, without an account, tracking or advertising.</p>
+      <ul>
+        <li>Linux, Windows, server and rescue systems on one stick, plus your own ISO files</li>
+        <li>Check, clone, wipe and update your sticks</li>
+        <li>Start other PCs over your own network, without a stick</li>
+        <li>Boot menu in Light, Graphite or Navy</li>
+      </ul>
+    </description>
+    <description xml:lang="nl">
+      <p>Flashr maakt een opstartbare USB-stick met meerdere besturingssystemen en hulptools. Kies een stick, kies systemen uit de catalogus en start elke pc vanuit één duidelijk menu.</p>
+      <p>Elke download komt van de officiële bron en wordt gecontroleerd nadat hij op de stick staat. Flashr is gratis en open source, zonder account, tracking of reclame.</p>
+      <ul>
+        <li>Linux, Windows, server- en hulpsystemen op één stick, plus je eigen ISO-bestanden</li>
+        <li>Sticks controleren, klonen, wissen en bijwerken</li>
+        <li>Andere pc's opstarten via je eigen netwerk, zonder stick</li>
+        <li>Bootmenu in Licht, Grafiet of Navy</li>
+      </ul>
+    </description>
+    <launchable type="desktop-id">Flashr.desktop</launchable>
+    <icon type="stock">flashr-app</icon>
+    <url type="homepage">https://flashr.compassbytes.com</url>
+    <url type="donation">https://buymeacoffee.com/compassbytes</url>
+    <url type="bugtracker">https://github.com/compassbytes/Flashr/issues</url>
+    <url type="vcs-browser">https://github.com/compassbytes/Flashr</url>
+    <categories>
+      <category>Utility</category>
+      <category>System</category>
+    </categories>
+    <keywords>
+      <keyword>usb</keyword>
+      <keyword>boot</keyword>
+      <keyword>iso</keyword>
+      <keyword>multiboot</keyword>
+      <keyword>rescue</keyword>
+    </keywords>
+    <branding>
+      <color type="primary" scheme_preference="light">#dbe8ff</color>
+      <color type="primary" scheme_preference="dark">#0a2a5e</color>
+    </branding>
+    <screenshots>
+      <screenshot type="default">
+        <caption>Your sticks at a glance</caption>
+        <caption xml:lang="nl">Je sticks in één overzicht</caption>
+        <image type="source">https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/home.png</image>
+      </screenshot>
+      <screenshot>
+        <caption>Choose systems from the catalog</caption>
+        <caption xml:lang="nl">Kies systemen uit de catalogus</caption>
+        <image type="source">https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/catalog.png</image>
+      </screenshot>
+      <screenshot>
+        <caption>Everything about one stick</caption>
+        <caption xml:lang="nl">Alles over één stick</caption>
+        <image type="source">https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/stick.png</image>
+      </screenshot>
+      <screenshot>
+        <caption>Help with a PC that does not start</caption>
+        <caption xml:lang="nl">Hulp bij een pc die niet opstart</caption>
+        <image type="source">https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/repair.png</image>
+      </screenshot>
+    </screenshots>
+    <provides>
+      <id>com.compassbytes.flashr</id>
+      <binary>flashr-app</binary>
+    </provides>
+    <content_rating type="oars-1.1" />
+    <releases>
+      <release version="0.2.5" date="2026-12-22">
+        <description>
+          <ul>
+            <li>27 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.</li>
+            <li>Windows can now go to your offline folder too, and a red badge on About tells you about a new version.</li>
+            <li>New window shape around the logo, and a clearer blue button to add your own file.</li>
+          </ul>
+        </description>
+        <description xml:lang="de">
+          <ul>
+            <li>27 neue Systeme und Tools, etwa Pop!_OS, Tails, MX Linux, CachyOS, OPNsense und Memtest86+.</li>
+            <li>Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.</li>
+            <li>Neue Fensterform rund ums Logo und ein klarerer blauer Knopf für eigene Dateien.</li>
+          </ul>
+        </description>
+        <description xml:lang="es">
+          <ul>
+            <li>27 sistemas y herramientas nuevos, como Pop!_OS, Tails, MX Linux, CachyOS, OPNsense y Memtest86+.</li>
+            <li>Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.</li>
+            <li>Nueva forma de ventana alrededor del logo y un botón azul más claro para añadir tu archivo.</li>
+          </ul>
+        </description>
+        <description xml:lang="fr">
+          <ul>
+            <li>27 nouveaux systèmes et outils, dont Pop!_OS, Tails, MX Linux, CachyOS, OPNsense et Memtest86+.</li>
+            <li>Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.</li>
+            <li>Nouvelle forme de fenêtre autour du logo et bouton bleu plus visible pour ajouter votre fichier.</li>
+          </ul>
+        </description>
+        <description xml:lang="it">
+          <ul>
+            <li>27 nuovi sistemi e strumenti, come Pop!_OS, Tails, MX Linux, CachyOS, OPNsense e Memtest86+.</li>
+            <li>Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.</li>
+            <li>Nuova forma della finestra attorno al logo e pulsante blu più chiaro per aggiungere un tuo file.</li>
+          </ul>
+        </description>
+        <description xml:lang="nl">
+          <ul>
+            <li>27 nieuwe systemen en tools, zoals Pop!_OS, Tails, MX Linux, CachyOS, OPNsense en Memtest86+.</li>
+            <li>Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.</li>
+            <li>Nieuwe venstervorm rond het logo en een duidelijkere blauwe knop voor je eigen bestand.</li>
+          </ul>
+        </description>
+      </release>
+    </releases>
+  </component>
+</components>

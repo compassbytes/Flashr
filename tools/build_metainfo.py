@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Writes the software store page of the Linux packages: texts, screenshots and the notes of this version.
 Reads the version from package.json and the notes from release-notes.json. Usage: build_metainfo.py [YYYY-MM-DD]
-The id has to be the name of the .desktop file: GNOME Software looks an opened .rpm or .deb up by that name,
-and shows the bare package name without an icon when it finds nothing."""
+The id has to be the name of the .desktop file: GNOME Software looks an opened .deb up by that name.
+On Fedora it looks an opened .rpm up by the name of the package instead, and only in a software catalog.
+So the same page is also written as a catalog (flashr.xml) with that package name in it. Without it Fedora shows
+the bare package name and no icon."""
+import copy
 import datetime
 import json
 import pathlib
 import sys
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
 root = pathlib.Path(__file__).parent.parent
@@ -100,4 +104,38 @@ xml += f"""  </screenshots>
 out = root / "src-tauri/linux/com.compassbytes.flashr.metainfo.xml"
 out.parent.mkdir(exist_ok=True)
 out.write_text(xml, encoding="utf-8")
+
+
+def catalog(source, package):
+    """The page as a software catalog: with the package name, and one description per language."""
+    lang = "{http://www.w3.org/XML/1998/namespace}lang"
+    comp = ET.fromstring(source)
+    name = ET.Element("pkgname")
+    name.text = package
+    comp.insert(1, name)
+    for image in comp.iter("image"):
+        image.set("type", "source")
+    for parent in list(comp.iter()):
+        for desc in parent.findall("description"):
+            at = list(parent).index(desc)
+            parent.remove(desc)
+            langs = sorted({e.get(lang, "") for e in desc.iter() if e.text and e.text.strip()})
+            for n, code in enumerate(langs):
+                part = copy.deepcopy(desc)
+                for box in list(part.iter()):
+                    for e in list(box):
+                        if e.text and e.text.strip() and e.get(lang, "") != code:
+                            box.remove(e)
+                        else:
+                            e.attrib.pop(lang, None)
+                if code:
+                    part.set(lang, code)
+                parent.insert(at + n, part)
+    top = ET.Element("components", version="1.0", origin="flashr")
+    top.append(comp)
+    ET.indent(top)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Made by tools/build_metainfo.py -->\n' + ET.tostring(top, encoding="unicode") + "\n"
+
+
+(out.parent / "flashr.xml").write_text(catalog(xml, "flashr"), encoding="utf-8")
 print(f"{out.relative_to(root)}: version {version}, {day}")

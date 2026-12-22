@@ -97,7 +97,8 @@
         ],
         "section": "utils",
         "files": {
-          "/usr/share/metainfo/com.compassbytes.flashr.metainfo.xml": "linux/com.compassbytes.flashr.metainfo.xml"
+          "/usr/share/metainfo/com.compassbytes.flashr.metainfo.xml": "linux/com.compassbytes.flashr.metainfo.xml",
+          "/usr/share/swcatalog/xml/flashr.xml": "linux/flashr.xml"
         }
       },
       "rpm": {
@@ -114,7 +115,8 @@
           "qemu-system-x86"
         ],
         "files": {
-          "/usr/share/metainfo/com.compassbytes.flashr.metainfo.xml": "linux/com.compassbytes.flashr.metainfo.xml"
+          "/usr/share/metainfo/com.compassbytes.flashr.metainfo.xml": "linux/com.compassbytes.flashr.metainfo.xml",
+          "/usr/share/swcatalog/xml/flashr.xml": "linux/flashr.xml"
         }
       },
       "appimage": {
