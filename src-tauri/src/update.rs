@@ -29,7 +29,12 @@ pub struct UpdateInfo {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct StartupResult { pub catalog: &'static str, pub update: Option<UpdateInfo> }
+pub struct StartupResult {
+    pub catalog: &'static str,
+    pub update: Option<UpdateInfo>,
+    /// Is de versie echt nagekeken? Onwaar = geen antwoord gekregen, dus niet "alles is bijgewerkt" zeggen.
+    pub checked: bool,
+}
 
 /// Hoe Flashr op Linux geïnstalleerd is: AppImage, .deb (Ubuntu/Mint/Debian) of .rpm (Fedora/openSUSE).
 #[allow(dead_code)]
@@ -100,28 +105,44 @@ fn newer(a: &str, b: &str) -> bool {
     p(a) > p(b)
 }
 
-async fn check_app() -> Option<UpdateInfo> {
-    let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(5)).build().ok()?;
-    let text = client.get(VERSION_URL).send().await.ok()?.error_for_status().ok()?.text().await.ok()?;
-    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let version = v["version"].as_str()?.to_string();
-    if !newer(&version, env!("CARGO_PKG_VERSION")) { return None; }
+/// Fout = geen (goed) antwoord. Geen nieuwere versie = Ok(None).
+async fn check_app() -> Result<Option<UpdateInfo>, ()> {
+    let text = fetch_version().await.ok_or(())?;
+    parse_version(&text, env!("CARGO_PKG_VERSION"))
+}
+
+/// version.json ophalen; bij een haperende verbinding nog een keer proberen.
+async fn fetch_version() -> Option<String> {
+    let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(8)).build().ok()?;
+    for n in 0..3u64 {
+        if n > 0 { tokio::time::sleep(std::time::Duration::from_millis(600 * n)).await; }
+        if let Ok(r) = client.get(VERSION_URL).header("Cache-Control", "no-cache").send().await.and_then(|r| r.error_for_status()) {
+            if let Ok(t) = r.text().await { return Some(t); }
+        }
+    }
+    None
+}
+
+fn parse_version(text: &str, own: &str) -> Result<Option<UpdateInfo>, ()> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| ())?;
+    let version = v["version"].as_str().ok_or(())?.to_string();
+    if !newer(&version, own) { return Ok(None); }
     let key = if cfg!(windows) { if installed_windows() { "windows" } else { "portable" } } else { linux_kind() };
     let d = &v[key];
-    let url = d["url"].as_str()?.to_string();
-    let sha256 = d["sha256"].as_str()?.to_lowercase();
-    let file = d["file"].as_str()?.to_string();
+    let url = d["url"].as_str().ok_or(())?.to_string();
+    let sha256 = d["sha256"].as_str().ok_or(())?.to_lowercase();
+    let file = d["file"].as_str().ok_or(())?.to_string();
     let ok = url.starts_with("https://") && sha256.len() == 64 && sha256.chars().all(|c| c.is_ascii_hexdigit())
         && !file.contains(['/', '\\']) && !file.contains("..");
-    if !ok { return None; }
-    Some(UpdateInfo {
+    if !ok { return Err(()); }
+    Ok(Some(UpdateInfo {
         version, notes: v["notes"].as_str().unwrap_or_default().to_string(), url, sha256, file,
         notes_i18n: v["notesI18n"].as_object().map(|o| o.iter().filter_map(|(k, l)| {
             let lines: Vec<String> = l.as_array()?.iter().filter_map(|x| x.as_str()).take(3).map(|x| x.chars().take(160).collect()).collect();
             (!lines.is_empty() && k.len() <= 5).then(|| (k.clone(), lines))
         }).collect()).unwrap_or_default(),
         portable: key == "portable" || key == "appimage", page: v["page"].as_str().unwrap_or("https://flashr.compassbytes.com").to_string(),
-    })
+    }))
 }
 
 /// Opstartscherm: alleen controleren als de gebruiker dat niet heeft uitgezet.
@@ -129,19 +150,55 @@ pub async fn startup(app: &AppHandle) -> StartupResult {
     if !crate::builder::auto_update(app) {
         // Geen verbinding maken, wel de laatst opgehaalde catalogus gebruiken
         if let Ok(d) = crate::builder::data_dir(app) { crate::catalog::set_cache(&d); }
-        return StartupResult { catalog: "off", update: None };
+        return StartupResult { catalog: "off", update: None, checked: false };
     }
     check(app).await
 }
 
-/// Catalogus en app tegelijk controleren, maximaal ~6 seconden. Ook voor "Nu controleren" in Over Flashr.
-pub async fn check(app: &AppHandle) -> StartupResult {
+/// Catalogus en app tegelijk controleren, bij het opstarten maximaal ~6 seconden.
+pub async fn check(app: &AppHandle) -> StartupResult { check_within(app, 6).await }
+
+/// "Nu controleren" in Over Flashr: iets meer geduld bij een trage verbinding.
+pub async fn check_now(app: &AppHandle) -> StartupResult { check_within(app, 20).await }
+
+async fn check_within(app: &AppHandle, secs: u64) -> StartupResult {
     let data = crate::builder::data_dir(app).ok();
-    let cat = async { match data { Some(d) => crate::catalog::refresh_now(d).await, None => "offline" } };
-    let work = async { tokio::join!(cat, check_app()) };
-    let (catalog, update) = tokio::time::timeout(std::time::Duration::from_secs(6), work).await.unwrap_or(("offline", None));
-    *PENDING.lock().unwrap() = update.clone();
-    StartupResult { catalog, update }
+    let limit = std::time::Duration::from_secs(secs);
+    // Elk een eigen tijdslimiet: een trage catalogus mag de versiecontrole niet meenemen, en andersom
+    let cat = async { match data { Some(d) => tokio::time::timeout(limit, crate::catalog::refresh_now(d)).await.unwrap_or("offline"), None => "offline" } };
+    let ver = async { tokio::time::timeout(limit, check_app()).await.unwrap_or(Err(())) };
+    let (catalog, found) = tokio::join!(cat, ver);
+    let checked = found.is_ok();
+    // Zonder antwoord blijft een eerder gevonden update gewoon staan
+    if let Ok(u) = &found { *PENDING.lock().unwrap() = u.clone(); }
+    StartupResult { catalog, update: found.unwrap_or(None), checked }
+}
+
+/// Zolang Flashr open staat af en toe opnieuw kijken: snel als het niet lukte, anders elke twee uur.
+/// Een versie wordt zo maar één keer gemeld.
+pub fn watch(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut told: Option<String> = None;
+        let mut wait = 30u64;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            if !crate::builder::auto_update(&app) || UPDATING.load(std::sync::atomic::Ordering::Relaxed) { wait = 600; continue; }
+            // Al gevonden bij het opstarten of via "Nu controleren": die melding is er dan al geweest
+            if let Some(p) = pending() { told = Some(p.version); }
+            match check_app().await {
+                Ok(Some(u)) => {
+                    if told.as_deref() != Some(u.version.as_str()) {
+                        told = Some(u.version.clone());
+                        *PENDING.lock().unwrap() = Some(u.clone());
+                        let _ = app.emit("update-later", u);
+                    }
+                    wait = 7200;
+                }
+                Ok(None) => wait = 7200,
+                Err(()) => wait = (wait * 2).min(1800),
+            }
+        }
+    });
 }
 
 pub fn pending() -> Option<UpdateInfo> { PENDING.lock().unwrap().clone() }
@@ -201,4 +258,27 @@ pub async fn install(app: AppHandle) -> Result<String, String> {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     { Err("Not available on this system yet.".into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn json(v: &str) -> String {
+        let f = |n: &str| format!(r#"{{"url":"https://example.org/{n}","sha256":"{}","file":"{n}"}}"#, "a".repeat(64));
+        format!(r#"{{"version":"{v}","windows":{0},"portable":{0},"linux":{0},"deb":{0},"appimage":{0}}}"#, f("x"))
+    }
+
+    #[test]
+    fn finds_newer_version() {
+        assert_eq!(parse_version(&json("0.2.4"), "0.2.3").unwrap().unwrap().version, "0.2.4");
+        assert!(parse_version(&json("0.2.10"), "0.2.9").unwrap().is_some());
+        assert!(parse_version(&json("0.2.3"), "0.2.3").unwrap().is_none());
+    }
+
+    #[test]
+    fn broken_answer_is_not_up_to_date() {
+        assert!(parse_version("<html>", "0.2.3").is_err());
+        assert!(parse_version(r#"{"version":"0.2.4"}"#, "0.2.3").is_err());
+    }
 }

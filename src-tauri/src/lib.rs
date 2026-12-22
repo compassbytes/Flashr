@@ -250,7 +250,7 @@ async fn startup_check(app: tauri::AppHandle) -> update::StartupResult {
 }
 
 #[tauri::command]
-async fn check_updates(app: tauri::AppHandle) -> update::StartupResult { update::check(&app).await }
+async fn check_updates(app: tauri::AppHandle) -> update::StartupResult { update::check_now(&app).await }
 
 #[tauri::command]
 fn auto_update(app: tauri::AppHandle) -> bool { builder::auto_update(&app) }
@@ -315,6 +315,7 @@ pub fn run() {
         .setup(|app| {
             if let Ok(d) = builder::data_dir(app.handle()) { catalog::set_cache(&d); }
             update::cleanup_old();
+            update::watch(app.handle().clone());
             // Vangnet: toon het hoofdvenster altijd, ook als het schermpje hapert.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

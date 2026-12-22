@@ -246,7 +246,7 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
       api.startupCheck().then((r) => {
         if (r.update) { found = r.update; result = fill(t.bootNew, { v: r.update.version }); }
         else if (r.catalog === "updated") result = t.bootCat;
-        else if (r.catalog === "offline") result = t.bootOff;
+        else if (r.catalog === "offline" || (r.catalog !== "off" && !r.checked)) result = t.bootOff;
       }).catch(() => { result = t.bootOff; }),
       wait(7000),
     ]);
@@ -2069,7 +2069,7 @@ function UpdateCard() {
     setBusy(true); setNote("");
     api.checkUpdates().then((r) => {
       if (r.update) { setNote(fill(t.spNew, { v: r.update.version })); api.updateLater(r.update); }
-      else setNote(r.catalog === "offline" ? t.spNoCheck : t.spOk);
+      else setNote(r.checked ? t.spOk : t.spNoCheck);
     }).catch(() => setNote(t.spNoCheck)).finally(() => setBusy(false));
   };
   return (

@@ -448,10 +448,10 @@ export async function pickLibraryLocation(reset = false): Promise<string | null>
 
 // ---- App- en catalogus-updates (bij het opstartscherm) ----
 export interface AppUpdate { version: string; notes: string; url: string; sha256: string; file: string; portable: boolean; page: string; auto?: boolean; notesI18n?: Record<string, string[]> }
-export interface StartupResult { catalog: "updated" | "same" | "offline" | "off"; update: AppUpdate | null }
+export interface StartupResult { catalog: "updated" | "same" | "offline" | "off"; update: AppUpdate | null; checked: boolean }
 
 export async function startupCheck(): Promise<StartupResult> {
-  if (isDemo) { await sleep(1200); return { catalog: "same", update: null }; }
+  if (isDemo) { await sleep(1200); return { catalog: "same", update: null, checked: true }; }
   return invoke<StartupResult>("startup_check");
 }
 
@@ -463,7 +463,7 @@ export async function setAutoUpdate(on: boolean): Promise<void> {
   return invoke("set_auto_update", { on });
 }
 export async function checkUpdates(): Promise<StartupResult> {
-  if (isDemo) { await sleep(900); return { catalog: "same", update: null }; }
+  if (isDemo) { await sleep(900); return { catalog: "same", update: null, checked: true }; }
   return invoke<StartupResult>("check_updates");
 }
 
