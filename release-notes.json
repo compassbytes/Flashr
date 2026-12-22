@@ -1,32 +1,32 @@
 {
   "en": [
-    "New boot menu look: playful cards that flow around each other, on a calmer, lighter background.",
-    "See your stick fill up while you install or set up netboot, with a tick for every finished step.",
-    "The metal plug slides out of the stick on the start screen, Home and About."
+    "New background squares on Home and every page: they float, light up and make room for your mouse.",
+    "The portable version now keeps its settings and history in a folder next to it.",
+    "Clear steps for the one-time Secure Boot screen, and the right name and icon in the Fedora software store."
   ],
   "nl": [
-    "Nieuw uiterlijk voor het bootmenu: speelse vakjes die om elkaar heen vloeien, op een rustigere, lichtere achtergrond.",
-    "Zie je stick vollopen tijdens het installeren of instellen van netboot, met een vinkje bij elke stap die klaar is.",
-    "De metalen stekker schuift uit de stick op het opstartscherm, Home en Over."
+    "Nieuwe vierkantjes op Home en elke pagina: ze zweven, lichten op en wijken voor je muis.",
+    "De portable versie bewaart instellingen en geschiedenis nu in een map ernaast.",
+    "Duidelijke stappen voor het eenmalige Secure Boot-scherm, en de juiste naam en het logo in de Fedora-softwarewinkel."
   ],
   "de": [
-    "Neuer Look für das Bootmenü: verspielte Karten, die ineinanderfließen, auf ruhigerem, hellerem Hintergrund.",
-    "Sieh zu, wie sich dein Stick beim Installieren oder Einrichten von Netboot füllt, mit einem Häkchen pro Schritt.",
-    "Der Metallstecker fährt aus dem Stick: auf dem Startbildschirm, Home und Über."
+    "Neue Quadrate auf Home und jeder Seite: Sie schweben, leuchten auf und weichen der Maus aus.",
+    "Die portable Version speichert Einstellungen und Verlauf jetzt in einem Ordner daneben.",
+    "Klare Schritte für den einmaligen Secure-Boot-Bildschirm, dazu richtiger Name und Symbol im Fedora-Softwarezentrum."
   ],
   "fr": [
-    "Nouveau look du menu de démarrage : des cartes aux formes fluides sur un fond plus calme et plus clair.",
-    "Votre clé se remplit à l'écran pendant l'installation ou la préparation de netboot, avec une coche à chaque étape.",
-    "La prise métallique sort de la clé sur l'écran de démarrage, l'accueil et À propos."
+    "Nouveaux carrés sur l'accueil et chaque page : ils flottent, s'illuminent et s'écartent de la souris.",
+    "La version portable garde maintenant ses réglages et son historique dans un dossier à côté.",
+    "Étapes claires pour l'écran Secure Boot unique, et le bon nom avec l'icône dans la logithèque Fedora."
   ],
   "es": [
-    "Nuevo aspecto del menú de arranque: tarjetas de formas fluidas sobre un fondo más claro y tranquilo.",
-    "Mira cómo se llena tu memoria al instalar o preparar netboot, con una marca en cada paso terminado.",
-    "El conector metálico sale de la memoria en la pantalla de inicio, Inicio y Acerca de."
+    "Nuevos cuadros en Inicio y en cada página: flotan, se iluminan y se apartan del ratón.",
+    "La versión portable guarda ahora sus ajustes e historial en una carpeta al lado.",
+    "Pasos claros para la pantalla única de Secure Boot, y nombre e icono correctos en la tienda de software de Fedora."
   ],
   "it": [
-    "Nuovo look del menu di avvio: riquadri dalle forme fluide su uno sfondo più chiaro e calmo.",
-    "Guarda la chiavetta riempirsi mentre installi o prepari netboot, con una spunta a ogni passo finito.",
-    "Il connettore metallico esce dalla chiavetta nella schermata di avvio, in Home e in Info."
+    "Nuovi quadrati nella Home e in ogni pagina: fluttuano, si illuminano e si spostano dal mouse.",
+    "La versione portatile ora salva impostazioni e cronologia in una cartella accanto.",
+    "Passaggi chiari per la schermata unica di Secure Boot, e nome e icona giusti nello store software di Fedora."
   ]
 }
