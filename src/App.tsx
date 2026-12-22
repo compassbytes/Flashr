@@ -580,13 +580,16 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       got = await api.prefetch(itemIds, windows, offline(), (x) => { const r = rate("pre", x.done, x.total); setPre({ p: x.progress, msg: x.message, ...r }); });
     } catch (e) { setResult(String(e)); return; }
     setPre(null);
+    // Afgekeurde downloads niet per stick opnieuw proberen, wel melden
+    const good = itemIds.filter((id) => !got.failed.includes(id));
+    if (got.failed.length) setProgress((old) => ({ ...old, failed: { step: "failed", state: "done", progress: 1, message: catalog.items.filter((i) => got.failed.includes(i.id)).map((i) => i.name).join(", ") } }));
     const winBytes = windows.length * 7e9;
     const stickBytes = totalBytes + winBytes;
     const one = async (d: UsbDisk) => {
       setCopies((c) => ({ ...c, [d.id]: { p: 0, state: "running", msg: t.sWaiting } }));
       delete meter.current[d.id];
       await api.startBuild(
-        { diskId: d.id, itemIds, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle },
+        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle },
         (p) => {
           if (d.id === targets[0].id) setProgress((old) => ({ ...old, [p.step]: p }));
           // Bytes op de stick: catalogus-downloads, daarna eigen bestanden en Windows
@@ -773,10 +776,11 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                     {st === "done" && <EjectButton disk={d} small />}</div>;
                 })}</div>}
                 {progress.skipped && <p className="warn">{fill(t.skipNote, { n: progress.skipped.message })}</p>}
+                {progress.failed && <p className="warn">{fill(t.failNote, { n: progress.failed.message })}</p>}
                 <p className="muted">{many ? t.rdyHasN : t.rdyHas}</p>
                 <div className="ready-list">
                   <span><Icon name="shield" />{t.bootMenu}</span>
-                  {chosen.filter((i) => !(progress.skipped?.message ?? "").split(", ").includes(i.name)).map((i) => <span key={i.id}><AppIcon item={i} size={20} />{i.name}</span>)}
+                  {chosen.filter((i) => ![progress.skipped, progress.failed].some((p) => (p?.message ?? "").split(", ").includes(i.name))).map((i) => <span key={i.id}><AppIcon item={i} size={20} />{i.name}</span>)}
                   {custom.map((c) => <span key={c}>{baseName(c)}</span>)}
                 </div>
                 {speed.length > 2 && <p className="muted small">{fill(t.speedAvg, { a: (speed.reduce((a, b) => a + b, 0) / speed.length).toFixed(1), m: Math.min(...speed).toFixed(1) })}</p>}
@@ -1274,11 +1278,14 @@ function RepairPage({ catalog, onNew }: { catalog: Catalog; onNew: () => void })
     if (!stick || (!missing.length && !own.length)) return;
     if (!(await gate(stick.id, stick.name))) return;
     setErr(""); setBusy(0); setDone(false);
+    let missed = "";
     try {
       await api.startBuild({ diskId: stick.id, itemIds: missing.map((i) => i.id), customIsos: own, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: offline() },
-        (p) => { if (p.step === "downloads" && p.state === "running") setBusy(p.progress); });
-      api.addLog({ stick: stick.name, action: "add", detail: [...missing.map((i) => `${i.name} ${i.version}`), ...own.map(baseName)].join(", "), bytes: need });
+        (p) => { if (p.step === "downloads" && p.state === "running") setBusy(p.progress); if (p.step === "failed" || p.step === "skipped") missed += (missed && ", ") + p.message; });
+      const names = missed.split(", ");
+      api.addLog({ stick: stick.name, action: "add", detail: [...missing.filter((i) => !names.includes(i.name)).map((i) => `${i.name} ${i.version}`), ...own.map(baseName)].join(", "), bytes: need });
       setDone(true); setOwn([]);
+      if (missed) setErr(`Verification failed for ${missed}`);
     } catch (e) { setErr(String(e)); }
     setBusy(null);
   };
@@ -1734,7 +1741,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
     const old = outdated.find((o) => o.id === item.id);
     if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
-    if (old) return <button className={cls + " upd"} title={`${old.oldVersion} → ${old.newVersion}`} onClick={(e) => { e.stopPropagation(); setAskUpd([item.id]); }}><Icon name="refresh" />{t.updBtn}</button>;
+    if (old) return <button className={cls + " upd"} title={`${old.oldVersion} → ${newVer(t, old)}`} onClick={(e) => { e.stopPropagation(); setAskUpd([item.id]); }}><Icon name="refresh" />{t.updBtn}</button>;
     if (installed.has(item.id)) return <button className={cls + " done"} onClick={(e) => { e.stopPropagation(); remove(item); }} title={t.clickRemove}><Icon name="check" /><em data-remove={t.removeIt}>{t.onStick}</em></button>;
     return <button className={cls} disabled={!target} onClick={(e) => { e.stopPropagation(); setAskAdd([item.id]); }}>{t.get}</button>;
   };
@@ -1802,7 +1809,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
           const rows = outdated.filter((o) => catalog.items.find((i) => i.id === o.id)?.category === c);
           if (!rows.length) return null;
           return <div key={c}><h3>{c === "os" ? t.updOs : t.updApps}</h3>
-            {rows.map((o) => { const it = catalog.items.find((i) => i.id === o.id)!; return updRow(o.id, <AppIcon item={it} size={34} />, it.name, o.oldVersion, o.newVersion, () => install([o.id], true), !!busy?.ids.includes(o.id)); })}
+            {rows.map((o) => { const it = catalog.items.find((i) => i.id === o.id)!; return updRow(o.id, <AppIcon item={it} size={34} />, it.name, o.oldVersion, newVer(t, o), () => install([o.id], true), !!busy?.ids.includes(o.id)); })}
           </div>;
         })}
         <div className="dialog-actions">
@@ -1825,7 +1832,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         <div className="upd-bar">
           <span className="upd-dot"><Icon name="refresh" /></span>
           <div className="grow"><strong>{fill(t.updAvail, { n: outdated.length })}</strong>
-            <span className="muted small">{outdated.map((o) => `${catalog.items.find((i) => i.id === o.id)?.name} ${o.oldVersion} → ${o.newVersion}`).join(" · ")}</span></div>
+            <span className="muted small">{outdated.map((o) => `${catalog.items.find((i) => i.id === o.id)?.name} ${o.oldVersion} → ${newVer(t, o)}`).join(" · ")}</span></div>
           <button className="get" onClick={() => setAskUpd(outdated.map((o) => o.id))}>{t.updBtn}</button>
         </div>
       )}
@@ -1943,7 +1950,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
             </div>
             <div className="rm-steps">
               {askUpd.map((id) => { const i = catalog.items.find((x) => x.id === id)!; const o = outdated.find((x) => x.id === id);
-                return <div key={id} className="build-row upd-row"><AppIcon item={i} size={34} /><div className="grow"><strong>{i.name}</strong><span className="muted small">{o?.oldVersion} → {i.version} · {gb(i.sizeBytes)}</span></div></div>; })}
+                return <div key={id} className="build-row upd-row"><AppIcon item={i} size={34} /><div className="grow"><strong>{i.name}</strong><span className="muted small">{o?.oldVersion} → {o ? newVer(t, o) : i.version} · {gb(i.sizeBytes)}</span></div></div>; })}
             </div>
             <p className="muted small">{t.updNote}</p>
             <div className="dialog-foot">
@@ -2481,7 +2488,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
             </>}
             {tab === "items" && <>
               {outdated.length > 0 && <div className="sp-group"><h3>{t.pfUpd}</h3>
-                {outdated.map((o) => { const it = catalog.items.find((i) => i.id === o.id); return <div key={o.id} className="sp-row old">{it ? <AppIcon item={it} size={34} /> : <Icon name="refresh" />}<div className="grow"><strong>{it?.name}</strong><span className="muted small">{o.oldVersion} → {o.newVersion}</span></div></div>; })}</div>}
+                {outdated.map((o) => { const it = catalog.items.find((i) => i.id === o.id); return <div key={o.id} className="sp-row old">{it ? <AppIcon item={it} size={34} /> : <Icon name="refresh" />}<div className="grow"><strong>{it?.name}</strong><span className="muted small">{o.oldVersion} → {newVer(t, o)}</span></div></div>; })}</div>}
               {([["Windows", t.pfWin], ["Linux", "Linux"], ["Server & NAS", "Server & NAS"], ["Tools", t.pfTools]] as const).map(([g, label]) => {
                 const list = catalog.items.filter((i) => items.includes(i.id) && !i.manual && (g === "Linux" ? !["Windows", "Server & NAS", "Tools"].includes(i.group) : i.group === g));
                 if (!list.length) return null;
@@ -2561,7 +2568,7 @@ async function startHealth(disk: UsbDisk, full = false) {
   if (!job.stop && disk.hasEngine) {
     set(2, { state: "running", p: 0 });
     const tick = timed(2);
-    try { res.files = await api.verifyFiles(disk.id, (n, p) => tick(p, n)); set(2, { state: res.files.every((f) => f.ok) ? "done" : "error", note: undefined, eta: undefined }); }
+    try { res.files = await api.verifyFiles(disk.id, (n, p) => tick(p, n)); set(2, { state: res.files.some(api.isDamaged) ? "error" : "done", note: undefined, eta: undefined }); }
     catch (e) { if (job.stop) stopRest(2); else set(2, { state: "error", note: String(e), eta: undefined }); }
   }
   if (!job.stop && full) {
@@ -2608,7 +2615,7 @@ function healthIssues(t: Strings, d: UsbDisk): string[] {
   const r = savedHealth()[healthKey(d)]; const out: string[] = [];
   if (r?.cap && r.cap.badBytes > 0) out.push(fill(t.warnFake, { ok: (r.cap.okBytes / 1e9).toFixed(1), all: (d.sizeBytes / 1e9).toFixed(0) }));
   if (r?.speed && !r.speed.dataOk) out.push(t.warnData);
-  if (r?.files?.some((f) => !f.ok)) out.push(t.warnFiles);
+  if (r?.files?.some(api.isDamaged)) out.push(t.warnFiles);
   if ((r?.smart?.readErrors ?? 0) + (r?.smart?.writeErrors ?? 0) > 0 || (r?.smart?.wear ?? 0) >= 90) out.push(t.warnSmart);
   if (d.health && !/^(healthy|ok|)$/i.test(d.health)) out.push(fill(t.warnStatus, { s: d.health }));
   return out;
@@ -2632,7 +2639,7 @@ function WarnDot({ disk }: { disk: UsbDisk }) {
 
 function HealthResult({ res }: { res: HealthRes }) {
   const t = useT();
-  const bad = (res.cap?.badBytes ?? 0) > 0 || (res.speed && !res.speed.dataOk) || res.files?.some((f) => !f.ok) || (res.smart?.readErrors ?? 0) + (res.smart?.writeErrors ?? 0) > 0;
+  const bad = (res.cap?.badBytes ?? 0) > 0 || (res.speed && !res.speed.dataOk) || res.files?.some(api.isDamaged) || (res.smart?.readErrors ?? 0) + (res.smart?.writeErrors ?? 0) > 0;
   const slow = res.speed && res.speed.writeMbps < 15;
   return <>
     <div className={"verdict " + (bad ? "bad" : res.incomplete || res.cancelled ? "slow" : slow ? "slow" : "good")}>{bad ? t.hBad : res.cancelled ? t.hPartial : res.incomplete ? t.hIncomplete : slow ? t.hSlow : t.hGood}</div>
@@ -2646,8 +2653,10 @@ function HealthResult({ res }: { res: HealthRes }) {
     </div>
     {res.cap && !res.cap.cancelled && <p className={res.cap.badBytes > 0 ? "warn" : "ok-text"}>{res.cap.badBytes > 0 ? fill(t.capBad, { ok: (res.cap.okBytes / 1e9).toFixed(1), all: (res.cap.testedBytes / 1e9).toFixed(1) }) : fill(t.capOk, { all: (res.cap.testedBytes / 1e9).toFixed(1) })}</p>}
     {res.smart && !res.smart.supported && <p className="muted small">{t.noSmart}</p>}
-    {res.files && <p className={res.files.every((f) => f.ok) ? "ok-text" : "warn"}>{res.files.every((f) => f.ok) ? fill(t.filesOk, { n: res.files.length }) : fill(t.filesBad, { n: res.files.filter((f) => !f.ok).length })}</p>}
-    {res.files?.some((f) => !f.ok) && <ul className="small">{res.files.filter((f) => !f.ok).map((f) => <li key={f.name}>{f.name}</li>)}</ul>}
+    {res.files && (res.files.some(api.isDamaged) ? <p className="warn">{fill(t.filesBad, { n: res.files.filter(api.isDamaged).length })}</p>
+      : (res.files.some((f) => f.ok) || !res.files.length) && <p className="ok-text">{fill(t.filesOk, { n: res.files.filter((f) => f.ok).length })}</p>)}
+    {res.files?.some((f) => f.unsure) && <p className="muted small">{fill(t.filesUnsure, { n: res.files.filter((f) => f.unsure).map((f) => f.name).join(", ") })}</p>}
+    {res.files?.some(api.isDamaged) && <ul className="small">{res.files.filter(api.isDamaged).map((f) => <li key={f.name}>{f.name}</li>)}</ul>}
   </>;
 }
 
@@ -2676,6 +2685,9 @@ function HealthCheck({ disk }: { disk: UsbDisk }) {
     </div>
   );
 }
+
+/** Nieuwe uitgave met hetzelfde versienummer ("rolling"): dan zegt het nummer niets. */
+const newVer = (t: Strings, o: api.Outdated) => (o.oldVersion === o.newVersion ? t.newBuild : o.newVersion);
 
 /* ---------- Installeren vanuit de catalogus: loopt door als je wegklikt ---------- */
 type CatJob = { target: string; stick: string; ids: string[]; names: string; version: string; p: number; state: "busy" | "ok" | "error"; isUpdate: boolean; err?: string; seen?: boolean; doneAt?: number; lib?: boolean };
@@ -2728,16 +2740,19 @@ async function runInstall(catalog: Catalog, target: string, stick: string, ids: 
   const list = catalog.items.filter((i) => ids.includes(i.id));
   catJob = { target, stick, ids, names: list.map((i) => i.name).join(", "), version: list[0]?.version ?? "", p: 0, state: "busy", isUpdate };
   catPing();
-  let skipped = "";
+  let skipped = "", failed = "";
   try {
     await api.startBuild(
       { diskId: target, itemIds: ids, customIsos: [], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: useLib || offline() },
-      (p) => { if (p.step === "skipped") skipped = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catPing(); } },
+      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catPing(); } },
     );
-    // Officiële checksumbron gaf geen antwoord: dat item is niet op de stick gezet
+    // Overgeslagen of afgekeurd: niet op de stick gezet, dus daar ook de oude versie laten staan
+    const missed = new Set([...skipped.split(", "), ...failed.split(", ")]);
+    const placed = list.filter((i) => !missed.has(i.name));
+    if (isUpdate) for (const i of placed) await api.removeOld(target, i.id);
+    if (placed.length) api.addLog({ stick, action: isUpdate ? "update" : "add", detail: placed.map((i) => `${i.name} ${i.version}`).join(", ") });
+    if (failed) throw new Error(`Verification failed for ${failed}: the download does not match the official checksum or is no longer available.`);
     if (skipped) throw new Error(`Checksum source not reachable: ${skipped}`);
-    if (isUpdate) for (const i of list) await api.removeOld(target, i.id);
-    api.addLog({ stick, action: isUpdate ? "update" : "add", detail: list.map((i) => `${i.name} ${i.version}`).join(", ") });
     catJob = { ...catJob!, p: 1, state: "ok", doneAt: Date.now() };
   } catch (e) { catJob = { ...catJob!, state: "error", err: String(e), doneAt: Date.now() }; }
   catPing();

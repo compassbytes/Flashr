@@ -74,27 +74,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.1" date="2026-12-22">
+    <release version="0.2.2" date="2026-12-22">
       <description>
         <ul>
-          <li>Cancel button on every app in the catalog while it installs, and next to the progress bar at the top.</li>
-          <li xml:lang="nl">Annuleerknop bij elke app in de catalogus tijdens het installeren, en naast de voortgangsbalk bovenin.</li>
-          <li xml:lang="de">Abbrechen-Knopf bei jeder App im Katalog während der Installation und neben dem Fortschrittsbalken oben.</li>
-          <li xml:lang="fr">Bouton Annuler sur chaque app du catalogue pendant l'installation, et à côté de la barre de progression.</li>
-          <li xml:lang="es">Botón Cancelar en cada app del catálogo mientras se instala, y junto a la barra de progreso de arriba.</li>
-          <li xml:lang="it">Pulsante Annulla su ogni app del catalogo durante l'installazione e accanto alla barra di avanzamento.</li>
-          <li>Windows, pop-ups, shadows and scrollbars look cleaner and line up better.</li>
-          <li xml:lang="nl">Vensters, pop-ups, schaduwen en schuifbalken zijn netter en beter uitgelijnd.</li>
-          <li xml:lang="de">Fenster, Pop-ups, Schatten und Bildlaufleisten sind sauberer und besser ausgerichtet.</li>
-          <li xml:lang="fr">Fenêtres, pop-ups, ombres et barres de défilement plus nettes et mieux alignées.</li>
-          <li xml:lang="es">Ventanas, avisos, sombras y barras de desplazamiento más limpios y mejor alineados.</li>
-          <li xml:lang="it">Finestre, pop-up, ombre e barre di scorrimento più pulite e meglio allineate.</li>
-          <li>What's new shows the news of this version, and the catalog tells you when offline mode is off.</li>
-          <li xml:lang="nl">Wat is nieuw toont het nieuws van deze versie, en de catalogus meldt het als offline modus uit staat.</li>
-          <li xml:lang="de">Neuigkeiten zeigt diese Version, und der Katalog sagt, wenn der Offline-Modus aus ist.</li>
-          <li xml:lang="fr">Les nouveautés affichent cette version, et le catalogue indique quand le mode hors ligne est désactivé.</li>
-          <li xml:lang="es">Novedades muestra esta versión, y el catálogo avisa cuando el modo sin conexión está apagado.</li>
-          <li xml:lang="it">Le novità mostrano questa versione, e il catalogo avvisa quando la modalità offline è spenta.</li>
+          <li>Updates are now also offered for systems that keep the same file name, such as Arch, Bazzite and netboot.xyz.</li>
+          <li xml:lang="nl">Updates worden nu ook aangeboden voor systemen met een vaste bestandsnaam, zoals Arch, Bazzite en netboot.xyz.</li>
+          <li xml:lang="de">Updates gibt es jetzt auch für Systeme mit gleichbleibendem Dateinamen, etwa Arch, Bazzite und netboot.xyz.</li>
+          <li xml:lang="fr">Les mises à jour sont aussi proposées pour les systèmes au nom de fichier fixe, comme Arch, Bazzite et netboot.xyz.</li>
+          <li xml:lang="es">Ahora también hay actualizaciones para sistemas con nombre de archivo fijo, como Arch, Bazzite y netboot.xyz.</li>
+          <li xml:lang="it">Gli aggiornamenti arrivano anche per i sistemi con nome file fisso, come Arch, Bazzite e netboot.xyz.</li>
+          <li>A download that fails its check no longer stops the rest: Flashr skips it and tells you which one.</li>
+          <li xml:lang="nl">Een afgekeurde download houdt de rest niet meer tegen: Flashr slaat hem over en zegt welke het was.</li>
+          <li xml:lang="de">Ein fehlerhafter Download hält den Rest nicht mehr auf: Flashr überspringt ihn und nennt ihn.</li>
+          <li xml:lang="fr">Un téléchargement refusé ne bloque plus le reste : Flashr l'ignore et vous dit lequel.</li>
+          <li xml:lang="es">Una descarga rechazada ya no detiene el resto: Flashr la omite y te dice cuál es.</li>
+          <li xml:lang="it">Un download rifiutato non blocca più il resto: Flashr lo salta e ti dice qual è.</li>
+          <li>New versions of Hiren's BootCD PE, SystemRescue, TrueNAS and ZimaOS.</li>
+          <li xml:lang="nl">Nieuwe versies van Hiren's BootCD PE, SystemRescue, TrueNAS en ZimaOS.</li>
+          <li xml:lang="de">Neue Versionen von Hiren's BootCD PE, SystemRescue, TrueNAS und ZimaOS.</li>
+          <li xml:lang="fr">Nouvelles versions de Hiren's BootCD PE, SystemRescue, TrueNAS et ZimaOS.</li>
+          <li xml:lang="es">Nuevas versiones de Hiren's BootCD PE, SystemRescue, TrueNAS y ZimaOS.</li>
+          <li xml:lang="it">Nuove versioni di Hiren's BootCD PE, SystemRescue, TrueNAS e ZimaOS.</li>
         </ul>
       </description>
     </release>

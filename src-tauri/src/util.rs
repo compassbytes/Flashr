@@ -82,6 +82,9 @@ pub async fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex::encode(h.finalize()))
 }
 
+/// Ligt de fout alleen aan dit ene bestand (afgekeurd of niet meer te vinden)? Dan kan de rest gewoon door.
+pub fn only_this_file(e: &str) -> bool { e.starts_with("Verification failed") || e.starts_with("Download failed: HTTP status client error") }
+
 /// Downloadt `url` naar `dest`, controleert de SHA-256 tijdens het schrijven
 /// en geeft voortgang door (geschreven bytes, totaal). Bestaat `dest` al met de
 /// juiste hash, dan wordt niets gedownload.

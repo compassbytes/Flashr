@@ -1,32 +1,32 @@
 {
   "en": [
-    "Cancel button on every app in the catalog while it installs, and next to the progress bar at the top.",
-    "Windows, pop-ups, shadows and scrollbars look cleaner and line up better.",
-    "What's new shows the news of this version, and the catalog tells you when offline mode is off."
+    "Updates are now also offered for systems that keep the same file name, such as Arch, Bazzite and netboot.xyz.",
+    "A download that fails its check no longer stops the rest: Flashr skips it and tells you which one.",
+    "New versions of Hiren's BootCD PE, SystemRescue, TrueNAS and ZimaOS."
   ],
   "nl": [
-    "Annuleerknop bij elke app in de catalogus tijdens het installeren, en naast de voortgangsbalk bovenin.",
-    "Vensters, pop-ups, schaduwen en schuifbalken zijn netter en beter uitgelijnd.",
-    "Wat is nieuw toont het nieuws van deze versie, en de catalogus meldt het als offline modus uit staat."
+    "Updates worden nu ook aangeboden voor systemen met een vaste bestandsnaam, zoals Arch, Bazzite en netboot.xyz.",
+    "Een afgekeurde download houdt de rest niet meer tegen: Flashr slaat hem over en zegt welke het was.",
+    "Nieuwe versies van Hiren's BootCD PE, SystemRescue, TrueNAS en ZimaOS."
   ],
   "de": [
-    "Abbrechen-Knopf bei jeder App im Katalog während der Installation und neben dem Fortschrittsbalken oben.",
-    "Fenster, Pop-ups, Schatten und Bildlaufleisten sind sauberer und besser ausgerichtet.",
-    "Neuigkeiten zeigt diese Version, und der Katalog sagt, wenn der Offline-Modus aus ist."
+    "Updates gibt es jetzt auch für Systeme mit gleichbleibendem Dateinamen, etwa Arch, Bazzite und netboot.xyz.",
+    "Ein fehlerhafter Download hält den Rest nicht mehr auf: Flashr überspringt ihn und nennt ihn.",
+    "Neue Versionen von Hiren's BootCD PE, SystemRescue, TrueNAS und ZimaOS."
   ],
   "fr": [
-    "Bouton Annuler sur chaque app du catalogue pendant l'installation, et à côté de la barre de progression.",
-    "Fenêtres, pop-ups, ombres et barres de défilement plus nettes et mieux alignées.",
-    "Les nouveautés affichent cette version, et le catalogue indique quand le mode hors ligne est désactivé."
+    "Les mises à jour sont aussi proposées pour les systèmes au nom de fichier fixe, comme Arch, Bazzite et netboot.xyz.",
+    "Un téléchargement refusé ne bloque plus le reste : Flashr l'ignore et vous dit lequel.",
+    "Nouvelles versions de Hiren's BootCD PE, SystemRescue, TrueNAS et ZimaOS."
   ],
   "es": [
-    "Botón Cancelar en cada app del catálogo mientras se instala, y junto a la barra de progreso de arriba.",
-    "Ventanas, avisos, sombras y barras de desplazamiento más limpios y mejor alineados.",
-    "Novedades muestra esta versión, y el catálogo avisa cuando el modo sin conexión está apagado."
+    "Ahora también hay actualizaciones para sistemas con nombre de archivo fijo, como Arch, Bazzite y netboot.xyz.",
+    "Una descarga rechazada ya no detiene el resto: Flashr la omite y te dice cuál es.",
+    "Nuevas versiones de Hiren's BootCD PE, SystemRescue, TrueNAS y ZimaOS."
   ],
   "it": [
-    "Pulsante Annulla su ogni app del catalogo durante l'installazione e accanto alla barra di avanzamento.",
-    "Finestre, pop-up, ombre e barre di scorrimento più pulite e meglio allineate.",
-    "Le novità mostrano questa versione, e il catalogo avvisa quando la modalità offline è spenta."
+    "Gli aggiornamenti arrivano anche per i sistemi con nome file fisso, come Arch, Bazzite e netboot.xyz.",
+    "Un download rifiutato non blocca più il resto: Flashr lo salta e ti dice qual è.",
+    "Nuove versioni di Hiren's BootCD PE, SystemRescue, TrueNAS e ZimaOS."
   ]
 }

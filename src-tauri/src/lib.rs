@@ -88,8 +88,8 @@ async fn remove_own(disk_id: String, name: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn outdated_items(disk_id: String) -> Result<Vec<builder::Outdated>, String> {
-    builder::outdated(&disk_id).await
+async fn outdated_items(app: tauri::AppHandle, disk_id: String) -> Result<Vec<builder::Outdated>, String> {
+    builder::outdated(&disk_id, builder::auto_update(&app)).await
 }
 
 #[tauri::command]

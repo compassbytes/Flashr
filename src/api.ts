@@ -14,7 +14,9 @@ export type UsbDisk = {
   vendor?: string | null; model?: string | null; serial?: string | null; freeBytes?: number | null; health?: string | null; filesystem?: string | null; usbMbps?: number | null;
 };
 export type Outdated = { id: string; oldVersion: string; newVersion: string };
-export type FileCheck = { name: string; ok: boolean };
+/** unsure = niet te beoordelen (oudere uitgave, of de lijst van de maker was niet bereikbaar) */
+export type FileCheck = { name: string; ok: boolean; unsure?: boolean };
+export const isDamaged = (f: FileCheck) => !f.ok && !f.unsure;
 export type SpeedResult = { writeMbps: number; readMbps: number; dataOk: boolean };
 export type Progress = { disk?: string; step: string; state: "running" | "done" | "skipped" | "error"; progress: number; message: string };
 export type BuildRequest = {
@@ -107,11 +109,11 @@ export async function openLink(url: string) {
   await openUrl(url);
 }
 
-export type Prefetched = { dir: string; windows: string[]; skipped: string[] };
+export type Prefetched = { dir: string; windows: string[]; skipped: string[]; failed: string[] };
 export type PrefetchP = { progress: number; message: string; done: number; total: number };
 /** Meerdere sticks: alles één keer downloaden en controleren op de pc. */
 export async function prefetch(ids: string[], windows: NonNullable<BuildRequest["windows"]>, keep: boolean, onP: (p: PrefetchP) => void): Promise<Prefetched> {
-  if (isDemo) { const total = 6e9; for (let i = 1; i <= 30; i++) { await sleep(130); onP({ progress: i / 30, message: "Ubuntu 26.04.1 (1 of 1)", done: total * i / 30, total }); } return { dir: "demo", windows: windows.map((w) => w.label + ".iso"), skipped: [] }; }
+  if (isDemo) { const total = 6e9; for (let i = 1; i <= 30; i++) { await sleep(130); onP({ progress: i / 30, message: "Ubuntu 26.04.1 (1 of 1)", done: total * i / 30, total }); } return { dir: "demo", windows: windows.map((w) => w.label + ".iso"), skipped: [], failed: [] }; }
   const un = await listen<PrefetchP>("prefetch-progress", (e) => onP(e.payload));
   try { return await invoke("prefetch", { ids, windows, keep }); } finally { un(); }
 }

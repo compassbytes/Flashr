@@ -134,6 +134,8 @@ impl Item {
         if !p.exists() && self.bootable() && legacy.exists() { legacy } else { p }
     }
     pub fn path_on(&self, root: &std::path::Path) -> std::path::PathBuf { self.file_on(root, &self.file) }
+    /// Vast controlegetal in de catalogus (anders komt het van de lijst van de maker).
+    pub fn fixed_sha(&self) -> bool { is_sha(&self.sha256) }
     pub fn bootable(&self) -> bool { !self.dir().starts_with("Drivers/") }
 }
 
@@ -184,27 +186,43 @@ async fn fetch_list(url: &str) -> Result<String, String> {
     Err(last)
 }
 
+fn is_sha(s: &str) -> bool { s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()) }
+
+/// Controlegetal van dit bestand uit een officiële lijst, of uit een bestand met alleen de hash.
+fn sha_in(txt: &str, file: &str) -> Option<String> {
+    for l in txt.lines().map(str::trim) {
+        if !l.split(|c: char| c.is_whitespace() || c == '*' || c == '(' || c == ')').any(|w| w == file) { continue; }
+        if let Some(h) = l.split(|c: char| !c.is_ascii_hexdigit()).find(|w| is_sha(w)) { return Some(h.to_lowercase()); }
+    }
+    txt.split_whitespace().find(|w| is_sha(w)).filter(|_| txt.lines().filter(|l| !l.trim().is_empty()).count() == 1).map(str::to_lowercase)
+}
+
+/// Controlegetal van de nieuwste uitgave volgens de maker: één korte poging, None als dat niet lukt.
+pub async fn latest_sha(item: &Item) -> Option<String> {
+    static TRIED: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> = std::sync::Mutex::new(None);
+    let url = item.sha256_url.as_deref().filter(|u| u.starts_with("https://"))?;
+    if let Some(t) = SHA_LISTS.lock().unwrap().as_ref().and_then(|m| m.get(url).cloned()) { return sha_in(&t, &item.file); }
+    {
+        // Pas geprobeerd en geen antwoord: niet bij elke klik opnieuw wachten
+        let mut g = TRIED.lock().unwrap();
+        let m = g.get_or_insert_with(Default::default);
+        if m.get(url).is_some_and(|t| t.elapsed().as_secs() < 600) { return None; }
+        m.insert(url.to_string(), std::time::Instant::now());
+    }
+    let client = reqwest::Client::builder().referer(false).user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(5)).build().ok()?;
+    let txt = client.get(url).send().await.ok()?.error_for_status().ok()?.text().await.ok()?;
+    SHA_LISTS.lock().unwrap().get_or_insert_with(Default::default).insert(url.to_string(), txt.clone());
+    sha_in(&txt, &item.file)
+}
+
 pub async fn resolve_sha(item: &mut Item) -> Result<(), String> {
-    let is_sha = |s: &str| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit());
     if is_sha(&item.sha256) { return Ok(()); }
     let url = item.sha256_url.clone().filter(|u| u.starts_with("https://")).ok_or(format!("No checksum known for {}.", item.name))?;
     let host = url.trim_start_matches("https://").split('/').next().unwrap_or_default().to_string();
     let txt = fetch_list(&url).await
         .map_err(|why| format!("{SOURCE_DOWN}: the official checksum list for {} ({host}) did not answer ({why}).", item.name))?;
-    for line in txt.lines() {
-        let l = line.trim();
-        let names_file = l.split(|c: char| c.is_whitespace() || c == '*' || c == '(' || c == ')').any(|w| w == item.file);
-        if !names_file { continue; }
-        if let Some(h) = l.split(|c: char| !c.is_ascii_hexdigit()).find(|w| is_sha(w)) {
-            item.sha256 = h.to_lowercase();
-            return Ok(());
-        }
-    }
-    // Eén-regelig .sha256-bestand met alleen de hash
-    if let Some(h) = txt.split_whitespace().find(|w| is_sha(w)).filter(|_| txt.lines().filter(|l| !l.trim().is_empty()).count() == 1) {
-        item.sha256 = h.to_lowercase();
-        return Ok(());
-    }
+    if let Some(h) = sha_in(&txt, &item.file) { item.sha256 = h; return Ok(()); }
     Err(format!("{SOURCE_DOWN}: the official checksum list ({host}) does not mention {} yet.", item.file))
 }
 

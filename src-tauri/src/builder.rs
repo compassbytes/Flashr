@@ -212,6 +212,8 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     let plan = st.plan.take().ok_or_else(|| "internal".to_string())?.await
         .unwrap_or_else(|_| Err("The download stopped unexpectedly.".into()));
     let (owned, skipped) = plan.map_err(|e| fail(&mut r, "downloads", e))?;
+    // Afgekeurde of verdwenen downloads: melden en overslaan, de rest gaat gewoon door
+    let mut failed: Vec<(String, String)> = vec![];
     let items: Vec<&catalog::Item> = owned.iter().collect();
     // Vooraf controleren: past het, en kan het bestandssysteem zulke grote bestanden aan?
     {
@@ -260,6 +262,11 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
             };
             staged.push(got.unwrap_or_else(|| Err("The download stopped unexpectedly.".into())).map_err(|e| fail(&mut r, "downloads", e))?);
         }
+        // Is er niets gelukt, dan is het een gewone fout met de reden erbij
+        if let Some(Staged::Failed { why, .. }) = staged.first() {
+            if req.custom_isos.is_empty() && staged.iter().all(|s| matches!(s, Staged::Failed { .. })) { let e = why.clone(); return Err(fail(&mut r, "downloads", e)); }
+        }
+        let from: Vec<FileEntry> = src_root.as_deref().map(read_manifest_files).unwrap_or_default();
         let mut written = 0usize;
         for (n, got) in staged.into_iter().enumerate() {
             match got {
@@ -273,10 +280,20 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                     if ours { st.forget(&p); }
                     written += 1;
                 }
+                Staged::Failed { item, .. } => failed.push((item.id, item.name)),
                 Staged::Item { item, path, ours } => {
                     let dest = item.path_on(&root);
                     let name = format!("{} {} ({} of {})", item.name, item.version, n + 1, jobs);
-                    put_on_stick(&mut r, &path, &dest, &item.sha256, &name, src_root.is_none(), |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    let mut entry = FileEntry::new(&item);
+                    if src_root.is_some() {
+                        // Klonen: de bron kan een oudere uitgave zijn, dan geldt het controlegetal van die uitgave
+                        entry = from.iter().find(|e| e.file == item.file).cloned().unwrap_or(FileEntry { sha256: String::new(), added: 0, ..entry });
+                        let fixed = cat.items.iter().any(|c| c.id == item.id && c.fixed_sha());
+                        if entry.sha256.is_empty() && !entry.stale && entry.version == item.version && fixed { entry.sha256 = item.sha256.clone(); }
+                    }
+                    let got = put_on_stick(&mut r, &path, &dest, &entry.sha256, &name, src_root.is_none(), |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    if entry.sha256.is_empty() && got.eq_ignore_ascii_case(&item.sha256) { entry.sha256 = got; }
+                    stamp_file(&root, entry);
                     // Offline modus uit: de kopie op de pc meteen weg, ruimte vrij
                     if ours { st.forget(&path); }
                     written += 1;
@@ -285,6 +302,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
         }
         r.send("downloads", "done", 1.0, format!("{written} file(s) verified with SHA-256"));
     }
+    let items: Vec<&catalog::Item> = items.into_iter().filter(|i| !failed.iter().any(|(id, _)| *id == i.id)).collect();
     drop(st);
 
     // 5. Eigen ISO's kopiëren
@@ -355,6 +373,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
         return Err(fail(&mut r, "finish", format!("Some files are not on the stick: {}", missing.join(", "))));
     }
     if !skipped.is_empty() { r.send("skipped", "done", 1.0, skipped.join(", ")); }
+    if !failed.is_empty() { r.send("failed", "done", 1.0, failed.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")); }
     r.send("finish", "done", 1.0, "Ready to boot");
     Ok(())
 }
@@ -365,6 +384,8 @@ enum Staged {
     Win { label: String, path: Option<PathBuf>, ours: bool },
     /// ours = tijdelijke kopie, na de controle op de stick weghalen
     Item { item: catalog::Item, path: PathBuf, ours: bool },
+    /// Download afgekeurd of niet meer te vinden bij de maker
+    Failed { item: catalog::Item, why: String },
 }
 
 type Plan = Result<(Vec<catalog::Item>, Vec<String>), String>;
@@ -417,6 +438,8 @@ impl Stager {
             for mut it in items {
                 match resolve_offline(&app, &mut it).await {
                     Ok(()) => kept.push(it),
+                    // Klonen leest van de bronstick en heeft de lijst van de maker niet nodig
+                    Err(_) if src_root.is_some() => kept.push(it),
                     Err(e) if e.starts_with(catalog::SOURCE_DOWN) => skipped.push(it.name.clone()),
                     Err(e) => { let _ = plan_tx.send(Err(e)); return; }
                 }
@@ -472,7 +495,11 @@ impl Stager {
                     Ok((p, ours))
                 }.await;
                 base += it.size_bytes; done.store(base, Ordering::Relaxed);
-                let msg = staged.map(|(path, ours)| Staged::Item { item: it, path, ours });
+                let msg = match staged {
+                    Ok((path, ours)) => Ok(Staged::Item { item: it, path, ours }),
+                    Err(why) if crate::util::only_this_file(&why) => Ok(Staged::Failed { item: it, why }),
+                    Err(e) => Err(e),
+                };
                 let stop = msg.is_err();
                 if tx.send(msg).await.is_err() || stop { return; }
             }
@@ -500,7 +527,7 @@ impl Drop for Stager {
 }
 
 /// Kopieert van de pc naar de stick, controleert de bron onderweg en leest daarna de stick terug (SHA-256).
-async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, name: &str, own_src: bool, bar: impl Fn(f64) -> f64) -> Result<(), String> {
+async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, name: &str, own_src: bool, bar: impl Fn(f64) -> f64) -> Result<String, String> {
     let src_sha = {
         let mut cb = |d: u64, t: u64| r.send("downloads", "running", bar(0.85 * d as f64 / t.max(1) as f64), format!("{name} · PC → stick · {} of {} GB", gb(d), gb(t)));
         crate::util::copy_hashed(src, dest, &mut cb).await?
@@ -534,7 +561,7 @@ async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, nam
         let _ = std::fs::remove_file(dest);
         return Err(format!("{name} did not arrive intact on the stick (read-back check failed). Try again, or try another stick or USB port."));
     }
-    Ok(())
+    Ok(got)
 }
 
 fn fail(r: &mut Reporter, step: &'static str, e: String) -> String {
@@ -866,18 +893,29 @@ pub async fn persist_set(disk_id: &str, id: &str, gb: u32) -> Result<(), String>
 
 /// Bestanden op de stick met hun versie. Oude versies blijven bekend zolang het bestand er staat,
 /// zodat Flashr kan melden dat er een update is.
-fn manifest_files(root: &Path, cat: &catalog::Catalog) -> Vec<serde_json::Value> {
-    let mut out: Vec<serde_json::Value> = read_manifest_files(root)
+/// Een bekend bestand houdt zijn versie en controlegetal: die veranderen alleen bij het echt schrijven.
+fn manifest_files(root: &Path, cat: &catalog::Catalog) -> Vec<FileEntry> {
+    let mut out: Vec<FileEntry> = read_manifest_files(root)
         .into_iter()
-        .filter(|e| entry_path(root, cat, &e.id, &e.file).exists() && !cat.items.iter().any(|i| i.file == e.file))
-        .map(|e| serde_json::json!({ "id": e.id, "version": e.version, "file": e.file }))
+        .filter(|e| entry_path(root, cat, &e.id, &e.file).exists())
         .collect();
     for i in &cat.items {
-        if i.path_on(&root).exists() {
-            out.push(serde_json::json!({ "id": i.id, "version": i.version, "file": i.file }));
+        if i.path_on(root).exists() && !out.iter().any(|e| e.file == i.file) {
+            out.push(FileEntry { sha256: String::new(), added: 0, ..FileEntry::new(i) });
         }
     }
     out
+}
+
+/// Vastleggen welke uitgave er nu op de stick staat.
+fn stamp_file(root: &Path, entry: FileEntry) {
+    let p = root.join("flashr.json");
+    let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let mut files = read_manifest_files(root);
+    files.retain(|e| e.file != entry.file);
+    files.push(entry);
+    m["files"] = serde_json::json!(files);
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default());
 }
 
 fn entry_path(root: &Path, cat: &catalog::Catalog, id: &str, file: &str) -> PathBuf {
@@ -887,8 +925,43 @@ fn entry_path(root: &Path, cat: &catalog::Catalog, id: &str, file: &str) -> Path
     }
 }
 
-#[derive(Deserialize)]
-pub(crate) struct FileEntry { pub id: String, pub version: String, pub file: String }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct FileEntry {
+    pub id: String,
+    pub version: String,
+    pub file: String,
+    /// Controlegetal van het bestand op de stick; leeg = onbekend (sticks van voor 0.2.2).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sha256: String,
+    /// Wanneer het op de stick kwam (seconden sinds 1970); 0 = onbekend.
+    #[serde(default)]
+    pub added: u64,
+    /// De bestandscontrole vond een andere uitgave dan de nieuwste.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
+}
+
+impl FileEntry {
+    fn new(i: &catalog::Item) -> Self {
+        FileEntry { id: i.id.clone(), version: i.version.clone(), file: i.file.clone(), sha256: i.sha256.to_lowercase(), added: now(), stale: false }
+    }
+}
+
+fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+
+/// Systemen zonder versienummer krijgen soms elke dag een nieuwe uitgave: pas na zoveel seconden een update melden.
+const ROLLING_WAIT: u64 = 14 * 24 * 3600;
+
+/// Is het bestand op de stick ouder dan de catalogus, bij dezelfde bestandsnaam?
+/// `latest` = controlegetal van nu, None = niet te bepalen.
+fn same_name_outdated(e: &FileEntry, i: &catalog::Item, latest: Option<&str>, now: u64) -> bool {
+    if e.stale || e.version != i.version { return true; }
+    if e.sha256.is_empty() { return false; }
+    match latest {
+        Some(l) if !l.eq_ignore_ascii_case(&e.sha256) => i.fixed_sha() || now.saturating_sub(e.added) >= ROLLING_WAIT,
+        _ => false,
+    }
+}
 
 pub(crate) fn read_manifest_files(root: &Path) -> Vec<FileEntry> {
     let Ok(text) = std::fs::read_to_string(root.join("flashr.json")) else { return vec![] };
@@ -901,13 +974,26 @@ pub(crate) fn read_manifest_files(root: &Path) -> Vec<FileEntry> {
 pub struct Outdated { pub id: String, pub old_version: String, pub new_version: String }
 
 /// Welke items staan in een oudere versie op de stick dan in de catalogus?
-pub async fn outdated(disk_id: &str) -> Result<Vec<Outdated>, String> {
+/// `online` = ook bij de makers kijken of er een nieuwe uitgave is van systemen zonder versienummer.
+pub async fn outdated(disk_id: &str, online: bool) -> Result<Vec<Outdated>, String> {
     let Some(root) = mount_of(disk_id).await? else { return Ok(vec![]) };
     let cat = catalog::load();
     let mut out = vec![];
-    for e in read_manifest_files(&root) {
-        if let Some(i) = cat.items.iter().find(|i| i.id == e.id) {
-            if i.file != e.file && i.path_on(&root).with_file_name(&e.file).exists() && !out.iter().any(|o: &Outdated| o.id == e.id) {
+    let entries = read_manifest_files(&root);
+    let t = now();
+    // Alleen vragen stellen waar het antwoord iets uitmaakt, en alles tegelijk
+    let ask = entries.iter().filter_map(|e| cat.items.iter().find(|i| i.id == e.id && i.file == e.file && !i.fixed_sha())
+        .filter(|_| online && !e.sha256.is_empty() && t.saturating_sub(e.added) >= ROLLING_WAIT));
+    let latest: std::collections::HashMap<String, String> = futures_util::future::join_all(ask.map(|i| async move { catalog::latest_sha(i).await.map(|s| (i.id.clone(), s)) }))
+        .await.into_iter().flatten().collect();
+    for e in entries {
+        // Zelf opgehaalde ISO's (Windows, Kali Live) kan Flashr niet bijwerken
+        if let Some(i) = cat.items.iter().find(|i| i.id == e.id && i.manual.is_none()) {
+            let old = if i.file == e.file {
+                let now_sha = if i.fixed_sha() { Some(i.sha256.as_str()) } else { latest.get(&i.id).map(String::as_str) };
+                i.path_on(&root).exists() && same_name_outdated(&e, i, now_sha, t)
+            } else { i.path_on(&root).with_file_name(&e.file).exists() };
+            if old && !out.iter().any(|o: &Outdated| o.id == e.id) {
                 out.push(Outdated { id: e.id, old_version: e.version, new_version: i.version.clone() });
             }
         }
@@ -930,14 +1016,24 @@ pub async fn remove_old(disk_id: &str, item_id: &str) -> Result<(), String> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FileCheck { pub name: String, pub ok: bool }
+pub struct FileCheck {
+    pub name: String,
+    pub ok: bool,
+    /// Niet te beoordelen: een oudere uitgave, of de lijst van de maker was niet bereikbaar.
+    pub unsure: bool,
+}
 
 /// Controleert alle catalogusbestanden op de stick opnieuw met hun SHA-256.
 pub async fn verify(app: AppHandle, disk_id: &str) -> Result<Vec<FileCheck>, String> {
     let root = stick_root(disk_id).await?;
     let cat = catalog::load();
     let mut owned: Vec<catalog::Item> = cat.items.iter().filter(|i| i.manual.is_none() && i.path_on(&root).exists()).cloned().collect();
-    for it in owned.iter_mut() { let _ = catalog::resolve_sha(it).await; }
+    let known = read_manifest_files(&root);
+    let entry = |i: &catalog::Item| known.iter().find(|e| e.file == i.file);
+    for it in owned.iter_mut() {
+        // Controlegetal van het schrijven bekend: dan is de lijst van de maker niet nodig
+        if entry(it).is_none_or(|e| e.sha256.is_empty()) { let _ = catalog::resolve_sha(it).await; }
+    }
     let items: Vec<&catalog::Item> = owned.iter().collect();
     let mut out = vec![];
     use sha2::{Digest, Sha256};
@@ -967,9 +1063,23 @@ pub async fn verify(app: AppHandle, disk_id: &str) -> Result<Vec<FileCheck>, Str
             }
             Err(_) => String::new(),
         };
-        out.push(FileCheck { name: format!("{} {}", i.name, i.version), ok: got.eq_ignore_ascii_case(&i.sha256) });
+        let e = entry(i).cloned().unwrap_or(FileEntry { sha256: String::new(), added: 0, ..FileEntry::new(i) });
+        let name = format!("{} {}", i.name, e.version);
+        let (ok, unsure) = judge(&e, i, cat.items.iter().any(|c| c.id == i.id && c.fixed_sha()), &got);
+        if ok && e.sha256.is_empty() { stamp_file(&root, FileEntry { version: i.version.clone(), sha256: got, stale: false, ..e }); }
+        // Andere uitgave dan de nieuwste: vanaf nu als update aanbieden
+        else if unsure && !i.sha256.is_empty() && !e.stale { stamp_file(&root, FileEntry { stale: true, ..e }); }
+        out.push(FileCheck { name, ok, unsure });
     }
     Ok(out)
+}
+
+/// Uitslag van de bestandscontrole: (goed, niet te beoordelen). `fixed` = vast controlegetal in de catalogus.
+fn judge(e: &FileEntry, i: &catalog::Item, fixed: bool, got: &str) -> (bool, bool) {
+    if got.is_empty() { return (false, false); }
+    if !e.sha256.is_empty() { return (got.eq_ignore_ascii_case(&e.sha256), false); }
+    if got.eq_ignore_ascii_case(&i.sha256) { return (true, false); }
+    (false, i.sha256.is_empty() || !fixed || e.version != i.version)
 }
 
 #[derive(Serialize)]
@@ -1042,7 +1152,13 @@ pub struct LibraryFile { pub id: Option<String>, pub file: String, pub size_byte
 /// Vooruit downloaden naar de offline map (zonder stick). Controleert elke download met de officiële checksum.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Prefetched { pub dir: String, pub windows: Vec<String>, pub skipped: Vec<String> }
+pub struct Prefetched {
+    pub dir: String,
+    pub windows: Vec<String>,
+    pub skipped: Vec<String>,
+    /// Id's van afgekeurde of verdwenen downloads
+    pub failed: Vec<String>,
+}
 
 fn multi_dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(cache_dir(app)?.join("multi")) }
 
@@ -1072,6 +1188,8 @@ pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, k
     let mut before = 0u64;
     let mut last = std::time::Instant::now();
     let mut win_paths = vec![];
+    let mut failed = vec![];
+    let mut why = String::new();
     // Offline modus aan: Windows blijft in de offline map, anders tijdelijke map
     let win_dir = if keep { dir.clone() } else { multi_dir(&app)?.join("win") };
     for w in &windows {
@@ -1086,14 +1204,19 @@ pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, k
         let label = format!("{} {} ({} of {})", it.name, it.version, n + 1, items.len());
         // Al goed in de offline map: niet opnieuw downloaden
         if keep && library_has(&dir, it, |m| emit((before as f64) / total.max(1) as f64, m, before, total)).await { before += it.size_bytes; continue; }
-        crate::util::download_verified(&it.url, &it.sha256, &dest, |d, _| {
+        let res = crate::util::download_verified(&it.url, &it.sha256, &dest, |d, _| {
             if last.elapsed().as_millis() > 300 { last = std::time::Instant::now(); emit((before + d) as f64 / total.max(1) as f64, label.clone(), before + d, total); }
-        }).await?;
+        }).await;
+        match res {
+            Err(e) if crate::util::only_this_file(&e) => { failed.push(it.id.clone()); why = e; before += it.size_bytes; continue; }
+            r => r?,
+        }
         if keep { let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256); }
         before += it.size_bytes;
     }
+    if !failed.is_empty() && failed.len() == items.len() && windows.is_empty() { return Err(why); }
     emit(1.0, "Downloaded and checked".into(), total, total);
-    Ok(Prefetched { dir: dir.to_string_lossy().to_string(), windows: win_paths, skipped })
+    Ok(Prefetched { dir: dir.to_string_lossy().to_string(), windows: win_paths, skipped, failed })
 }
 
 /// Tijdelijke downloads van meerdere sticks weghalen (de bibliotheek blijft).
@@ -1115,21 +1238,26 @@ pub async fn library_fetch(app: AppHandle, ids: Vec<String>) -> Result<(), Strin
     crate::util::ensure_room(&dir, need).await?;
     let mut before = 0u64;
     let mut last = std::time::Instant::now();
+    let mut failed = vec![];
     for it in &items {
         // Al (goed) in de offline map: overslaan
         let a2 = app.clone(); let nm = it.name.clone();
         if library_has(&dir, it, move |n| { let _ = a2.emit("lib-progress", serde_json::json!({ "progress": 0.0, "message": n })); let _ = &nm; }).await { before += it.size_bytes; continue; }
-        crate::util::download_verified(&it.url, &it.sha256, &dir.join(&it.file), |d, _| {
+        let res = crate::util::download_verified(&it.url, &it.sha256, &dir.join(&it.file), |d, _| {
             if last.elapsed().as_millis() > 400 {
                 last = std::time::Instant::now();
                 let _ = app.emit("lib-progress", serde_json::json!({ "progress": (before + d) as f64 / total as f64, "message": it.name }));
             }
-        }).await?;
+        }).await;
+        match res {
+            Err(e) if crate::util::only_this_file(&e) => { failed.push(e); before += it.size_bytes; continue; }
+            r => r?,
+        }
         // Checksum ernaast bewaren, zodat de controle later ook zonder internet werkt
         let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256);
         before += it.size_bytes;
     }
-    Ok(())
+    if failed.is_empty() { Ok(()) } else { Err(failed.join(" ")) }
 }
 
 /// Staat dit item al compleet en goed in de offline map? Met controlegetal ernaast = meteen ja.
@@ -1336,4 +1464,75 @@ async fn netserver_put(app: &AppHandle, root: &Path, cat: &catalog::Catalog) -> 
     let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
     m["netserver"] = serde_json::json!(n.version);
     std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    fn item(id: &str) -> catalog::Item { catalog::load().items.into_iter().find(|i| i.id == id).unwrap() }
+    fn put(root: &Path, i: &catalog::Item) { let p = i.path_on(root); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, b"x").unwrap(); }
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn same_name() {
+        let (arch, boot) = (item("arch"), item("bootrepair"));
+        let e = FileEntry { sha256: A.into(), added: 1000, ..FileEntry::new(&arch) };
+        let later = 1000 + ROLLING_WAIT;
+        assert!(same_name_outdated(&e, &arch, Some(B), later));
+        assert!(!same_name_outdated(&e, &arch, Some(B), later - 1));
+        assert!(!same_name_outdated(&e, &arch, Some(A), later));
+        assert!(!same_name_outdated(&e, &arch, None, later));
+        let e = FileEntry { sha256: A.into(), added: 1000, ..FileEntry::new(&boot) };
+        assert!(same_name_outdated(&e, &boot, Some(&boot.sha256), 1000));
+        assert!(!same_name_outdated(&FileEntry::new(&boot), &boot, Some(&boot.sha256), 1000));
+        assert!(same_name_outdated(&FileEntry { version: "old".into(), sha256: String::new(), ..e }, &boot, None, 0));
+    }
+
+    #[test]
+    fn check_result() {
+        let mut arch = item("arch");
+        let e = FileEntry { sha256: String::new(), ..FileEntry::new(&arch) };
+        assert_eq!(judge(&e, &arch, false, A), (false, true));
+        arch.sha256 = B.into();
+        assert_eq!(judge(&e, &arch, false, A), (false, true));
+        assert_eq!(judge(&e, &arch, false, B), (true, false));
+        assert_eq!(judge(&FileEntry { sha256: A.into(), ..e.clone() }, &arch, false, A), (true, false));
+        assert_eq!(judge(&FileEntry { sha256: A.into(), ..e }, &arch, false, B), (false, false));
+        let boot = item("bootrepair");
+        assert_eq!(judge(&FileEntry { sha256: String::new(), ..FileEntry::new(&boot) }, &boot, true, A), (false, false));
+    }
+
+    /// Een oude stick houdt zijn versie, ook als het menu opnieuw geschreven wordt; pas na het schrijven verandert die.
+    #[test]
+    fn manifest_keeps_version() {
+        let root = std::env::temp_dir().join(format!("flashr-manifest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let (cat, boot) = (catalog::load(), item("bootrepair"));
+        put(&root, &boot);
+        let old = serde_json::json!({ "style": "dark", "files": [{ "id": boot.id, "version": "old", "file": boot.file }] });
+        std::fs::write(root.join("flashr.json"), old.to_string()).unwrap();
+        write_config(&root, &cat).unwrap();
+        let f = read_manifest_files(&root);
+        assert_eq!((f.len(), f[0].version.as_str(), f[0].sha256.as_str()), (1, "old", ""));
+        stamp_file(&root, FileEntry::new(&boot));
+        write_config(&root, &cat).unwrap();
+        let f = read_manifest_files(&root);
+        assert_eq!((f.len(), &f[0].version, &f[0].sha256), (1, &boot.version, &boot.sha256));
+        assert_eq!(stick_style(&root), "dark");
+        std::fs::remove_file(boot.path_on(&root)).unwrap();
+        write_config(&root, &cat).unwrap();
+        assert!(read_manifest_files(&root).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn skip_only_bad_files() {
+        assert!(crate::util::only_this_file("Verification failed for x"));
+        assert!(crate::util::only_this_file("Download failed: HTTP status client error (404 Not Found) for url (https://x)"));
+        assert!(!crate::util::only_this_file("Connection lost: x"));
+        assert!(!crate::util::only_this_file("Not enough space on this PC"));
+    }
 }
