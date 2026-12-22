@@ -16,7 +16,7 @@ Use the problem form under [Issues](https://github.com/compassbytes/Flashr/issue
 Good to know:
 
 - Texts in the app are in six languages in `src/i18n.ts`. Add new texts in all six; a rough translation is fine if you say so.
-- `npm run demo` builds the screens as one HTML file in `dist-demo`, without writing to a stick.
+- `npm run dev` shows the screens in your browser with example data, without writing to a stick.
 - Many code comments are in Dutch. English is fine for new ones.
 
 ## Add a system or tool to the catalog

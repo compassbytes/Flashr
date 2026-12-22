@@ -248,7 +248,7 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
       }).catch(() => { if (alive) setStatus(t.spNoCheck); }),
       new Promise((r) => setTimeout(r, 7000)),
     ]);
-    // Update niet hier installeren: de app zelf vraagt "Nu bijwerken" of "Later" (wens gebruiker)
+    // Update niet hier installeren: de app zelf vraagt "Nu bijwerken" of "Later"
     const doUpdate = async () => { const u = found as api.AppUpdate | null; if (u && alive) api.updateLater(u); };
     Promise.all([minWait, check]).then(doUpdate).then(() => setTimeout(() => {
       if (!alive) return;

@@ -1,4 +1,4 @@
-"""Doneer-QR (buymeacoffee.com/compassbytes) in de stijl van Compassie's eigen QR:
+"""Doneer-QR (buymeacoffee.com/compassbytes) in de stijl van Compassbytes:
 ronde stippen, afgeronde hoekblokken, Compassbytes-logo in het midden. Transparant, geen jpg.
 draw(img, x, y, size, color) tekent hem in een PIL-afbeelding; als script schrijft hij een SVG."""
 import json, base64, sys
