@@ -9,6 +9,8 @@
 
 Flashr makes a bootable USB stick with several operating systems and rescue tools on it. Pick a stick, choose systems from the catalog, and boot any PC from one clean menu.
 
+<p align="center"><img src="docs/screenshots/home.png" alt="The Flashr home page with your sticks" width="820"></p>
+
 - **Multiboot:** many Linux, server and rescue systems on one stick, plus your own ISO files. Your other files can stay on the same stick.
 - **Checked downloads:** files come from their official sources, and Flashr reads them back from the stick to compare the SHA-256 checksum.
 - **Stick care:** health check, cloning, wiping and updating.
