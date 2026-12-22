@@ -18,7 +18,7 @@
   },
   "netserver": {
     "version": "1.4",
-    "url": "https://flashr.compassbytes.com/downloads/flashr-netserver-1.4.iso",
+    "url": "https://github.com/compassbytes/Flashr/releases/download/netserver-1.4/flashr-netserver-1.4.iso",
     "sha256": "b7935dbb6759a30f9084cbfda6d63ccd18f252faa0e7211670d4918a398abdf3",
     "file": "flashr-netserver-1.4.iso"
   },
