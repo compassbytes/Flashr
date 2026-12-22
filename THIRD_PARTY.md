@@ -7,7 +7,7 @@ These files are included in the repository:
 | Part | Location | License | Source |
 |---|---|---|---|
 | iPXE | `src-tauri/netboot/ipxe.efi`, `snponly.efi`, `undionly.kpxe`, `ipxe.lkrn` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe (commit `48684`), start script `src-tauri/netboot/embed.ipxe`, settings `netboot-image/ipxe-config/` |
-| iPXE signed for Secure Boot Location: | `src-tauri/netboot/sb/snponly.efi` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe/releases, unchanged from `ipxeboot.tar.gz` |
+| iPXE signed for Secure Boot v2.0.0 | `src-tauri/netboot/sb/snponly.efi` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe/releases, unchanged from `ipxeboot.tar.gz` |
 | shim (signed by Microsoft for iPXE) | `src-tauri/netboot/sb/shimx64.efi` | BSD-2-Clause | https://github.com/ipxe/shim, unchanged from `ipxeboot.tar.gz` |
 | wimboot 2.9.0 | `src-tauri/netboot/wimboot` | GPL-2.0-or-later | https://github.com/ipxe/wimboot |
 | GNU GRUB | `src-tauri/netboot/grubx64.efi`, `core.0` | GPL-3.0-or-later | https://www.gnu.org/software/grub/, start scripts `src-tauri/netboot/early-*.cfg` |
