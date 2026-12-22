@@ -35,7 +35,7 @@ export function FlowShape({ page }: { page: string }) {
       const d = outline(size.w, size.h, p.y);
       path.setAttribute("d", d);
       // Dezelfde vorm voor de grauwsluier achter een venster (alleen als hij stilstaat)
-      if (p.y === to) el.parentElement!.style.setProperty("--shape", `path("${d}")`);
+      if (p.y === to) el.parentElement!.style.setProperty("--shape", `path("${d}M0 128A44 44 0 0 1 88 128V${size.h - 44}A44 44 0 0 1 0 ${size.h - 44}Z")`);
     };
     cancelAnimationFrame(p.raf);
     // Andere grootte of eerste keer: meteen goed zetten; andere pagina: verend erheen

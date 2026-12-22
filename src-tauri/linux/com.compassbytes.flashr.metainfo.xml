@@ -74,27 +74,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.0" date="2026-12-22">
+    <release version="0.2.1" date="2026-12-22">
       <description>
         <ul>
-          <li>New look for the whole app, with a new start screen, a 3D stick and your stick profiles on the home page.</li>
-          <li xml:lang="nl">Nieuwe vormgeving voor de hele app, met een nieuw opstartscherm, een 3D-stick en je stickprofielen op Home.</li>
-          <li xml:lang="de">Neues Aussehen für die ganze App, mit neuem Startbildschirm, 3D-Stick und deinen Stick-Profilen auf der Startseite.</li>
-          <li xml:lang="fr">Nouveau style pour toute l'application, avec un nouvel écran de démarrage, une clé en 3D et vos profils de clés sur l'accueil.</li>
-          <li xml:lang="es">Nuevo aspecto para toda la app, con nueva pantalla de inicio, una memoria en 3D y tus perfiles en la página principal.</li>
-          <li xml:lang="it">Nuovo aspetto per tutta l'app, con una nuova schermata di avvio, una chiavetta 3D e i tuoi profili nella pagina iniziale.</li>
-          <li>New boot menu with separate cards in Light, Graphite and Navy. Update your stick to get it.</li>
-          <li xml:lang="nl">Nieuw bootmenu met losse vakjes in Licht, Grafiet en Navy. Werk je stick bij om het te krijgen.</li>
-          <li xml:lang="de">Neues Bootmenü mit einzelnen Karten in Hell, Graphit und Navy. Aktualisiere deinen Stick, um es zu bekommen.</li>
-          <li xml:lang="fr">Nouveau menu de démarrage en cartes séparées : Clair, Graphite et Navy. Mettez votre clé à jour pour l'obtenir.</li>
-          <li xml:lang="es">Nuevo menú de arranque con tarjetas separadas en Claro, Grafito y Navy. Actualiza tu memoria para tenerlo.</li>
-          <li xml:lang="it">Nuovo menu di avvio a schede separate in Chiaro, Grafite e Navy. Aggiorna la chiavetta per averlo.</li>
-          <li>The network menu, the Windows installer and the page in Linux software stores match the new look.</li>
-          <li xml:lang="nl">Het netwerkmenu, de Windows-installer en de pagina in Linux-softwarewinkels hebben dezelfde stijl.</li>
-          <li xml:lang="de">Das Netzwerkmenü, der Windows-Installer und die Seite in Linux-Softwarezentren haben denselben Stil.</li>
-          <li xml:lang="fr">Le menu réseau, l'installateur Windows et la page des logithèques Linux ont le même style.</li>
-          <li xml:lang="es">El menú de red, el instalador de Windows y la página en las tiendas de software de Linux tienen el mismo estilo.</li>
-          <li xml:lang="it">Il menu di rete, l'installer di Windows e la pagina negli store software Linux hanno lo stesso stile.</li>
+          <li>Cancel button on every app in the catalog while it installs, and next to the progress bar at the top.</li>
+          <li xml:lang="nl">Annuleerknop bij elke app in de catalogus tijdens het installeren, en naast de voortgangsbalk bovenin.</li>
+          <li xml:lang="de">Abbrechen-Knopf bei jeder App im Katalog während der Installation und neben dem Fortschrittsbalken oben.</li>
+          <li xml:lang="fr">Bouton Annuler sur chaque app du catalogue pendant l'installation, et à côté de la barre de progression.</li>
+          <li xml:lang="es">Botón Cancelar en cada app del catálogo mientras se instala, y junto a la barra de progreso de arriba.</li>
+          <li xml:lang="it">Pulsante Annulla su ogni app del catalogo durante l'installazione e accanto alla barra di avanzamento.</li>
+          <li>Windows, pop-ups, shadows and scrollbars look cleaner and line up better.</li>
+          <li xml:lang="nl">Vensters, pop-ups, schaduwen en schuifbalken zijn netter en beter uitgelijnd.</li>
+          <li xml:lang="de">Fenster, Pop-ups, Schatten und Bildlaufleisten sind sauberer und besser ausgerichtet.</li>
+          <li xml:lang="fr">Fenêtres, pop-ups, ombres et barres de défilement plus nettes et mieux alignées.</li>
+          <li xml:lang="es">Ventanas, avisos, sombras y barras de desplazamiento más limpios y mejor alineados.</li>
+          <li xml:lang="it">Finestre, pop-up, ombre e barre di scorrimento più pulite e meglio allineate.</li>
+          <li>What's new shows the news of this version, and the catalog tells you when offline mode is off.</li>
+          <li xml:lang="nl">Wat is nieuw toont het nieuws van deze versie, en de catalogus meldt het als offline modus uit staat.</li>
+          <li xml:lang="de">Neuigkeiten zeigt diese Version, und der Katalog sagt, wenn der Offline-Modus aus ist.</li>
+          <li xml:lang="fr">Les nouveautés affichent cette version, et le catalogue indique quand le mode hors ligne est désactivé.</li>
+          <li xml:lang="es">Novedades muestra esta versión, y el catálogo avisa cuando el modo sin conexión está apagado.</li>
+          <li xml:lang="it">Le novità mostrano questa versione, e il catalogo avvisa quando la modalità offline è spenta.</li>
         </ul>
       </description>
     </release>

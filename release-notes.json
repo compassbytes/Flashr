@@ -1,32 +1,32 @@
 {
   "en": [
-    "New look for the whole app, with a new start screen, a 3D stick and your stick profiles on the home page.",
-    "New boot menu with separate cards in Light, Graphite and Navy. Update your stick to get it.",
-    "The network menu, the Windows installer and the page in Linux software stores match the new look."
+    "Cancel button on every app in the catalog while it installs, and next to the progress bar at the top.",
+    "Windows, pop-ups, shadows and scrollbars look cleaner and line up better.",
+    "What's new shows the news of this version, and the catalog tells you when offline mode is off."
   ],
   "nl": [
-    "Nieuwe vormgeving voor de hele app, met een nieuw opstartscherm, een 3D-stick en je stickprofielen op Home.",
-    "Nieuw bootmenu met losse vakjes in Licht, Grafiet en Navy. Werk je stick bij om het te krijgen.",
-    "Het netwerkmenu, de Windows-installer en de pagina in Linux-softwarewinkels hebben dezelfde stijl."
+    "Annuleerknop bij elke app in de catalogus tijdens het installeren, en naast de voortgangsbalk bovenin.",
+    "Vensters, pop-ups, schaduwen en schuifbalken zijn netter en beter uitgelijnd.",
+    "Wat is nieuw toont het nieuws van deze versie, en de catalogus meldt het als offline modus uit staat."
   ],
   "de": [
-    "Neues Aussehen für die ganze App, mit neuem Startbildschirm, 3D-Stick und deinen Stick-Profilen auf der Startseite.",
-    "Neues Bootmenü mit einzelnen Karten in Hell, Graphit und Navy. Aktualisiere deinen Stick, um es zu bekommen.",
-    "Das Netzwerkmenü, der Windows-Installer und die Seite in Linux-Softwarezentren haben denselben Stil."
+    "Abbrechen-Knopf bei jeder App im Katalog während der Installation und neben dem Fortschrittsbalken oben.",
+    "Fenster, Pop-ups, Schatten und Bildlaufleisten sind sauberer und besser ausgerichtet.",
+    "Neuigkeiten zeigt diese Version, und der Katalog sagt, wenn der Offline-Modus aus ist."
   ],
   "fr": [
-    "Nouveau style pour toute l'application, avec un nouvel écran de démarrage, une clé en 3D et vos profils de clés sur l'accueil.",
-    "Nouveau menu de démarrage en cartes séparées : Clair, Graphite et Navy. Mettez votre clé à jour pour l'obtenir.",
-    "Le menu réseau, l'installateur Windows et la page des logithèques Linux ont le même style."
+    "Bouton Annuler sur chaque app du catalogue pendant l'installation, et à côté de la barre de progression.",
+    "Fenêtres, pop-ups, ombres et barres de défilement plus nettes et mieux alignées.",
+    "Les nouveautés affichent cette version, et le catalogue indique quand le mode hors ligne est désactivé."
   ],
   "es": [
-    "Nuevo aspecto para toda la app, con nueva pantalla de inicio, una memoria en 3D y tus perfiles en la página principal.",
-    "Nuevo menú de arranque con tarjetas separadas en Claro, Grafito y Navy. Actualiza tu memoria para tenerlo.",
-    "El menú de red, el instalador de Windows y la página en las tiendas de software de Linux tienen el mismo estilo."
+    "Botón Cancelar en cada app del catálogo mientras se instala, y junto a la barra de progreso de arriba.",
+    "Ventanas, avisos, sombras y barras de desplazamiento más limpios y mejor alineados.",
+    "Novedades muestra esta versión, y el catálogo avisa cuando el modo sin conexión está apagado."
   ],
   "it": [
-    "Nuovo aspetto per tutta l'app, con una nuova schermata di avvio, una chiavetta 3D e i tuoi profili nella pagina iniziale.",
-    "Nuovo menu di avvio a schede separate in Chiaro, Grafite e Navy. Aggiorna la chiavetta per averlo.",
-    "Il menu di rete, l'installer di Windows e la pagina negli store software Linux hanno lo stesso stile."
+    "Pulsante Annulla su ogni app del catalogo durante l'installazione e accanto alla barra di avanzamento.",
+    "Finestre, pop-up, ombre e barre di scorrimento più pulite e meglio allineate.",
+    "Le novità mostrano questa versione, e il catalogo avvisa quando la modalità offline è spenta."
   ]
 }

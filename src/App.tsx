@@ -8,6 +8,7 @@ import logoDark from "./assets/brand/logo-dark.svg";
 import logoLight from "./assets/brand/logo-light.svg";
 import mark from "./assets/brand/mark.svg";
 import word from "./assets/brand/word-dark.svg";
+import notes from "../release-notes.json";
 import lookLight from "./assets/bootmenu/look-light.webp";
 import lookDark from "./assets/bootmenu/look-dark.webp";
 import lookNavy from "./assets/bootmenu/look-navy.webp";
@@ -1086,9 +1087,7 @@ function WhatsNew({ onClose }: { onClose: () => void }) {
       <div className="sheet-back center" onClick={onClose}>
         <div className="dialog whatsnew" onClick={(e) => e.stopPropagation()}>
           <div className="wn-head"><span className="wn-badge"><Icon name="gift" /></span><div><h2>{t.wnTitle}</h2><span className="target-chip">Flashr {APP_VERSION}</span></div></div>
-          <ul className="wn-list">{t.wnItems.map(([h, d], i) => (
-            <li key={h} style={{ animationDelay: `${0.08 * i + 0.15}s` }}><b>{h}</b><span>{d}</span></li>
-          ))}</ul>
+          <ul className="wn-list">{(notes[t.locale.slice(0, 2) as keyof typeof notes] ?? notes.en).map((x, i) => <li key={x} style={{ animationDelay: `${0.08 * i + 0.15}s` }}>{x}</li>)}</ul>
           <div className="dialog-actions"><button className="btn primary" onClick={onClose}>{t.wnGo}</button></div>
         </div>
       </div>
@@ -1713,12 +1712,12 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     }
   }
 
-  const Action = ({ item, big }: { item: Item; big?: boolean }) => {
+  const action = (item: Item, big?: boolean) => {
     const cls = "get" + (big ? " big" : "");
     if (isLib) {
       if (item.manual != null) return <span className={cls + " queued"} title={t.libNoWin}>{t.libStickOnly}</span>;
-      if (busy?.ids.includes(item.id)) return <span className={cls + " busy"}><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>;
-      if (queuedIds().has(item.id)) return <span className={cls + " queued"}>{t.queued}</span>;
+      if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
+      if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
       if (libIds.has(item.id)) return <span className={cls + " done"}><Icon name="check" /><em>{t.libHave}</em></span>;
       return <button className={cls} onClick={(e) => { e.stopPropagation(); install([item.id]); }}><Icon name="download" />{t.libGet}</button>;
     }
@@ -1726,15 +1725,15 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     // Drivers: geen vaste download, dus de officiële pagina van de fabrikant openen
     if (item.manual && item.group === "Tools") return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
     if (item.manual != null) {
-      if (busy?.ids.includes(item.id)) return <span className={cls + " busy"}><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>;
+      if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
       // Windows 10/11: Flashr haalt de ISO zelf bij Microsoft; 7/8.1: eigen ISO
-      if (queuedIds().has(item.id)) return <span className={cls + " queued"}>{t.queued}</span>;
+      if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
       if (item.manual) return <button className={cls} disabled={!target} onClick={(e) => { e.stopPropagation(); setWin(item); }}>{t.get}</button>;
       return <button className={cls} onClick={(e) => { e.stopPropagation(); setToast({ text: t.msOld, kind: "ok" }); onOwn(); }}>{t.ownIsoBtn}</button>;
     }
-    if (busy?.ids.includes(item.id)) return <span className={cls + " busy"}><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>;
+    if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
     const old = outdated.find((o) => o.id === item.id);
-    if (queuedIds().has(item.id)) return <span className={cls + " queued"}>{t.queued}</span>;
+    if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
     if (old) return <button className={cls + " upd"} title={`${old.oldVersion} → ${old.newVersion}`} onClick={(e) => { e.stopPropagation(); setAskUpd([item.id]); }}><Icon name="refresh" />{t.updBtn}</button>;
     if (installed.has(item.id)) return <button className={cls + " done"} onClick={(e) => { e.stopPropagation(); remove(item); }} title={t.clickRemove}><Icon name="check" /><em data-remove={t.removeIt}>{t.onStick}</em></button>;
     return <button className={cls} disabled={!target} onClick={(e) => { e.stopPropagation(); setAskAdd([item.id]); }}>{t.get}</button>;
@@ -1757,7 +1756,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
                 ? (run
                   ? <span className="get busy"><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>
                   : <button className={"get" + (on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
-                : <Action item={i} />}
+                : action(i)}
             </div>
           );
         };
@@ -1831,7 +1830,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         </div>
       )}
 
-      {!needle && cat === "all" && <StoreBanner catalog={catalog} installed={installed} action={(i) => <Action item={i} big />} open={setOpen}
+      {!needle && cat === "all" && <StoreBanner catalog={catalog} installed={installed} action={(i) => action(i, true)} open={setOpen}
         addAll={(ids) => setAskAdd(ids)} canAdd={!!target && !isLib} />}
       <div className="seg cat-tabs">
         {cats.map((c) => <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => setCat(c.id)}>{c.label}</button>)}
@@ -1858,6 +1857,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
             {sticks?.map((x) => <button key={x.id} className={target === x.id ? "on" : ""} title={x.name} onClick={() => setTarget(x.id)}>{brandOf(x)?.name ?? x.name.split(" ")[0]}</button>)}
             {libOn && <button className={isLib ? "on" : ""} title={libDir} onClick={() => setTarget(LIB)}>{t.libChip}</button>}
           </div>
+          {!libOn && <span className="muted small lib-off" title={t.libOffHint}><Icon name="folder" />{t.libOffShort}</span>}
         </div>;
       })()}
 
@@ -1868,7 +1868,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
             <div className="sheet-head">
               <AppIcon item={familyOf(open).length > 1 ? { ...open, name: open.family! } : open} size={76} />
               <div className="grow"><h2>{familyOf(open).length > 1 ? open.family : open.name}</h2><span className="muted">{group(t, open)} · {open.version}</span></div>
-              {familyOf(open).length === 1 && <Action item={open} big />}
+              {familyOf(open).length === 1 && action(open, true)}
             </div>
             <p>{summary(t, open)}</p>
             {familyOf(open).length > 1 && <div className="fam-list">
@@ -1877,7 +1877,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
                 <div key={v.id} className="fam-row">
                   <AppIcon item={v} size={34} />
                   <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version} · {gb(v.sizeBytes)}</span></div>
-                  <Action item={v} />
+                  {action(v)}
                 </div>
               ))}
             </div>}
@@ -2847,7 +2847,7 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
   }
   const avg = pcts.length ? pcts.reduce((x, y) => x + y, 0) / pcts.length : 0;
   return (
-    <>{stop}<div className="task-multi" ref={ref}>
+    <><div className="task-multi" ref={ref}>
       <button className={"hpill" + (open ? " on" : "")} onClick={() => setOpen(!open)} aria-expanded={open}>
         <Icon name="refresh" /><span>{fill(t.tasksBusy, { n: String(total) })}{pcts.length ? ` · ${pc(avg)}%` : ""}</span>
         {pcts.length > 0 && <span className="hpill-bar"><span style={{ width: `${pc(avg)}%` }} /></span>}
@@ -2861,8 +2861,28 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
           {queue.map((q) => <button key={q.key} className="hpill wait" onClick={() => { setOpen(false); go("catalog"); }} title={`${q.names} → ${q.stick}`}><Icon name="store" /><span>{q.names} → {q.stick}</span></button>)}
         </>}
       </div>}
-    </div></>
+    </div>{stop}</>
   );
+}
+
+/** Bezig in de catalogus: de knop loopt vol en stopt de taak. Eerste klik vraagt "Zeker?". */
+function StopGet({ p, big }: { p: number; big?: boolean }) {
+  const t = useT();
+  const [armed, setArmed] = useState(false);
+  const [sent, setSent] = useState(false);
+  useEffect(() => { if (!armed) return; const id = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(id); }, [armed]);
+  return (
+    <button className={"get busy stop" + (big ? " big" : "") + (armed ? " armed" : "")} disabled={sent} title={`${pc(p)}% · ${t.dlCancelHint}`}
+      onClick={(e) => { e.stopPropagation(); if (!armed) { setArmed(true); return; } setSent(true); api.cancelDownloads().catch(() => {}); }}>
+      <span style={{ transform: `scaleX(${Math.min(1, p)})` }} /><Icon name="close" /><em>{sent ? t.dlStopping : armed ? t.dlCancelSure.split("?")[0] + "?" : t.dlCancel}</em>
+    </button>
+  );
+}
+
+/** In de wachtrij: een klik haalt hem er weer uit. */
+function QueuedGet({ id, big }: { id: string; big?: boolean }) {
+  const t = useT();
+  return <button className={"get queued stop" + (big ? " big" : "")} title={t.cancel} onClick={(e) => { e.stopPropagation(); catQueue.filter((q) => q.ids.includes(id)).forEach((q) => dequeue(q.key)); }}><Icon name="close" /><em>{t.queued}</em></button>;
 }
 
 /** Annuleren: eerste klik vraagt "Zeker?", tweede klik stopt (halve bestanden worden opgeruimd, de stick blijft bruikbaar). */
