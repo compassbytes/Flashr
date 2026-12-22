@@ -24,16 +24,16 @@ h3 { font-size: 15.5px; color: var(--text); letter-spacing: -.015em; margin: 18p
 .win-shape { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 5px 9px rgba(10, 30, 70, .2)) drop-shadow(0 0 1px rgba(2, 27, 69, .3)); transform-origin: 50% 50%; pointer-events: none; }
 .win-shape path { fill: var(--win); } .win-shape .win-rail { fill: var(--rail); }
 .app-win .frame { filter: none; }
-.tab { left: 126px; top: 7px; width: auto; height: 56px; padding: 0; background: none; border-radius: 0; }
+.tab { left: 20px; top: 0; width: auto; height: 70px; padding: 0; background: none; border-radius: 0; }
 .tab::after { display: none; }
-.tab img { height: 38px; }
-.brand { align-items: flex-start; } .brand .byline { margin: -4px 0 0 16px; font-size: 12px; font-weight: 600; }
+.tab img { height: 40px; }
+.brand { flex-direction: row; align-items: center; gap: 14px; } .brand .byline { margin: 0; padding-left: 14px; border-left: 1.5px solid var(--fill2); line-height: 24px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .topstrip { left: 126px; right: 218px; height: 66px; padding: 0 0 0 190px; justify-content: flex-end; }
 .winbtns { right: 6px; top: 8px; gap: 9px; }
 .dot-btn { color: var(--text); box-shadow: 0 2px 6px rgba(10, 30, 70, .14); }
 .body { left: 98px; top: 66px; background: transparent; border-radius: 0 38px 38px 38px; }
 .window .body { box-shadow: none; }
-.dock { position: absolute; left: 0; top: 84px; bottom: 0; width: 88px; margin: 0; padding: 14px 0; gap: 8px; background: none; border-radius: 0; }
+.dock { position: absolute; left: 0; top: 86px; bottom: 0; width: 88px; margin: 0; padding: 26px 0 14px; gap: 8px; background: none; border-radius: 0; }
 .nav-btn { width: 54px; height: 54px; flex: none; color: var(--muted); }
 .nav-btn .icon { width: 23px; height: 23px; }
 .nav-btn:hover { background: none; color: var(--text); }

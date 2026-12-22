@@ -5,10 +5,15 @@ import { createLogo } from "./logo3d";
 
 export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Bovenkant van de zijbalk; daarboven loopt het venster door tot in de hoek, met het logo erin. */
+const RAIL = 86;
 /** Omtrek van het venster: W×H groot, met de bolling op hoogte y. */
-const outline = (W: number, H: number, y: number) =>
-  `M136 0H${W - 212}A30 30 0 0 1 ${W - 182} 30V34A32 32 0 0 0 ${W - 150} 66H${W - 38}A38 38 0 0 1 ${W} 104V${H - 38}A38 38 0 0 1 ${W - 38} ${H}H136A38 38 0 0 1 98 ${H - 38}` +
-  `V${y + 72}C98 ${y + 40} 80 ${y + 35} 44 ${y + 35}A35 35 0 0 1 44 ${y - 35}C80 ${y - 35} 98 ${y - 40} 98 ${y - 72}V38A38 38 0 0 1 136 0Z`;
+const outline = (W: number, H: number, y: number) => {
+  // Bij de bovenste knop is er minder ruimte tot de hoek: bolling en binnenbocht worden dan kleiner
+  const u = Math.max(44, Math.min(72, y - 84)), r = Math.max(6, Math.min(26, y - u - 70));
+  return `M35 0H${W - 212}A30 30 0 0 1 ${W - 182} 30V34A32 32 0 0 0 ${W - 150} 66H${W - 38}A38 38 0 0 1 ${W} 104V${H - 38}A38 38 0 0 1 ${W - 38} ${H}H136A38 38 0 0 1 98 ${H - 38}` +
+  `V${y + 72}C98 ${y + 40} 80 ${y + 35} 44 ${y + 35}A35 35 0 0 1 44 ${y - 35}C80 ${y - 35} 98 ${y - 40} 98 ${y - u}V${70 + r}A${r} ${r} 0 0 0 ${98 - r} 70H35A35 35 0 0 1 35 0Z`;
+};
 
 /** Tekent venster en zijbalk achter de inhoud en zet de blauwe stip onder de actieve knop. */
 export function FlowShape({ page }: { page: string }) {
@@ -35,7 +40,7 @@ export function FlowShape({ page }: { page: string }) {
       const d = outline(size.w, size.h, p.y);
       path.setAttribute("d", d);
       // Dezelfde vorm voor de grauwsluier achter een venster (alleen als hij stilstaat)
-      if (p.y === to) el.parentElement!.style.setProperty("--shape", `path("${d}M0 128A44 44 0 0 1 88 128V${size.h - 44}A44 44 0 0 1 0 ${size.h - 44}Z")`);
+      if (p.y === to) el.parentElement!.style.setProperty("--shape", `path("${d}M0 ${RAIL + 44}A44 44 0 0 1 88 ${RAIL + 44}V${size.h - 44}A44 44 0 0 1 0 ${size.h - 44}Z")`);
     };
     cancelAnimationFrame(p.raf);
     // Andere grootte of eerste keer: meteen goed zetten; andere pagina: verend erheen
@@ -54,7 +59,7 @@ export function FlowShape({ page }: { page: string }) {
   }, [page, size]);
   return (
     <svg ref={svg} className="win-shape" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden>
-      <rect className="win-rail" x="0" y="84" width="88" height={size.h - 84} rx="44" /><path />
+      <rect className="win-rail" x="0" y={RAIL} width="88" height={size.h - RAIL} rx="44" /><path />
     </svg>
   );
 }
