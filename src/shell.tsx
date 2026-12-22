@@ -59,13 +59,41 @@ export function FlowShape({ page }: { page: string }) {
   );
 }
 
-/** Zwevende blokjes rechtsonder; schuiven een beetje mee met de muis (--mx/--my). */
-export function Blocks({ small }: { small?: boolean }) {
-  const n = small ? 12 : 24, cols = small ? 4 : 6;
+const TILES = "ndnwbndnkwnnhnnwndbnwnndknwnnhnknnndnwnnnnnnwnnnkdnwndnbhknwdnnnnwnbdk";
+
+/** Blokjes zoals in de footer van de site: ze golven rustig, sommige randen lichten op en ze maken ruimte voor de muis. */
+export function Blocks({ kind = "page" }: { kind?: "page" | "small" | "hero" }) {
+  const box = useRef<HTMLDivElement>(null);
+  const cols = kind === "small" ? 6 : 9, rows = kind === "small" ? 5 : 6;
+  useEffect(() => {
+    const grid = box.current?.firstElementChild as HTMLElement | null;
+    if (!grid || reducedMotion()) return;
+    let raf = 0, lit = false, ev: PointerEvent;
+    const move = () => {
+      raf = 0;
+      const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+      const near = x > -90 && y > -90 && x < b.width + 90 && y < b.height + 90;
+      if (!near && !lit) return;
+      lit = near;
+      const w = b.width / cols, h = b.height / rows;
+      [...grid.children].forEach((el, i) => {
+        const dx = (i % cols + .5) * w - x, dy = (Math.floor(i / cols) + .5) * h - y, d = Math.hypot(dx, dy);
+        const n = near ? Math.exp(-((d / 80) ** 2)) : 0, st = (el as HTMLElement).style;
+        st.setProperty("--n", n.toFixed(3));
+        st.setProperty("--tx", (dx / (d + 20) * n * 7).toFixed(1) + "px");
+        st.setProperty("--ty", (dy / (d + 20) * n * 7).toFixed(1) + "px");
+      });
+    };
+    const on = (e: PointerEvent) => { ev = e; raf ||= requestAnimationFrame(move); };
+    window.addEventListener("pointermove", on, { passive: true });
+    return () => { window.removeEventListener("pointermove", on); cancelAnimationFrame(raf); };
+  }, [cols, rows]);
   return (
-    <div className={"blocks" + (small ? " small" : "")} aria-hidden>
-      <div style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
-        {[...Array(n)].map((_, i) => <i key={i} className={i % 7 === 3 ? "c" : ""} style={{ animationDelay: `-${(i * 1.7) % 9}s` }} />)}
+    <div ref={box} className={"blocks " + kind} aria-hidden>
+      <div style={{ gridTemplateColumns: `repeat(${cols}, var(--c))` }}>
+        {[...Array(cols * rows)].map((_, i) => (
+          <i key={i} className={"t" + TILES[i % TILES.length]} style={{ "--d": (i * 7) % 9, "--w": (i % cols) + Math.floor(i / cols) } as React.CSSProperties} />
+        ))}
       </div>
     </div>
   );

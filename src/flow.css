@@ -94,13 +94,31 @@ h3 { font-size: 15.5px; color: var(--text); letter-spacing: -.015em; margin: 18p
 .cmp-name.diff, .cmp-cell.diff, .cwarn { background: color-mix(in srgb, #f5b300 13%, var(--win)); }
 
 /* ---------- Blokjes ---------- */
-.blocks { position: absolute; right: 0; bottom: 0; width: 560px; height: 380px; overflow: hidden; pointer-events: none; z-index: 0; border-radius: 0 0 38px 0;
-  -webkit-mask: linear-gradient(315deg, #000 12%, transparent 62%); mask: linear-gradient(315deg, #000 12%, transparent 62%); }
-.blocks > div { position: absolute; right: -34px; bottom: -34px; display: grid; gap: 8px; transform: translate(calc(var(--mx, 0) * -10px), calc(var(--my, 0) * -10px)); transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
-.blocks i { width: 78px; height: 78px; border-radius: 20px; background: linear-gradient(160deg, var(--win), var(--fill)); box-shadow: 0 0 0 1.5px var(--fill2), 0 8px 14px -6px rgba(20, 50, 110, .16); animation: block-up 8s ease-in-out infinite; }
-.blocks .c { background: linear-gradient(160deg, color-mix(in srgb, #1fb6f0 26%, var(--win)), color-mix(in srgb, #0b63e5 16%, var(--win))); box-shadow: 0 0 0 1.5px color-mix(in srgb, #1fb6f0 45%, var(--win)), 0 10px 18px -6px rgba(11, 99, 229, .28); }
-.blocks.small { width: 230px; height: 170px; border-radius: 0 0 30px 0; } .blocks.small > div { right: -22px; bottom: -26px; gap: 7px; } .blocks.small i { width: 52px; height: 52px; border-radius: 14px; }
-@keyframes block-up { 0%, 100% { transform: none; } 50% { transform: translateY(-9px); } }
+.blocks { --c: 58px; --l: #e9edf3; --k: #fff; --a: #f1f4f8; --b: #e7ecf3; --e: #d8eafb; --g1: #e3f1fd; --g2: #c9e4fb;
+  position: absolute; right: 0; bottom: 0; width: 600px; height: 400px; overflow: hidden; pointer-events: none; z-index: 0; border-radius: 0 0 38px 0;
+  -webkit-mask: linear-gradient(315deg, #000 14%, transparent 64%); mask: linear-gradient(315deg, #000 14%, transparent 64%); }
+.blocks.small, .blocks.hero { --l: #e2e9f1; --k: #f9fbfd; --a: #ebf0f6; --b: #e2e9f2; }
+:root[data-theme="dark"] .blocks { --l: #2f3237; --k: #1c1d20; --a: #25272b; --b: #2b2d32; --e: #23344c; --g1: #23446e; --g2: #1a3254; }
+:root[data-theme="dark"] .blocks.small, :root[data-theme="dark"] .blocks.hero { --l: #393c42; --k: #26282c; --a: #2f3136; --b: #35383e; --e: #2a3f5c; }
+.blocks > div { position: absolute; right: -8px; bottom: -8px; display: grid; grid-auto-rows: var(--c); gap: 5px; transform: translate(calc(var(--mx, 0) * -10px), calc(var(--my, 0) * -4px)); transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
+.blocks i { position: relative; border-radius: calc(var(--c) * .23); translate: var(--tx, 0) var(--ty, 0); transition: translate .6s cubic-bezier(.2, .8, .2, 1); animation: tile-float 8s ease-in-out infinite; animation-delay: calc(var(--d) * -.9s); }
+.blocks i::before, .blocks i::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.blocks i::before { background: linear-gradient(150deg, var(--g1), var(--g2)); opacity: var(--n, 0); transition: opacity .5s; }
+.blocks .tn { background: var(--a); } .blocks .td { background: var(--b); }
+.blocks .tn::after { background: var(--e); opacity: 0; animation: tile-wave 6s ease-in-out infinite; animation-delay: calc(var(--w) * -.4s); }
+.blocks .tb, .blocks .tk, .blocks .tw { background: var(--k); box-shadow: inset 0 0 0 1.5px var(--l); }
+.blocks .th { background: repeating-linear-gradient(135deg, var(--k) 0 4px, var(--l) 4px 8px); }
+.blocks .tk::after, .blocks .tb::after { border: 1.5px solid transparent; animation: tile-edge 3.5s ease-in-out infinite alternate; animation-delay: calc(var(--d) * -.5s); }
+.blocks .tk::after { border-top-color: #3fb8f0; border-right-color: #0a5fd0; -webkit-mask: radial-gradient(circle at 100% 0, #000 40%, transparent 74%); mask: radial-gradient(circle at 100% 0, #000 40%, transparent 74%); }
+.blocks .tb::after { border-bottom-color: #3fb8f0; border-right-color: #2f8fe8; -webkit-mask: radial-gradient(circle at 100% 100%, #000 40%, transparent 74%); mask: radial-gradient(circle at 100% 100%, #000 40%, transparent 74%); }
+.blocks.page { opacity: .65; } .about .blocks.page { opacity: 1; }
+.blocks.small { --c: 40px; width: 270px; height: 100%; border-radius: 0 0 30px 0; }
+.blocks.hero { --c: 54px; top: 0; bottom: auto; width: 540px; height: 340px; border-radius: 0 30px 0 0; -webkit-mask: linear-gradient(225deg, #000 12%, transparent 62%); mask: linear-gradient(225deg, #000 12%, transparent 62%); }
+.blocks.hero > div { bottom: auto; top: -8px; }
+@keyframes tile-float { 0%, 100% { transform: none; } 25% { transform: translate(3px, -9px) scale(1.03); } 50% { transform: translateY(-14px) scale(1.05); } 75% { transform: translate(-3px, -6px) scale(1.02); } }
+@keyframes tile-wave { 0%, 70%, 100% { opacity: 0; } 82% { opacity: 1; } }
+@keyframes tile-edge { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .blocks i, .blocks i::after { animation: none; } }
 
 /* ---------- De stick ---------- */
 .stick-view { position: relative; width: 100%; filter: drop-shadow(0 20px 20px rgba(10, 25, 60, .2)); }
@@ -256,7 +274,7 @@ button.card:hover:not(:disabled) { transform: none; border-color: color-mix(in s
 .dialog::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track { margin-block: 34px; } .profile::-webkit-scrollbar-track { margin-block: 38px; }
 .dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
 .main { scrollbar-gutter: auto; } .main::-webkit-scrollbar-track { margin-block: 40px; }
-.blocks:not(.small) { opacity: .38; } .about .blocks:not(.small) { opacity: 1; }
+
 .hpill.stop-btn { flex: none; color: var(--stop); } .hpill.stop-btn .icon { color: inherit; } .hpill.stop-btn:hover, .hpill.stop-btn.armed { background: #c62f36; color: #fff; }
 .get.stop { cursor: pointer; gap: 5px; padding: 0 12px 0 9px; } .get.stop .icon { position: relative; width: 14px; height: 14px; flex: none; } .get.busy.stop, .get.busy.stop em { color: var(--stop); }
 .get.stop:hover:not(:disabled), .tile .get.stop:hover:not(:disabled), .get.stop.armed { background: #c62f36; } .get.stop:hover:not(:disabled), .get.stop:hover:not(:disabled) em, .get.stop.armed, .get.stop.armed em { color: #fff; } .get.stop:hover > span, .get.stop.armed > span { background: rgba(0, 0, 0, .16); } .get.stop.big { padding: 0 20px 0 16px; }

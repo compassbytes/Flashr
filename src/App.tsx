@@ -388,6 +388,7 @@ function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; o
   return (
     <div className="page dash">
       <section className={"hero-card" + (peek ? " peek" : "")}>
+        <Blocks kind="hero" />
         <div className="hero-mid">
           <div className="hero-intro">
             <Logo3D />
@@ -444,7 +445,7 @@ function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; o
           </button>
         )}
         <section className="card panel note">
-          <Blocks small />
+          <Blocks kind="small" />
           <strong>{t.alwaysChecked}</strong>
           <p className="muted small">{t.alwaysCheckedSub}</p>
           {catalog && <p className="muted small">{fill(t.appsInCatalog, { n: catalog.items.length })}</p>}
