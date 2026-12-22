@@ -243,6 +243,7 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
         if (r.update) { found = r.update; setStatus(fill(t.spNew, { v: r.update.version })); }
         else if (r.catalog === "updated") setStatus(t.spCat);
         else if (r.catalog === "same") setStatus(t.spOk);
+        else if (r.catalog === "off") setStatus("");
         else setStatus(t.spNoCheck);
       }).catch(() => { if (alive) setStatus(t.spNoCheck); }),
       new Promise((r) => setTimeout(r, 7000)),
@@ -2031,6 +2032,30 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   );
 }
 
+/** Automatisch op updates controleren: aan of uit, en zelf nu controleren. */
+function UpdateCard() {
+  const t = useT();
+  const [on, setOn] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => { api.autoUpdate().then(setOn).catch(() => {}); }, []);
+  const flip = () => { const n = !on; api.setAutoUpdate(n).then(() => setOn(n)).catch((e) => setNote(String(e))); };
+  const now = () => {
+    setBusy(true); setNote("");
+    api.checkUpdates().then((r) => {
+      if (r.update) { setNote(fill(t.spNew, { v: r.update.version })); api.updateLater(r.update); }
+      else setNote(r.catalog === "offline" ? t.spNoCheck : t.spOk);
+    }).catch(() => setNote(t.spNoCheck)).finally(() => setBusy(false));
+  };
+  return (
+    <div className="card prose">
+      <div className="panel-head wide"><div className="grow"><strong>{t.auTitle}</strong><span className="muted small">{on ? t.auOn : t.auOff}</span></div>
+        <button className={"switch" + (on ? " on" : "")} onClick={flip} aria-pressed={on} aria-label={t.auTitle}><span /></button></div>
+      <div className="choice-row"><button className="btn small-btn" onClick={now} disabled={busy}>{t.auNow}</button>{note && <span className="muted small">{note}</span>}</div>
+    </div>
+  );
+}
+
 function About({ catalog, onNews }: { catalog: Catalog; onNews: () => void }) {
   const t = useT();
   return (
@@ -2042,6 +2067,7 @@ function About({ catalog, onNews }: { catalog: Catalog; onNews: () => void }) {
         <div className="choice-row"><button className="btn" onClick={() => api.openLink("https://flashr.compassbytes.com")}>{t.website}</button><button className="btn" onClick={() => api.openLink("https://buymeacoffee.com/compassbytes")}><Icon name="gift" /> {t.donate}</button><button className="btn ghost" onClick={onNews}><Icon name="gift" /> {t.wnTitle}</button></div>
         <div className="donate-qr"><img className="qr-black" src={qrDonate} alt="QR" /><img className="qr-white" src={qrDonateWhite} alt="QR" /><span className="muted small">{t.donateQr}</span></div>
       </div>
+      <UpdateCard />
       <LibraryCard catalog={catalog} />
       <PcCleaner />
       <MascotCard />
@@ -3238,10 +3264,10 @@ function LibraryCard({ catalog }: { catalog: Catalog }) {
 
 /* ---------- Netboot: deze pc als netwerkserver (zoals een serverpaneel) ---------- */
 type NbPrefs = { nic: string; port: number; whole: boolean; hidden: string[]; def: string | null; timeout: number; macs: string; fw: boolean; disk: string | null; notify: api.NbNotify; win: api.NbWin[];
-  favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; stopAfter: number; winSet?: boolean };
+  favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles?: Record<string, string>; stopAfter: number; winSet?: boolean };
 const NB_DEF: NbPrefs = { nic: "", port: 8080, whole: true, hidden: [], def: null, timeout: 10, macs: "", fw: true, disk: null, notify: { boot: true, dl: true, stuck: true }, win: [],
   favs: [], pin: "", banner: "", paused: false, autos: {}, stopAfter: 0 };
-const nbMenuOf = (p: NbPrefs): api.NbMenu => ({ favs: p.favs, pin: p.pin, banner: p.banner, paused: p.paused, autos: p.autos });
+const nbMenuOf = (p: NbPrefs): api.NbMenu => ({ favs: p.favs, pin: p.pin, banner: p.banner, paused: p.paused, autos: p.autos, styles: p.styles ?? {} });
 const NB_WIN_LANG: Record<string, string> = { nl: "Dutch", de: "German", fr: "French", es: "Spanish", it: "Italian", en: "English International" };
 const nbPrefs = (): NbPrefs => {
   let v: NbPrefs; try { v = { ...NB_DEF, ...JSON.parse(localStorage.getItem("flashr-nb") ?? "{}") }; } catch { v = { ...NB_DEF }; }
@@ -3422,6 +3448,8 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
             <select className="nb-fixed" title={n.fixedTip} value={pr.autos[c.ip] ?? ""} onChange={(e) => { const a = { ...pr.autos }; if (e.target.value) a[c.ip] = e.target.value; else delete a[c.ip]; set({ autos: a }); }}>
               <option value="">{n.fixed}: {n.fixedNone}</option>
               {st.items.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select>
+            <select className="nb-fixed" title={n.mStyleTip} value={pr.styles?.[c.ip] ?? ""} onChange={(e) => { const a = { ...(pr.styles ?? {}) }; if (e.target.value) a[c.ip] = e.target.value; else delete a[c.ip]; set({ styles: a }); }}>
+              <option value="">{n.mStyle}: {n.mAuto}</option><option value="gfx">{n.mStyle}: {n.mGfx}</option><option value="text">{n.mStyle}: {n.mText}</option></select>
             <span className="small">{fmtB(c.bytes)}</span>
             <span className="muted small">{c.ago < 60 ? n.cActive : fill(n.cIdle, { m: Math.floor(c.ago / 60) })}</span>
             <button className={"btn small-btn " + (blocked ? "" : "ghost")} onClick={() => api.nbBlock(c.ip, !blocked)}><Icon name={blocked ? "check" : "lock"} /> {blocked ? n.unblock : n.block}</button>

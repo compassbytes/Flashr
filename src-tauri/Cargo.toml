@@ -1,6 +1,6 @@
 [package]
 name = "flashr-app"
-version = "0.1.86"
+version = "0.1.88"
 description = "Flashr: maak een multiboot-USB-stick"
 authors = ["Compassbytes"]
 license = "GPL-3.0-or-later"

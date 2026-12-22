@@ -24,7 +24,8 @@ pub struct NetServer {
 
 /// Netwerkserver uit de catalogus; een oudere online catalogus zonder dit veld valt terug op de ingebouwde.
 pub fn netserver() -> Option<NetServer> {
-    let ok = |n: &NetServer| (n.url.starts_with("https://flashr.compassbytes.com/") || n.url.starts_with("https://compassbytes.com/"))
+    let ok = |n: &NetServer| (n.url.starts_with("https://flashr.compassbytes.com/") || n.url.starts_with("https://compassbytes.com/")
+        || n.url.starts_with("https://github.com/compassbytes/Flashr/releases/download/"))
         && n.sha256.len() == 64 && n.sha256.chars().all(|c| c.is_ascii_hexdigit());
     load().netserver.filter(ok).or_else(|| builtin().netserver.filter(ok))
 }
@@ -220,7 +221,7 @@ pub fn load() -> Catalog {
 
 /// Bij het opstarten op de achtergrond de online catalogus ophalen en bewaren.
 /// Plek van de online kopie vastleggen (bij het starten).
-pub fn set_cache(data_dir: &std::path::Path) { let _ = CACHE.set(data_dir.join("catalog-online.json")); }
+pub(crate) fn set_cache(data_dir: &std::path::Path) { let _ = CACHE.set(data_dir.join("catalog-online.json")); }
 
 /// Online catalogus ophalen en (alleen als hij geldig en niet ouder is) bewaren.
 /// Geeft "updated", "same" of "offline" terug.

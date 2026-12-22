@@ -129,8 +129,18 @@ async fn check_app() -> Option<UpdateInfo> {
     })
 }
 
-/// Opstartscherm: catalogus en app tegelijk controleren, maximaal ~6 seconden.
+/// Opstartscherm: alleen controleren als de gebruiker dat niet heeft uitgezet.
 pub async fn startup(app: &AppHandle) -> StartupResult {
+    if !crate::builder::auto_update(app) {
+        // Geen verbinding maken, wel de laatst opgehaalde catalogus gebruiken
+        if let Ok(d) = crate::builder::data_dir(app) { crate::catalog::set_cache(&d); }
+        return StartupResult { catalog: "off", update: None };
+    }
+    check(app).await
+}
+
+/// Catalogus en app tegelijk controleren, maximaal ~6 seconden. Ook voor "Nu controleren" in Over Flashr.
+pub async fn check(app: &AppHandle) -> StartupResult {
     let data = crate::builder::data_dir(app).ok();
     let cat = async { match data { Some(d) => crate::catalog::refresh_now(d).await, None => "offline" } };
     let work = async { tokio::join!(cat, check_app()) };

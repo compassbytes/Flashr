@@ -1,0 +1,8 @@
+{
+  "en": ["Choose whether Flashr checks for updates by itself (About Flashr).", "Netboot log shows how far a PC got in the graphical menu.", "Netboot, per PC: choose Auto, Graphical or Text menu."],
+  "nl": ["Kies zelf of Flashr automatisch op updates controleert (Over Flashr).", "Het netboot-logboek toont hoe ver een pc kwam in het grafische menu.", "Netboot, per pc: kies menu Automatisch, Grafisch of Tekst."],
+  "de": ["Lege fest, ob Flashr selbst nach Updates sucht (Über Flashr).", "Das Netboot-Protokoll zeigt, wie weit ein PC im grafischen Menü kam.", "Netboot, pro PC: Menü Automatisch, Grafisch oder Text wählen."],
+  "fr": ["Choisissez si Flashr cherche lui-même les mises à jour (À propos).", "Le journal Netboot montre jusqu'où un PC est allé dans le menu graphique.", "Netboot, par PC : menu Auto, Graphique ou Texte."],
+  "es": ["Elige si Flashr busca actualizaciones por sí mismo (Acerca de).", "El registro de Netboot muestra hasta dónde llegó un PC en el menú gráfico.", "Netboot, por PC: menú Automático, Gráfico o Texto."],
+  "it": ["Scegli se Flashr cerca gli aggiornamenti da solo (Informazioni).", "Il registro Netboot mostra fin dove è arrivato un PC nel menu grafico.", "Netboot, per PC: menu Automatico, Grafico o Testo."]
+}

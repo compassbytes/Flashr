@@ -193,13 +193,13 @@ pub struct StartOpts {
 #[derive(Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuOpts { #[serde(default)] pub favs: Vec<String>, #[serde(default)] pub pin: String, #[serde(default)] pub banner: String,
-    #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String> }
+    #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String>, #[serde(default)] pub styles: std::collections::HashMap<String, String> }
 
 fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
     let idx = |k: &String| keys.iter().position(|x| x == k);
     let autos: serde_json::Map<String, serde_json::Value> = m.autos.iter().filter_map(|(ip, k)| idx(k).map(|n| (ip.clone(), n.into()))).collect();
     serde_json::json!({ "favs": m.favs.iter().filter_map(idx).collect::<Vec<_>>(), "pin": m.pin.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect::<String>(),
-        "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": autos })
+        "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": autos, "styles": m.styles })
 }
 
 /// Beheeropties bijwerken terwijl de server draait.

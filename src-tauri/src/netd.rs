@@ -45,6 +45,8 @@ struct Opts {
     #[serde(default)] paused: bool,
     /// Per pc (IP) een vaste keuze: menu staat daar al op en start na 5 s.
     #[serde(default)] autos: HashMap<String, usize>,
+    /// Per pc (IP) het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
+    #[serde(default)] styles: HashMap<String, String>,
 }
 #[derive(Deserialize, Clone)]
 struct CItem { name: String, folder: String, #[serde(default)] path: Option<String>, #[serde(default)] size: u64, #[serde(default)] windows: bool,
@@ -80,6 +82,8 @@ struct Srv {
     gtry: Mutex<HashMap<String, Instant>>,
     /// Pc's waarop het grafische menu niet werkt: die krijgen het tekstmenu.
     textonly: Mutex<std::collections::HashSet<String>>,
+    /// Laatste stap die een pc haalde in het grafische menu (voor het logboek).
+    gstage: Mutex<HashMap<String, &'static str>>,
 }
 
 impl Srv {
@@ -101,7 +105,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()),
     });
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
@@ -693,6 +697,14 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "pick/local" { s.picks.lock().unwrap().insert(peer.to_string(), (usize::MAX, Instant::now())); return send_bytes(c, "text/plain", b"Starting from disk...\n", head); }
     if p == "first.ipxe" { return send_bytes(c, "text/plain", first_script(s, peer).as_bytes(), head); }
     if (p == "grub/grubx64.efi" || p == "grub/core.0") && !head { s.log(format!("{peer} is loading the graphical menu")); s.gtry.lock().unwrap().insert(peer.to_string(), Instant::now()); }
+    if !head && p.starts_with("grub/") {
+        let st: Option<&'static str> = if p == "grub/grubx64.efi" || p == "grub/core.0" { Some("GRUB downloaded") } else if p == "grub/menu.cfg" { Some("menu list loaded") }
+            else if p.ends_with(".pf2") { Some("fonts loaded") } else if p == "grub/theme/theme.txt" { Some("look loaded") } else if p.contains("/icons/") { Some("menu on screen") } else { None };
+        if let Some(st) = st {
+            let old = s.gstage.lock().unwrap().insert(peer.to_string(), st);
+            if st == "menu on screen" && old != Some(st) { s.log(format!("{peer}: the graphical menu is on screen")); }
+        }
+    }
     if p.starts_with("pick/") { s.gtry.lock().unwrap().remove(peer); }
     if p == "pick/restart" { return send_bytes(c, "text/plain", b"Restarting...\n", head); }
     if p == "grub/menu.cfg" && !head { s.log(format!("{peer} got the menu, loading the look")); }
@@ -927,10 +939,14 @@ fn first_script(s: &Srv, peer: &str) -> String {
     seen(s, peer, "");
     // Faalde het grafische menu op deze pc (terug bij het begin zonder keuze)? Dan voortaan het tekstmenu.
     let failed = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
-    if failed && s.textonly.lock().unwrap().insert(peer.to_string()) {
-        s.log(format!("{peer}: the graphical menu did not work on this PC, it gets the simple text menu"));
+    let style = s.opts.lock().unwrap().styles.get(peer).cloned().unwrap_or_default();
+    if failed {
+        let stage = s.gstage.lock().unwrap().get(peer).copied().unwrap_or("GRUB not started");
+        s.log(format!("{peer}: the graphical menu did not work on this PC (last step: {stage}){}", if style == "gfx" { "" } else { ". It gets the simple text menu" }));
+        if style != "gfx" { s.textonly.lock().unwrap().insert(peer.to_string()); }
     }
-    if s.textonly.lock().unwrap().contains(peer) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
+    s.gstage.lock().unwrap().remove(peer);
+    if style == "text" || (style != "gfx" && s.textonly.lock().unwrap().contains(peer)) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
     let ip = srv.split(':').next().unwrap_or("");
     format!("#!ipxe\nprompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||\niseq ${{platform}} efi || goto bios\nchain http://{srv}/grub/grubx64.efi ||\nchain --replace http://{srv}/after.ipxe\n:text\nchain --replace http://{srv}/menu.ipxe\n:bios\niseq ${{platform}} pcbios && set netX.dhcp/next-server {ip} ; iseq ${{platform}} pcbios && set netX/next-server {ip} ; iseq ${{platform}} pcbios && chain --replace http://{srv}/grub/core.0 ||\nchain --replace http://{srv}/menu.ipxe\n")
 }

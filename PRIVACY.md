@@ -6,8 +6,8 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 
 | When | Where | Why |
 |---|---|---|
-| Every start | `flashr.compassbytes.com`, or `compassbytes.com` if that fails | Download `version.json` and `catalog.json` to check for a new version or catalog |
-| You install an update | `flashr.compassbytes.com` | Download the new version |
+| Every start, unless you turn this off | `flashr.compassbytes.com`, or `compassbytes.com` if that fails | Download `version.json` and `catalog.json` to check for a new version or catalog |
+| You install an update | `github.com` or `flashr.compassbytes.com` | Download the new version |
 | You make or update a stick | `github.com` | Download the official Ventoy release |
 | You choose a system, tool or driver | The official source of that item | Download it and its checksum |
 | You choose Windows 10 or 11 | Microsoft | Request the download link and download Windows |
@@ -17,7 +17,7 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 
 As with any website, these servers see your IP address and technical details of the request, such as the program name and version. Flashr adds no identifier of its own to these requests; for Windows downloads it creates a random session number that Microsoft's download service requires. The privacy policy of each source applies to its downloads.
 
-The check at start cannot be turned off in the current version. If there is no connection, Flashr simply continues.
+You can turn off the check at start in About Flashr, and check by hand there instead. Flashr always asks before it installs an update.
 
 ## Netboot
 

@@ -423,11 +423,23 @@ export async function pickLibraryLocation(reset = false): Promise<string | null>
 
 // ---- App- en catalogus-updates (bij het opstartscherm) ----
 export interface AppUpdate { version: string; notes: string; url: string; sha256: string; file: string; portable: boolean; page: string; auto?: boolean; notesI18n?: Record<string, string[]> }
-export interface StartupResult { catalog: "updated" | "same" | "offline"; update: AppUpdate | null }
+export interface StartupResult { catalog: "updated" | "same" | "offline" | "off"; update: AppUpdate | null }
 
 export async function startupCheck(): Promise<StartupResult> {
   if (isDemo) { await sleep(1200); return { catalog: "same", update: null }; }
   return invoke<StartupResult>("startup_check");
+}
+
+/** Automatisch op updates controleren bij het opstarten (standaard aan). */
+let demoAutoUpd = true;
+export async function autoUpdate(): Promise<boolean> { return isDemo ? demoAutoUpd : invoke("auto_update"); }
+export async function setAutoUpdate(on: boolean): Promise<void> {
+  if (isDemo) { demoAutoUpd = on; return; }
+  return invoke("set_auto_update", { on });
+}
+export async function checkUpdates(): Promise<StartupResult> {
+  if (isDemo) { await sleep(900); return { catalog: "same", update: null }; }
+  return invoke<StartupResult>("check_updates");
 }
 
 /** Het opstartscherm kon de update niet doen (overgeslagen of mislukt): het hoofdvenster biedt hem later nog aan. */
@@ -500,7 +512,7 @@ export interface NbSession { ip: string; name: string; start: number; secs: numb
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
 export interface NbIface { name: string; ip: string }
 export interface NbStart { ip: string; iface: string | null; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
-export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string> }
+export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string> }
 export interface NbHealth { free: number | null; portFree: boolean; cache: string }
 export interface NbWin { product: "win10" | "win11"; lang: string }
 

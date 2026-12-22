@@ -15,7 +15,7 @@ Changes from anyone else are reviewed by a committer before they are merged. All
 
 ## What is signed
 
-Only the Flashr program and its Windows installer, built from this repository by [the release workflow](.github/workflows/windows-release.yml) on GitHub-hosted runners. An approver approves every signing request by hand. Files made by others are not signed as Flashr.
+Only the Flashr program and its Windows installer, built from this repository by [the release workflow](.github/workflows/release.yml) on GitHub-hosted runners. An approver approves every signing request by hand. Files made by others are not signed as Flashr.
 
 ## Privacy
 

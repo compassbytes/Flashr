@@ -1226,6 +1226,15 @@ fn settings(app: &AppHandle) -> serde_json::Value {
     settings_path(app).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}))
 }
 
+/// Bij het opstarten zelf op updates controleren? Standaard aan; uit te zetten in Over Flashr.
+pub fn auto_update(app: &AppHandle) -> bool { settings(app)["autoUpdate"].as_bool().unwrap_or(true) }
+
+pub fn set_auto_update(app: &AppHandle, on: bool) -> Result<(), String> {
+    let mut s = settings(app);
+    s["autoUpdate"] = serde_json::json!(on);
+    std::fs::write(settings_path(app)?, serde_json::to_string_pretty(&s).unwrap()).map_err(|e| e.to_string())
+}
+
 pub fn library_location(app: &AppHandle) -> Result<String, String> {
     Ok(library_dir(app)?.to_string_lossy().to_string())
 }

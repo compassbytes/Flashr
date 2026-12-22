@@ -1,6 +1,6 @@
-name: Windows release
+name: Release
 
-# Builds the Windows app and installer. Signing by SignPath is on only when the
+# Builds the Windows and Linux versions. Windows signing by SignPath is on only when the
 # repository variable SIGNPATH_ENABLED is "true". Result: a draft release (tag) or
 # a workflow artifact (manual run). Every signing request needs manual approval.
 on:
@@ -16,7 +16,7 @@ env:
   OUT: src-tauri/target/x86_64-pc-windows-gnu/release
 
 jobs:
-  build:
+  windows:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
@@ -123,26 +123,72 @@ jobs:
           cp "$OUT/flashr-app.exe" "dist-release/Flashr-$V-portable.exe"
           if [ "$SIGNED" = true ]; then S=signed-installer; else S="$OUT/bundle/nsis"; fi
           cp "$S/Flashr_${V}_x64-setup.exe" dist-release/
-          cd dist-release && sha256sum -- *.exe | tee SHA256SUMS.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release
+          name: files-windows
           path: dist-release/
           if-no-files-found: error
 
-  draft-release:
-    needs: build
-    if: github.ref_type == 'tag'
+  linux:
+    # The oldest supported Ubuntu, so the packages also run on older systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm file xdg-utils
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: npm ci
+      - name: Build packages
+        run: npx tauri build --ci --bundles rpm,deb,appimage -- --locked
+      - name: Collect files
+        run: |
+          mkdir dist-release
+          B=src-tauri/target/release/bundle
+          cp "$B"/rpm/*.rpm "$B"/deb/*.deb "$B"/appimage/*.AppImage dist-release/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: files-linux
+          path: dist-release/
+          if-no-files-found: error
+
+  # Checksums and version.json, and for a tag also a draft release.
+  publish:
+    needs: [windows, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: release
+          pattern: files-*
+          merge-multiple: true
           path: release
+      - name: Write version.json and checksums
+        env:
+          V: ${{ needs.windows.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 tools/make_version_json.py "$V" release "https://github.com/$REPO/releases/download/v$V"
+          cd release && sha256sum -- * > /tmp/SHA256SUMS.txt && mv /tmp/SHA256SUMS.txt . && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: release/
       - name: Create draft release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
