@@ -1786,8 +1786,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         <button className={src === "community" ? "on" : ""} onClick={() => setSrc("community")}>{t.cCommunity}</button>
       </div>
       <div className="head-right">
-        {src === "official" && <button className="btn" title={t.addOwnTitle} onClick={onOwn}><Icon name="plus" /> {t.ownShort}</button>}
         {src === "official" && target && !isLib && <button className={"btn upd-btn" + (updCount ? " has" : "")} onClick={() => setUpdOpen(true)}><Icon name="refresh" /> {t.tasksTitle}{busy ? <span className="upd-busy" title={fill(t.ipBusy, { n: job?.names ?? "" })}><span className="upd-spin" />{pc(busy.p)}%{catQueue.length > 0 && ` +${catQueue.length}`}</span> : updCount > 0 && <span className="upd-count">{updCount}</span>}</button>}
+        {src === "official" && <button className="btn primary" title={t.addOwnTitle} onClick={onOwn}><Icon name="plus" /> {t.ownShort}</button>}
         <label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.searchPh} /></label>
       </div>
     </div>
