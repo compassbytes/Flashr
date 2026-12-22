@@ -75,27 +75,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.5" date="2026-12-22">
+    <release version="0.2.6" date="2026-12-22">
       <description>
         <ul>
-          <li>27 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.</li>
-          <li xml:lang="nl">27 nieuwe systemen en tools, zoals Pop!_OS, Tails, MX Linux, CachyOS, OPNsense en Memtest86+.</li>
-          <li xml:lang="de">27 neue Systeme und Tools, etwa Pop!_OS, Tails, MX Linux, CachyOS, OPNsense und Memtest86+.</li>
-          <li xml:lang="fr">27 nouveaux systèmes et outils, dont Pop!_OS, Tails, MX Linux, CachyOS, OPNsense et Memtest86+.</li>
-          <li xml:lang="es">27 sistemas y herramientas nuevos, como Pop!_OS, Tails, MX Linux, CachyOS, OPNsense y Memtest86+.</li>
-          <li xml:lang="it">27 nuovi sistemi e strumenti, come Pop!_OS, Tails, MX Linux, CachyOS, OPNsense e Memtest86+.</li>
-          <li>Windows can now go to your offline folder too, and a red badge on About tells you about a new version.</li>
-          <li xml:lang="nl">Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.</li>
-          <li xml:lang="de">Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.</li>
-          <li xml:lang="fr">Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.</li>
-          <li xml:lang="es">Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.</li>
-          <li xml:lang="it">Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.</li>
-          <li>New window shape around the logo, and a clearer blue button to add your own file.</li>
-          <li xml:lang="nl">Nieuwe venstervorm rond het logo en een duidelijkere blauwe knop voor je eigen bestand.</li>
-          <li xml:lang="de">Neue Fensterform rund ums Logo und ein klarerer blauer Knopf für eigene Dateien.</li>
-          <li xml:lang="fr">Nouvelle forme de fenêtre autour du logo et bouton bleu plus visible pour ajouter votre fichier.</li>
-          <li xml:lang="es">Nueva forma de ventana alrededor del logo y un botón azul más claro para añadir tu archivo.</li>
-          <li xml:lang="it">Nuova forma della finestra attorno al logo e pulsante blu più chiaro per aggiungere un tuo file.</li>
+          <li>20 boot menu skins: Christmas, Halloween, Holland, Space, Retro game and more.</li>
+          <li xml:lang="nl">20 skins voor het bootmenu: Kerst, Halloween, Holland, Ruimte, Retrogame en meer.</li>
+          <li xml:lang="de">20 Skins für das Bootmenü: Weihnachten, Halloween, Holland, Weltraum, Retro-Spiel und mehr.</li>
+          <li xml:lang="fr">20 habillages pour le menu de démarrage : Noël, Halloween, Hollande, Espace, jeu rétro et plus.</li>
+          <li xml:lang="es">20 aspectos para el menú de arranque: Navidad, Halloween, Holanda, Espacio, juego retro y más.</li>
+          <li xml:lang="it">20 temi per il menu di avvio: Natale, Halloween, Olanda, Spazio, gioco retrò e altri.</li>
+          <li>The catalog now picks the offline folder or your only stick by itself, so you can install right away.</li>
+          <li xml:lang="nl">De catalogus kiest nu zelf de offline map of je enige stick, dus je kunt meteen installeren.</li>
+          <li xml:lang="de">Der Katalog wählt den Offline-Ordner oder deinen einzigen Stick selbst, du kannst sofort loslegen.</li>
+          <li xml:lang="fr">Le catalogue choisit seul le dossier hors ligne ou votre unique clé : vous installez tout de suite.</li>
+          <li xml:lang="es">El catálogo elige solo la carpeta offline o tu única memoria, así puedes instalar enseguida.</li>
+          <li xml:lang="it">Il catalogo sceglie da solo la cartella offline o la tua unica chiavetta, così installi subito.</li>
+          <li>Name and icon now show in the Fedora software store.</li>
+          <li xml:lang="nl">Naam en logo staan nu ook in de softwarewinkel van Fedora.</li>
+          <li xml:lang="de">Name und Symbol erscheinen jetzt auch in der Software-Verwaltung von Fedora.</li>
+          <li xml:lang="fr">Le nom et l'icône s'affichent aussi dans la logithèque de Fedora.</li>
+          <li xml:lang="es">El nombre y el icono ya aparecen también en la tienda de software de Fedora.</li>
+          <li xml:lang="it">Nome e icona ora compaiono anche nel negozio software di Fedora.</li>
         </ul>
       </description>
     </release>

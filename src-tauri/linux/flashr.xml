@@ -81,47 +81,47 @@
     </provides>
     <content_rating type="oars-1.1" />
     <releases>
-      <release version="0.2.5" date="2026-12-22">
+      <release version="0.2.6" date="2026-12-22">
         <description>
           <ul>
-            <li>27 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.</li>
-            <li>Windows can now go to your offline folder too, and a red badge on About tells you about a new version.</li>
-            <li>New window shape around the logo, and a clearer blue button to add your own file.</li>
+            <li>20 boot menu skins: Christmas, Halloween, Holland, Space, Retro game and more.</li>
+            <li>The catalog now picks the offline folder or your only stick by itself, so you can install right away.</li>
+            <li>Name and icon now show in the Fedora software store.</li>
           </ul>
         </description>
         <description xml:lang="de">
           <ul>
-            <li>27 neue Systeme und Tools, etwa Pop!_OS, Tails, MX Linux, CachyOS, OPNsense und Memtest86+.</li>
-            <li>Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.</li>
-            <li>Neue Fensterform rund ums Logo und ein klarerer blauer Knopf für eigene Dateien.</li>
+            <li>20 Skins für das Bootmenü: Weihnachten, Halloween, Holland, Weltraum, Retro-Spiel und mehr.</li>
+            <li>Der Katalog wählt den Offline-Ordner oder deinen einzigen Stick selbst, du kannst sofort loslegen.</li>
+            <li>Name und Symbol erscheinen jetzt auch in der Software-Verwaltung von Fedora.</li>
           </ul>
         </description>
         <description xml:lang="es">
           <ul>
-            <li>27 sistemas y herramientas nuevos, como Pop!_OS, Tails, MX Linux, CachyOS, OPNsense y Memtest86+.</li>
-            <li>Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.</li>
-            <li>Nueva forma de ventana alrededor del logo y un botón azul más claro para añadir tu archivo.</li>
+            <li>20 aspectos para el menú de arranque: Navidad, Halloween, Holanda, Espacio, juego retro y más.</li>
+            <li>El catálogo elige solo la carpeta offline o tu única memoria, así puedes instalar enseguida.</li>
+            <li>El nombre y el icono ya aparecen también en la tienda de software de Fedora.</li>
           </ul>
         </description>
         <description xml:lang="fr">
           <ul>
-            <li>27 nouveaux systèmes et outils, dont Pop!_OS, Tails, MX Linux, CachyOS, OPNsense et Memtest86+.</li>
-            <li>Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.</li>
-            <li>Nouvelle forme de fenêtre autour du logo et bouton bleu plus visible pour ajouter votre fichier.</li>
+            <li>20 habillages pour le menu de démarrage : Noël, Halloween, Hollande, Espace, jeu rétro et plus.</li>
+            <li>Le catalogue choisit seul le dossier hors ligne ou votre unique clé : vous installez tout de suite.</li>
+            <li>Le nom et l'icône s'affichent aussi dans la logithèque de Fedora.</li>
           </ul>
         </description>
         <description xml:lang="it">
           <ul>
-            <li>27 nuovi sistemi e strumenti, come Pop!_OS, Tails, MX Linux, CachyOS, OPNsense e Memtest86+.</li>
-            <li>Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.</li>
-            <li>Nuova forma della finestra attorno al logo e pulsante blu più chiaro per aggiungere un tuo file.</li>
+            <li>20 temi per il menu di avvio: Natale, Halloween, Olanda, Spazio, gioco retrò e altri.</li>
+            <li>Il catalogo sceglie da solo la cartella offline o la tua unica chiavetta, così installi subito.</li>
+            <li>Nome e icona ora compaiono anche nel negozio software di Fedora.</li>
           </ul>
         </description>
         <description xml:lang="nl">
           <ul>
-            <li>27 nieuwe systemen en tools, zoals Pop!_OS, Tails, MX Linux, CachyOS, OPNsense en Memtest86+.</li>
-            <li>Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.</li>
-            <li>Nieuwe venstervorm rond het logo en een duidelijkere blauwe knop voor je eigen bestand.</li>
+            <li>20 skins voor het bootmenu: Kerst, Halloween, Holland, Ruimte, Retrogame en meer.</li>
+            <li>De catalogus kiest nu zelf de offline map of je enige stick, dus je kunt meteen installeren.</li>
+            <li>Naam en logo staan nu ook in de softwarewinkel van Fedora.</li>
           </ul>
         </description>
       </release>

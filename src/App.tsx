@@ -35,7 +35,7 @@ const offline = () => { try { return localStorage.getItem("flashr-offline") === 
 const T = createContext<Strings>(STRINGS.en);
 const useT = () => useContext(T);
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-const useGb = () => { const t = useT(); return (b: number) => (b / 1_073_741_824).toLocaleString(t.locale, { maximumFractionDigits: 1 }) + " GB"; };
+const useGb = () => { const t = useT(); return (b: number) => b > 0 && b < 107_374_182 ? Math.max(1, Math.round(b / 1_048_576)) + " MB" : (b / 1_073_741_824).toLocaleString(t.locale, { maximumFractionDigits: 1 }) + " GB"; };
 const summary = (t: Strings, i: Item) => t.sum[i.id] ?? i.summary;
 const TOOL_SUBS = ["test", "disks", "backup", "repair", "wipe", "drivers", "net"];
 const TOOL_ICON: Record<string, string> = { test: "gauge", disks: "disk", backup: "copy", repair: "wrench", wipe: "eraser", drivers: "key", net: "download" };
@@ -464,6 +464,8 @@ export type BuildStatus = { state: "busy" | "ok" | "error"; pct: number; stick: 
 function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExit: () => void; onMore?: () => void; onStatus?: (s: BuildStatus) => void }) {
   const t = useT(); const gb = useGb();
   const [step, setStep] = useState(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { bodyRef.current?.scrollTo(0, 0); }, [step]);
   const [disks, setDisks] = useState<UsbDisk[] | null>(null);
   const [disk, setDisk] = useState<UsbDisk | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -632,7 +634,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
         ))}
       </ol>
 
-      <div className="wizard-body">
+      <div className="wizard-body" ref={bodyRef}>
         {step === 0 && guide === "ask" && (
           <div className="guide-ask">
             {mascotOn() ? <Flashy mood="wave" size={56} /> : <span className="guide-ico">👋</span>}
@@ -3738,7 +3740,7 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
   const idx = (k: string) => st.items.findIndex((x) => x.key === k);
   const auto = pr.autos[ME] ? idx(pr.autos[ME]) : -1;
   const favs = pr.favs.map(idx).filter((i) => i >= 0 && i !== auto);
-  const label = (i: api.NbItem) => i.status === "missing" ? `${i.name}  (downloads first, ${(i.size / 1_073_741_824).toFixed(1)} GB)` : i.status === "down" ? `${i.name}  (downloading ${Math.round(i.pct * 100)}%)` : i.name;
+  const label = (i: api.NbItem) => i.status === "missing" ? `${i.name}  (downloads first, ${i.size < 107_374_182 ? `${Math.max(1, Math.round(i.size / 1_048_576))} MB` : `${(i.size / 1_073_741_824).toFixed(1)} GB`})` : i.status === "down" ? `${i.name}  (downloading ${Math.round(i.pct * 100)}%)` : i.name;
   type E = BootEntry & { go: () => void };
   const item = (k: number): E => ({ label: label(st.items[k]) + (k === auto && count !== null ? "" : ""), icon: iconOf(st.items[k]), go: () => go(k) });
   let entries: E[] = [];
