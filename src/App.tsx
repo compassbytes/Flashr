@@ -510,7 +510,8 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
     const it = catalog.items.find((i) => i.id === id);
     if (it?.manual == null) return toggleRaw(id);
     if (selected.has(id)) { toggleRaw(id); setWinPicks((w) => { const n = { ...w }; delete n[id]; return n; }); return; }
-    if (it.manual) setWinAsk(it);
+    if (it.manual && !msWin(it)) api.openLink(it.manual);
+    else if (it.manual) setWinAsk(it);
     else api.pickIsos().then((r) => { if (r.length) setCustom((c) => [...new Set([...c, ...r])]); });
   };
   const chosen = catalog.items.filter((i) => selected.has(i.id));
@@ -1522,7 +1523,7 @@ function ItemGrid({ items, selected, toggle }: { items: Item[]; selected?: Set<s
                         return (
                           <div key={v.id} className="fam-row">
                             <AppIcon item={v} size={34} />
-                            <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version} · {gb(v.sizeBytes)}</span></div>
+                            <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}</span></div>
                             <button className={"get" + (on ? " done" : "")} disabled={!toggle} onClick={() => toggle?.(v.id)}>{on ? <><Icon name="check" /><em>{t.famPicked}</em></> : <><Icon name="plus" />{t.famAdd}</>}</button>
                           </div>
                         );
@@ -1543,7 +1544,7 @@ function ItemGrid({ items, selected, toggle }: { items: Item[]; selected?: Set<s
               {toggle && <span className={"tick" + (on ? " on" : "")}>{on && <Icon name="check" />}</span>}
             </div>
             <strong>{i.name}</strong>
-            <span className="muted small">{i.version} · {gb(i.sizeBytes)}</span>
+            <span className="muted small">{i.version}{i.sizeBytes ? ` · ${gb(i.sizeBytes)}` : ""}</span>
           </button>
         );
       })}
@@ -1729,7 +1730,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const action = (item: Item, big?: boolean) => {
     const cls = "get" + (big ? " big" : "");
     if (isLib) {
-      if (item.manual && item.group === "Tools") return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
+      if (item.manual && !msWin(item)) return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
       if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
       if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
       // Windows: taal kiezen (nog een taal erbij mag), 7/8.1: eigen ISO in de map zetten
@@ -1739,8 +1740,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       return <button className={cls} onClick={(e) => { e.stopPropagation(); install([item.id]); }}><Icon name="download" />{t.libGet}</button>;
     }
     // Windows: geen directe download; officiële pagina openen of eigen ISO slepen
-    // Drivers: geen vaste download, dus de officiële pagina van de fabrikant openen
-    if (item.manual && item.group === "Tools") return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
+    // Geen vaste download (drivers, Kali Live, Gentoo): de officiële pagina van de maker openen
+    if (item.manual && !msWin(item)) return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
     if (item.manual != null) {
       if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
       // Windows 10/11: Flashr haalt de ISO zelf bij Microsoft; 7/8.1: eigen ISO
@@ -1894,13 +1895,13 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
               {familyOf(open).map((v) => (
                 <div key={v.id} className="fam-row">
                   <AppIcon item={v} size={34} />
-                  <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version} · {gb(v.sizeBytes)}</span></div>
+                  <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}</span></div>
                   {action(v)}
                 </div>
               ))}
             </div>}
             <div className="facts">
-              <div><span className="muted small">{t.size}</span><strong>{gb(open.sizeBytes)}</strong></div>
+              {open.sizeBytes > 0 && <div><span className="muted small">{t.size}</span><strong>{gb(open.sizeBytes)}</strong></div>}
               <div><span className="muted small">{t.license}</span><strong>{open.license}</strong></div>
               <div><span className="muted small">SHA-256</span><strong className="mono">{open.sha256 ? `${open.sha256.slice(0, 12)}…` : t.shaOfficial}</strong></div>
             </div>
@@ -2748,6 +2749,8 @@ const newVer = (t: Strings, o: api.Outdated) => (o.oldVersion === o.newVersion ?
 /* ---------- Installeren vanuit de catalogus: loopt door als je wegklikt ---------- */
 type CatJob = { target: string; stick: string; ids: string[]; names: string; version: string; p: number; msg?: string; state: "busy" | "ok" | "error"; isUpdate: boolean; err?: string; seen?: boolean; doneAt?: number; lib?: boolean };
 const LIB = "__library__";
+/** Windows 10/11 haalt Flashr zelf bij Microsoft op; andere items zonder vaste link openen de pagina van de maker. */
+const msWin = (i: Item) => i.id === "win10" || i.id === "win11";
 let catJob: CatJob | null = null;
 const catSubs = new Set<() => void>();
 const catPing = () => { if (catJob) catJob = { ...catJob }; catSubs.forEach((f) => f()); };

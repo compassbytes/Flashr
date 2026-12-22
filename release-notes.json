@@ -1,32 +1,32 @@
 {
   "en": [
+    "30 new systems and tools, such as Pop!_OS, Tails, MX Linux, CachyOS, OPNsense and Memtest86+.",
     "Windows can now go to your offline folder too, and a red badge on About tells you about a new version.",
-    "The portable version now keeps its settings and history in a folder next to it.",
-    "Clear steps for the one-time Secure Boot screen, and the right name and icon in the Fedora software store."
+    "Portable keeps its settings in a folder next to it. Clearer Secure Boot steps and a proper Fedora store entry."
   ],
   "nl": [
+    "30 nieuwe systemen en tools, zoals Pop!_OS, Tails, MX Linux, CachyOS, OPNsense en Memtest86+.",
     "Windows kan nu ook naar je offline map, en een rood rondje bij Over meldt een nieuwe versie.",
-    "De portable versie bewaart instellingen en geschiedenis nu in een map ernaast.",
-    "Duidelijke stappen voor het eenmalige Secure Boot-scherm, en de juiste naam en het logo in de Fedora-softwarewinkel."
+    "Portable bewaart instellingen in een map ernaast. Duidelijkere Secure Boot-stappen en een nette vermelding in de Fedora-winkel."
   ],
   "de": [
+    "30 neue Systeme und Tools, etwa Pop!_OS, Tails, MX Linux, CachyOS, OPNsense und Memtest86+.",
     "Windows geht jetzt auch in den Offline-Ordner, und ein rotes Symbol bei Info meldet eine neue Version.",
-    "Die portable Version speichert Einstellungen und Verlauf jetzt in einem Ordner daneben.",
-    "Klare Schritte für den einmaligen Secure-Boot-Bildschirm, dazu richtiger Name und Symbol im Fedora-Softwarezentrum."
+    "Portable speichert Einstellungen in einem Ordner daneben. Klarere Secure-Boot-Schritte und ein sauberer Eintrag im Fedora-Softwarezentrum."
   ],
   "fr": [
+    "30 nouveaux systèmes et outils, dont Pop!_OS, Tails, MX Linux, CachyOS, OPNsense et Memtest86+.",
     "Windows peut aussi aller dans votre dossier hors ligne, et une pastille rouge signale une nouvelle version.",
-    "La version portable garde maintenant ses réglages et son historique dans un dossier à côté.",
-    "Étapes claires pour l'écran Secure Boot unique, et le bon nom avec l'icône dans la logithèque Fedora."
+    "La version portable garde ses réglages dans un dossier à côté. Étapes Secure Boot plus claires et fiche soignée dans la logithèque Fedora."
   ],
   "es": [
+    "30 sistemas y herramientas nuevos, como Pop!_OS, Tails, MX Linux, CachyOS, OPNsense y Memtest86+.",
     "Windows también puede ir a tu carpeta offline, y un aviso rojo te indica que hay una versión nueva.",
-    "La versión portable guarda ahora sus ajustes e historial en una carpeta al lado.",
-    "Pasos claros para la pantalla única de Secure Boot, y nombre e icono correctos en la tienda de software de Fedora."
+    "La versión portable guarda sus ajustes en una carpeta al lado. Pasos de Secure Boot más claros y ficha correcta en la tienda de Fedora."
   ],
   "it": [
+    "30 nuovi sistemi e strumenti, come Pop!_OS, Tails, MX Linux, CachyOS, OPNsense e Memtest86+.",
     "Anche Windows può andare nella cartella offline, e un bollino rosso segnala una nuova versione.",
-    "La versione portatile ora salva impostazioni e cronologia in una cartella accanto.",
-    "Passaggi chiari per la schermata unica di Secure Boot, e nome e icona giusti nello store software di Fedora."
+    "La versione portatile salva le impostazioni in una cartella accanto. Passaggi Secure Boot più chiari e scheda corretta nello store di Fedora."
   ]
 }

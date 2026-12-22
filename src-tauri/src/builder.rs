@@ -489,7 +489,7 @@ impl Stager {
                     *label.lock().unwrap() = format!("{} {}", it.name, it.version);
                     let d = done.clone();
                     let l = label.clone();
-                    crate::util::download_verified_noted(&it.url, &it.sha256, &p, |x, _| d.store(base + x, Ordering::Relaxed),
+                    crate::util::download_item(&it, &p, |x, _| d.store(base + x, Ordering::Relaxed),
                         move |n| *l.lock().unwrap() = n).await?;
                     if keep && !it.sha256.is_empty() { let _ = std::fs::write(&side, &it.sha256); }
                     Ok((p, ours))
@@ -593,7 +593,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "25";
+pub const THEME_VERSION: &str = "26";
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");
@@ -1245,9 +1245,9 @@ pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, k
         let label = format!("{} {} ({} of {})", it.name, it.version, n + 1, items.len());
         // Al goed in de offline map: niet opnieuw downloaden
         if keep && library_has(&dir, it, |m| emit((before as f64) / total.max(1) as f64, m, before, total)).await { before += it.size_bytes; continue; }
-        let res = crate::util::download_verified(&it.url, &it.sha256, &dest, |d, _| {
+        let res = crate::util::download_item(it, &dest, |d, _| {
             if last.elapsed().as_millis() > 300 { last = std::time::Instant::now(); emit((before + d) as f64 / total.max(1) as f64, label.clone(), before + d, total); }
-        }).await;
+        }, |_| {}).await;
         match res {
             Err(e) if crate::util::only_this_file(&e) => { failed.push(it.id.clone()); why = e; before += it.size_bytes; continue; }
             r => r?,
@@ -1284,12 +1284,12 @@ pub async fn library_fetch(app: AppHandle, ids: Vec<String>) -> Result<(), Strin
         // Al (goed) in de offline map: overslaan
         let a2 = app.clone(); let nm = it.name.clone();
         if library_has(&dir, it, move |n| { let _ = a2.emit("lib-progress", serde_json::json!({ "progress": 0.0, "message": n })); let _ = &nm; }).await { before += it.size_bytes; continue; }
-        let res = crate::util::download_verified(&it.url, &it.sha256, &dir.join(&it.file), |d, _| {
+        let res = crate::util::download_item(it, &dir.join(&it.file), |d, _| {
             if last.elapsed().as_millis() > 400 {
                 last = std::time::Instant::now();
                 let _ = app.emit("lib-progress", serde_json::json!({ "progress": (before + d) as f64 / total as f64, "message": it.name }));
             }
-        }).await;
+        }, |_| {}).await;
         match res {
             Err(e) if crate::util::only_this_file(&e) => { failed.push(e); before += it.size_bytes; continue; }
             r => r?,

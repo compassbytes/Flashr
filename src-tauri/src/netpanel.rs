@@ -395,9 +395,9 @@ async fn fetch_for(app: AppHandle, n: usize, mut it: catalog::Item, offline: boo
         crate::util::ensure_room(&dir, it.size_bytes).await?;
         let dest = dir.join(&it.file);
         let mut last = std::time::Instant::now();
-        crate::util::download_verified(&it.url, &it.sha256, &dest, |d, t| {
+        crate::util::download_item(&it, &dest, |d, t| {
             if last.elapsed().as_millis() > 700 { last = std::time::Instant::now(); progress(n, d as f64 / t.max(it.size_bytes).max(1) as f64); }
-        }).await?;
+        }, |_| {}).await?;
         if offline { let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256); }
         Ok(dest)
     }.await;

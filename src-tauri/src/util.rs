@@ -108,6 +108,56 @@ pub async fn download_verified_noted(
     fetch(url, sha256, dest, true, on_progress, on_note).await
 }
 
+/// Een catalogusitem ophalen en controleren. Ingepakte downloads worden eerst als pakket gecontroleerd
+/// en daarna uitgepakt; ook de uitgepakte ISO moet kloppen met de catalogus.
+pub async fn download_item(it: &crate::catalog::Item, dest: &Path, on_progress: impl FnMut(u64, u64), mut on_note: impl FnMut(String)) -> Result<(), String> {
+    let Some(pack_sha) = it.archive_sha256.as_deref() else {
+        return fetch(&it.url, &it.sha256, dest, true, on_progress, on_note).await;
+    };
+    let ext = if it.url.to_lowercase().ends_with(".zip") { "zip" } else { "bz2" };
+    let pack = dest.with_file_name(format!("{}.{ext}", it.file));
+    let part = dest.with_file_name(format!("{}.part", it.file));
+    let res = async {
+        fetch(&it.url, pack_sha, &pack, true, on_progress, &mut on_note).await?;
+        on_note(format!("{} · unpacking", it.name));
+        let (from, to) = (pack.clone(), part.clone());
+        tokio::task::spawn_blocking(move || unpack(&from, &to)).await.map_err(|e| e.to_string())??;
+        on_note(format!("{} · checking (SHA-256)", it.name));
+        let got = sha256_file(&part).await?;
+        if !got.eq_ignore_ascii_case(&it.sha256) { return Err(format!("Verification failed for {}: the unpacked file is not what the catalog expects.", it.file)); }
+        let _ = std::fs::remove_file(dest);
+        std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
+        let _ = std::fs::write(sidecar(dest), got);
+        Ok(())
+    }.await;
+    for f in [&pack, &part, &sidecar(&pack)] { let _ = std::fs::remove_file(f); }
+    res
+}
+
+/// Pakt de ISO (of het img-bestand) uit een .zip of .bz2; stopt als de gebruiker annuleert.
+fn unpack(from: &Path, to: &Path) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let file = std::fs::File::open(from).map_err(|e| e.to_string())?;
+    let copy = |src: &mut dyn Read| -> Result<(), String> {
+        let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            check_stop()?;
+            let n = src.read(&mut buf).map_err(|e| format!("Unpacking failed: {e}"))?;
+            if n == 0 { return out.flush().map_err(|e| e.to_string()); }
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        }
+    };
+    if from.extension().is_some_and(|e| e == "zip") {
+        let mut z = zip::ZipArchive::new(file).map_err(|e| format!("Unpacking failed: {e}"))?;
+        let name = z.file_names().filter_map(|n| n.ok()).map(|n| n.to_string()).find(|n| { let n = n.to_lowercase(); n.ends_with(".iso") || n.ends_with(".img") }).ok_or("Unpacking failed: no disk image in the download.")?;
+        let mut f = z.by_name(&name).map_err(|e| format!("Unpacking failed: {e}"))?;
+        copy(&mut f)
+    } else {
+        copy(&mut bzip2::read::MultiBzDecoder::new(std::io::BufReader::with_capacity(1 << 20, file)))
+    }
+}
+
 async fn fetch(
     url: &str,
     sha256: &str,
@@ -361,3 +411,28 @@ pub async fn copy_hashed(src: &Path, dest: &Path, mut on_progress: impl FnMut(u6
     Ok(hex::encode(h.finalize()))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    #[test]
+    fn unpacks_zip_and_bz2() {
+        let d = std::env::temp_dir().join(format!("flashr-unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let want: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        let mut z = zip::ZipWriter::new(std::fs::File::create(d.join("a.zip")).unwrap());
+        for (n, b) in [("readme.txt", &b"hi"[..]), ("x/mt86.iso", &want[..])] {
+            z.start_file(n, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap();
+        let mut b = bzip2::write::BzEncoder::new(std::fs::File::create(d.join("a.bz2")).unwrap(), bzip2::Compression::fast());
+        b.write_all(&want).unwrap();
+        b.finish().unwrap();
+        for f in ["a.zip", "a.bz2"] {
+            super::unpack(&d.join(f), &d.join("out")).unwrap();
+            assert!(std::fs::read(d.join("out")).unwrap() == want, "{f}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

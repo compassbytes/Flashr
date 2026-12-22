@@ -58,6 +58,10 @@ pub struct Item {
     /// Officieel checksum-bestand (SHA256SUMS/CHECKSUM) van de maker; Flashr leest de regel van dit bestand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256_url: Option<String>,
+    /// Alleen bij een ingepakte download (.zip of .bz2): checksum van de maker voor het ingepakte bestand.
+    /// `sha256` is dan die van de uitgepakte ISO.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_sha256: Option<String>,
     /// Geen directe download (Windows): officiële pagina, of leeg als die er niet meer is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual: Option<String>,
@@ -89,6 +93,10 @@ pub struct Catalog {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netserver: Option<NetServer>,
     pub items: Vec<Item>,
+    /// Items voor Flashr 0.2.4 en nieuwer. Apart, want oudere versies kunnen niet uitpakken
+    /// en openen bij een item zonder vaste link het Windows-venster.
+    #[serde(default, skip_serializing)]
+    pub more_items: Vec<Item>,
     /// Probleemkeuzes voor de pagina Repareren.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problems: Option<serde_json::Value>,
@@ -99,8 +107,18 @@ pub struct Catalog {
 pub const REMOTE_URL: &str = "https://raw.githubusercontent.com/compassbytes/Flashr/main/src-tauri/catalog.json";
 static CACHE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
+/// Zet de extra items bij de rest; wat niet klopt, telt niet mee.
+fn merged(mut c: Catalog) -> Catalog {
+    let more = std::mem::take(&mut c.more_items);
+    c.items.extend(more.into_iter().filter(|i| {
+        let sum = i.fixed_sha() || (i.archive_sha256.is_none() && i.sha256_url.is_some());
+        (i.manual.is_some() || sum) && i.archive_sha256.as_deref().is_none_or(is_sha)
+    }));
+    c
+}
+
 fn builtin() -> Catalog {
-    serde_json::from_str(CATALOG_JSON).expect("catalog.json is ongeldig")
+    merged(serde_json::from_str(CATALOG_JSON).expect("catalog.json is ongeldig"))
 }
 
 /// Alleen een catalogus met https-links, geldige checksums en een motor van Ventoy's eigen GitHub.
@@ -229,7 +247,7 @@ pub async fn resolve_sha(item: &mut Item) -> Result<(), String> {
 pub fn load() -> Catalog {
     let base = builtin();
     if let Some(p) = CACHE.get() {
-        if let Some(c) = std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Catalog>(&t).ok()) {
+        if let Some(c) = std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Catalog>(&t).ok()).map(merged) {
             if c.version >= base.version && valid(&c) { return c; }
         }
     }
@@ -248,7 +266,7 @@ pub async fn refresh_now(data_dir: std::path::PathBuf) -> &'static str {
     let Ok(client) = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(5)).build() else { return "offline" };
     let Some(r) = client.get(REMOTE_URL).send().await.ok().filter(|r| r.status().is_success()) else { return "offline" };
     let Ok(text) = r.text().await else { return "offline" };
-    let Ok(c) = serde_json::from_str::<Catalog>(&text) else { return "offline" };
+    let Ok(c) = serde_json::from_str::<Catalog>(&text).map(merged) else { return "offline" };
     if c.version < builtin().version || !valid(&c) { return "same"; }
     let old = std::fs::read_to_string(&path).ok();
     if old.as_deref() == Some(text.as_str()) { return "same"; }

@@ -115,7 +115,8 @@ def g_file(d):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     hexrgb = lambda c: tuple(int(c[j:j + 2], 16) for j in (1, 3, 5))
-    for i in json.load(open(CAT))["items"]:
+    cat = json.load(open(CAT))
+    for i in cat["items"] + cat.get("moreItems", []):
         if i.get("folder", "").startswith("Drivers/"):
             continue
         rgb = hexrgb(i.get("color") or "#0B63E5")

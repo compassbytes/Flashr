@@ -35,6 +35,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 include_dir = "0.7"
 md-5 = "0.10"
 flate2 = "1"
+bzip2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 
