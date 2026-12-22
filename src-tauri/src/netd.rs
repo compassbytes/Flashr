@@ -84,6 +84,12 @@ struct Srv {
     textonly: Mutex<std::collections::HashSet<String>>,
     /// Laatste stap die een pc haalde in het grafische menu (voor het logboek).
     gstage: Mutex<HashMap<String, &'static str>>,
+    /// Aantal keer dat het grafische menu op een pc mislukte (1e keer: opnieuw met veilige schermstand).
+    gfail: Mutex<HashMap<String, u8>>,
+    /// Diagnose: aanbod per MAC (tijd), opstartbestand per IP (tijd, UEFI) en laatste TFTP-verzoek.
+    offered: Mutex<HashMap<String, Instant>>,
+    bootfile: Mutex<HashMap<String, (Instant, bool)>>,
+    last_tftp: Mutex<Option<Instant>>,
 }
 
 impl Srv {
@@ -105,7 +111,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None),
     });
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
@@ -122,6 +128,7 @@ pub fn main() -> i32 {
         s.ev(serde_json::json!({"ev":"scanned"}));
     }); }
     { let s = srv.clone(); std::thread::spawn(move || idle_watch(s)); }
+    { let s = srv.clone(); std::thread::spawn(move || diag_watch(s)); }
     srv.ev(serde_json::json!({"ev":"ready","ip":srv.cfg.ip,"port":srv.cfg.port}));
     // Commando's van de app
     for l in lines {
@@ -156,6 +163,8 @@ fn start(s: &Arc<Srv>) -> Result<(), String> {
     let d67 = udp(ip, 67, s.cfg.iface.as_deref()).map_err(|e| format!("Port 67 (DHCP) is in use by another program ({e}). Is another DHCP or PXE server running on this PC?"))?;
     let d4011 = udp(ip, 4011, s.cfg.iface.as_deref()).map_err(|e| format!("Port 4011 is in use ({e})"))?;
     let tftp = udp(ip, 69, s.cfg.iface.as_deref()).map_err(|e| format!("Port 69 (TFTP) is in use by another program ({e})"))?;
+    #[cfg(target_os = "linux")]
+    lx::stale();
     if s.cfg.firewall { firewall(s, true); }
     if s.cfg.items.iter().any(|i| i.windows) && cfg!(windows) { win_user(s); }
     { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d67, ip, false)); }
@@ -210,8 +219,13 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
         }
         let arch = opts.get(&93).filter(|v| v.len() >= 2).map(|v| u16::from_be_bytes([v[0], v[1]])).unwrap_or(0);
         let ipxe = opts.get(&77).map(|v| v.starts_with(b"iPXE")).unwrap_or(false) || opts.contains_key(&175);
-        let file = match arch { 0 => "undionly.kpxe", 6 | 7 | 9 => "snponly.efi", _ => {
-            s.log(format!("{mac}: this type of PC (architecture {arch}) is not supported")); continue } };
+        let file = match arch { 0 => "undionly.kpxe", 7 | 9 => "snponly.efi", _ => {
+            if seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
+                seen.insert(mac.clone(), Instant::now());
+                let what = match arch { 6 => "32-bit UEFI", 10 | 11 => "ARM", _ => "this type of PC" };
+                s.log(format!("PC {mac} asks for network boot, but {what} (architecture {arch}) is not supported. Switch that PC to 64-bit UEFI or Legacy/CSM if it can."));
+            }
+            continue } };
         let _ = ipxe;
         if !is4011 && seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
             seen.insert(mac.clone(), Instant::now());
@@ -219,6 +233,7 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
             s.log(format!("PC {mac} asks for network boot ({kind})"));
             s.ev(serde_json::json!({"ev":"pxe","mac":mac,"arch":kind}));
         }
+        if !is4011 { s.offered.lock().unwrap().entry(mac.clone()).or_insert_with(Instant::now); }
         let mut r = vec![0u8; 240];
         r[0] = 2; r[1] = p[1]; r[2] = p[2]; r[4..8].copy_from_slice(&p[4..8]);
         r[10..12].copy_from_slice(&p[10..12]);
@@ -292,7 +307,10 @@ fn tftp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr) {
             let Some(data) = data else {
                 let mut e = vec![0, 5, 0, 1]; e.extend_from_slice(b"File not found\0"); let _ = t.send_to(&e, from); return;
             };
-            if name.contains("flashr.ipxe") { s2.log(format!("{} loaded the Flashr menu", from.ip())); }
+            let fip = from.ip().to_string();
+            *s2.last_tftp.lock().unwrap() = Some(Instant::now());
+            if name.contains("flashr.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); s2.bootfile.lock().unwrap().remove(&fip); }
+            else if name.ends_with(".efi") || name.ends_with(".kpxe") { s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
             let mut ab = [0u8; 64];
             if want_blk || want_tsize {
                 let mut o = vec![0, 6];
@@ -588,15 +606,25 @@ fn firewall(s: &Srv, on: bool) {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
         let _ = ps("netsh advfirewall firewall delete rule name='Flashr netboot' | Out-Null; netsh advfirewall firewall delete rule name='Flashr netboot SMB' | Out-Null");
         if on {
-            let r = ps(&format!("netsh advfirewall firewall add rule name='Flashr netboot' dir=in action=allow program='{exe}' enable=yes profile=any | Out-Null"));
-            if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='Flashr netboot SMB' dir=in action=allow protocol=TCP localport=445 profile=any | Out-Null"); }
+            let r = ps(&format!("netsh advfirewall firewall add rule name='Flashr netboot' dir=in action=allow program='{exe}' enable=yes profile=any remoteip=localsubnet | Out-Null"));
+            if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='Flashr netboot SMB' dir=in action=allow protocol=TCP localport=445 profile=any remoteip=localsubnet | Out-Null"); }
             if r.is_ok() { s.log("Firewall: Flashr allowed (removed again when you stop)"); }
         }
     }
     #[cfg(target_os = "linux")]
     {
         let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
-        if !fw(&["--state"]) { if on { s.log("Firewall: no firewalld running, nothing to open"); } return; }
+        let ufw = |a: &[&str]| std::process::Command::new("ufw").args(a).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())).unwrap_or((false, String::new()));
+        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.items.iter().any(|i| i.windows) { p.push("445/tcp".into()); } p };
+        if !fw(&["--state"]) {
+            // Ubuntu/Mint: ufw in plaats van firewalld
+            if ufw(&["status"]).1.contains("Status: active") {
+                let ports = ports_ufw(s);
+                for p in &ports { if on { ufw(&["allow", p]); } else { ufw(&["delete", "allow", p]); } }
+                if on { s.log(format!("Firewall (ufw): opened {} until you stop", ports.join(", "))); }
+            } else if on { s.log("Firewall: no active firewall found, nothing to open"); }
+            return;
+        }
         let flag = if on { "--add-port" } else { "--remove-port" };
         let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
         if s.cfg.items.iter().any(|i| i.windows) { ports.push("445/tcp".into()); }
@@ -632,6 +660,29 @@ fn idle_watch(s: Arc<Srv>) {
     }
 }
 
+/// Uitleg in het logboek als een pc halverwege blijft hangen: zo weet je wat je moet doen.
+fn diag_watch(s: Arc<Srv>) {
+    while !s.stopped() {
+        std::thread::sleep(Duration::from_secs(5));
+        let last = *s.last_tftp.lock().unwrap();
+        let mut gone = vec![];
+        s.offered.lock().unwrap().retain(|mac, t| {
+            if t.elapsed() < Duration::from_secs(25) { return true; }
+            if last.map(|l| l < *t).unwrap_or(true) { gone.push(mac.clone()); }
+            false
+        });
+        for mac in gone {
+            s.log(format!("PC {mac} asked for network boot but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
+        }
+        let mut stuck = vec![];
+        s.bootfile.lock().unwrap().retain(|ip, (t, efi)| { if t.elapsed() < Duration::from_secs(30) { return true; } stuck.push((ip.clone(), *efi)); false });
+        for (ip, efi) in stuck {
+            if efi { s.log(format!("{ip} downloaded the boot file but did not start it. Secure Boot is probably on: turn it off in the BIOS of that PC.")); }
+            else { s.log(format!("{ip} downloaded the boot file but did not start it. Try Legacy/CSM boot off and UEFI on, or update the BIOS of that PC.")); }
+        }
+    }
+}
+
 // ---------- HTTP ----------
 
 fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
@@ -647,7 +698,8 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
     let mut r = std::io::BufReader::new(c.try_clone()?);
     loop {
         let mut line = String::new();
-        if r.read_line(&mut line)? == 0 { return Ok(()); }
+        if (&mut r).take(8192).read_line(&mut line)? == 0 { return Ok(()); }
+        if !line.ends_with('\n') { return Ok(()); }
         let mut parts = line.split_whitespace();
         let method = parts.next().unwrap_or("").to_string();
         let url = parts.next().unwrap_or("/").to_string();
@@ -655,7 +707,7 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
         let mut close = line.contains("HTTP/1.0");
         loop {
             let mut h = String::new();
-            if r.read_line(&mut h)? == 0 { return Ok(()); }
+            if (&mut r).take(8192).read_line(&mut h)? == 0 || !h.ends_with('\n') { return Ok(()); }
             let h = h.trim_end();
             if h.is_empty() { break; }
             let lh = h.to_ascii_lowercase();
@@ -667,18 +719,28 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
         }
         let path = pct_decode(url.split('?').next().unwrap_or("/"));
         let head = method == "HEAD";
+        if !safe_rel(&path) { not_found(&mut c)?; return Ok(()); }
         serve(s, &mut c, &peer, &path, range, head)?;
         if close { return Ok(()); }
     }
 }
 
 fn pct_decode(p: &str) -> String {
+    // Werkt op bytes: een % met daarna een vreemd teken mag de server nooit laten stoppen.
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     let b = p.as_bytes(); let mut o = vec![]; let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() { if let Ok(v) = u8::from_str_radix(&p[i + 1..i + 3], 16) { o.push(v); i += 3; continue; } }
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) { o.push(h * 16 + l); i += 3; continue; }
+        }
         o.push(b[i]); i += 1;
     }
     String::from_utf8_lossy(&o).to_string()
+}
+
+/// Pad uit een verzoek is veilig: geen ".." of schijfletters, dus nooit buiten de ISO.
+fn safe_rel(p: &str) -> bool {
+    !p.split(['/', '\\']).any(|x| x == ".." || x.contains(':')) && !p.contains('\0')
 }
 
 fn send_bytes(c: &mut TcpStream, ctype: &str, body: &[u8], head: bool) -> std::io::Result<()> {
@@ -699,7 +761,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if (p == "grub/grubx64.efi" || p == "grub/core.0") && !head { s.log(format!("{peer} is loading the graphical menu")); s.gtry.lock().unwrap().insert(peer.to_string(), Instant::now()); }
     if !head && p.starts_with("grub/") {
         let st: Option<&'static str> = if p == "grub/grubx64.efi" || p == "grub/core.0" { Some("GRUB downloaded") } else if p == "grub/menu.cfg" { Some("menu list loaded") }
-            else if p.ends_with(".pf2") { Some("fonts loaded") } else if p == "grub/theme/theme.txt" { Some("look loaded") } else if p.contains("/icons/") { Some("menu on screen") } else { None };
+            else if p.ends_with(".pf2") { Some("fonts loaded") } else if p == "grub/stage/gfx" { Some("screen mode set") } else if p == "grub/theme/theme.txt" { Some("look loaded") } else if p.contains("/icons/") { Some("menu on screen") } else { None };
         if let Some(st) = st {
             let old = s.gstage.lock().unwrap().insert(peer.to_string(), st);
             if st == "menu on screen" && old != Some(st) { s.log(format!("{peer}: the graphical menu is on screen")); }
@@ -707,6 +769,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     }
     if p.starts_with("pick/") { s.gtry.lock().unwrap().remove(peer); }
     if p == "pick/restart" { return send_bytes(c, "text/plain", b"Restarting...\n", head); }
+    if p == "grub/stage/gfx" { return send_bytes(c, "text/plain", b"", head); }
     if p == "grub/menu.cfg" && !head { s.log(format!("{peer} got the menu, loading the look")); }
     if p == "grub/grubx64.efi" { return send_bytes(c, "application/octet-stream", &grub_efi(s, peer), head); }
     if p == "grub/core.0" { return send_bytes(c, "application/octet-stream", GRUB_PXE, head); }
@@ -717,7 +780,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(t) = p.strip_prefix("grub/theme/") {
         let Some(f) = crate::builder::THEME.get_file(t) else { return not_found(c) };
         if t == "theme.txt" {
-            let txt = String::from_utf8_lossy(f.contents()).replace("@VTOY_HOTKEY_TIP@", "Arrow keys: choose    Enter: start    Esc: back")
+            let txt = String::from_utf8_lossy(f.contents()).replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back")
                 .replace("@VTOY_MEM_DISK@", "").replace("Flashr @FLASHR_VERSION@", "Flashr network").replace("@FLASHR_VERSION@", "network");
             return send_bytes(c, "text/plain", txt.as_bytes(), head);
         }
@@ -938,12 +1001,16 @@ fn first_script(s: &Srv, peer: &str) -> String {
     if s.opts.lock().unwrap().paused { return PAUSED.into(); }
     seen(s, peer, "");
     // Faalde het grafische menu op deze pc (terug bij het begin zonder keuze)? Dan voortaan het tekstmenu.
-    let failed = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
+    let shown = s.gstage.lock().unwrap().get(peer) == Some(&"menu on screen");
+    // Stond het menu al op het scherm, dan herstartte iemand de pc zelf: dat telt niet als mislukt.
+    let failed = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false) && !shown;
     let style = s.opts.lock().unwrap().styles.get(peer).cloned().unwrap_or_default();
     if failed {
         let stage = s.gstage.lock().unwrap().get(peer).copied().unwrap_or("GRUB not started");
-        s.log(format!("{peer}: the graphical menu did not work on this PC (last step: {stage}){}", if style == "gfx" { "" } else { ". It gets the simple text menu" }));
-        if style != "gfx" { s.textonly.lock().unwrap().insert(peer.to_string()); }
+        let n = { let mut g = s.gfail.lock().unwrap(); let e = g.entry(peer.to_string()).or_insert(0); *e = e.saturating_add(1); *e };
+        let next = if style == "gfx" || n == 1 { ". Trying again with a safe screen mode" } else { ". It gets the simple text menu" };
+        s.log(format!("{peer}: the graphical menu did not work on this PC (last step: {stage}){next}"));
+        if style != "gfx" && n >= 2 { s.textonly.lock().unwrap().insert(peer.to_string()); }
     }
     s.gstage.lock().unwrap().remove(peer);
     if style == "text" || (style != "gfx" && s.textonly.lock().unwrap().contains(peer)) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
@@ -1000,7 +1067,10 @@ fn grub_menu(s: &Srv, peer: &str) -> String {
     for f in crate::builder::THEME.files().filter(|f| f.path().extension().map(|e| e == "pf2").unwrap_or(false)) {
         o += &format!("loadfont (http,$srv)/grub/theme/{}\n", f.path().display());
     }
-    o += "set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto\nterminal_output gfxterm\nset theme=(http,$srv)/grub/theme/theme.txt\nexport theme\n";
+    // Mislukte het eerder op deze pc, dan een veilige schermstand (geen wissel naar hoge resolutie).
+    let safe = s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0;
+    o += if safe { "set gfxmode=1024x768,800x600,auto\n" } else { "set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto\n" };
+    o += "terminal_output gfxterm\ncat (http,$srv)/grub/stage/gfx\nset theme=(http,$srv)/grub/theme/theme.txt\nexport theme\n";
     let dt = default_for(s, peer, it.len());
     match dt {
         Some((d, t)) if t > 0 => o += &format!("set default=pick{d}\nset timeout={t}\n"),
@@ -1166,6 +1236,15 @@ mod lx {
         ensure_user(s, &conf)?;
         start_or_reload(s, &smbd, &conf)?;
         Ok(Boot::Windows { root, wim, bcd, sdi })
+    }
+
+    /// Resten van een vorige keer (bijv. na een stroomstoring) opruimen.
+    pub fn stale() {
+        if let Ok(rd) = std::fs::read_dir(BASE) {
+            for e in rd.flatten() { let p = e.path(); let _ = run("umount", &[&p.to_string_lossy()]); }
+        }
+        let _ = std::fs::remove_dir_all(BASE);
+        if run("id", &["flashrnet"]).is_ok() { let _ = run("userdel", &["flashrnet"]); }
     }
 
     pub fn cleanup(s: &Srv) {

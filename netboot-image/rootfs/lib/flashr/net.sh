@@ -58,12 +58,12 @@ start_services() {
     if [ "$MODE" = proxy ]; then
       echo "dhcp-range=$NET,proxy"
       echo 'pxe-service=x86PC,"Flashr network boot",undionly.kpxe'
-      echo 'pxe-service=X86-64_EFI,"Flashr network boot",ipxe.efi'
-      echo 'pxe-service=BC_EFI,"Flashr network boot",ipxe.efi'
+      echo 'pxe-service=X86-64_EFI,"Flashr network boot",snponly.efi'
+      echo 'pxe-service=BC_EFI,"Flashr network boot",snponly.efi'
     else
       echo "dhcp-range=10.42.0.100,10.42.0.200,255.255.255.0,2h"
       echo "dhcp-option=3"; echo "dhcp-option=6"
-      echo "dhcp-boot=tag:efi64,ipxe.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
+      echo "dhcp-boot=tag:efi64,snponly.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
     fi
   } > /run/dnsmasq.conf
   sed -i "s/@SRV@/$IP/g" /srv/www/menu.ipxe /srv/www/win/*/flashr.cmd 2>/dev/null

@@ -1,8 +1,32 @@
 {
-  "en": ["Updates and the catalog now come straight from GitHub.", "If you use 0.1.88 or older, this is the last update that comes from the website."],
-  "nl": ["Updates en de catalogus komen nu rechtstreeks van GitHub.", "Gebruik je 0.1.88 of ouder, dan is dit de laatste update die via de website komt."],
-  "de": ["Updates und der Katalog kommen jetzt direkt von GitHub.", "Mit 0.1.88 oder älter ist dies das letzte Update, das über die Website kommt."],
-  "fr": ["Les mises à jour et le catalogue viennent maintenant directement de GitHub.", "Avec la version 0.1.88 ou antérieure, c'est la dernière mise à jour fournie par le site."],
-  "es": ["Las actualizaciones y el catálogo llegan ahora directamente de GitHub.", "Con la versión 0.1.88 o anterior, esta es la última actualización que llega desde la web."],
-  "it": ["Gli aggiornamenti e il catalogo arrivano ora direttamente da GitHub.", "Con la versione 0.1.88 o precedente, questo è l'ultimo aggiornamento che arriva dal sito."]
+  "en": [
+    "Netboot is sturdier: odd network requests can no longer stop the server, and only files from the offered ISOs can be fetched.",
+    "The netboot log explains why a PC gets stuck (Secure Boot, another boot server, 32-bit UEFI).",
+    "A failed graphical menu retries once in a safe screen mode."
+  ],
+  "nl": [
+    "Netboot is steviger: rare netwerkverzoeken laten de server niet meer stoppen en alleen bestanden uit de aangeboden ISO's zijn op te halen.",
+    "Het netboot-logboek legt uit waarom een pc blijft hangen (Secure Boot, andere bootserver, 32-bit UEFI).",
+    "Mislukt het grafische menu, dan probeert Flashr het eerst nog eens in een veilige schermstand."
+  ],
+  "de": [
+    "Netboot ist robuster: seltsame Netzwerkanfragen stoppen den Server nicht mehr, und nur Dateien aus den angebotenen ISOs sind abrufbar.",
+    "Das Netboot-Protokoll erklärt, warum ein PC hängt (Secure Boot, anderer Bootserver, 32-Bit-UEFI).",
+    "Klappt das grafische Menü nicht, versucht Flashr es einmal im sicheren Bildmodus."
+  ],
+  "fr": [
+    "Netboot est plus solide : des requêtes étranges n'arrêtent plus le serveur, et seuls les fichiers des ISO proposées sont accessibles.",
+    "Le journal Netboot explique pourquoi un PC bloque (Secure Boot, autre serveur, UEFI 32 bits).",
+    "Si le menu graphique échoue, Flashr réessaie une fois en mode d'affichage sûr."
+  ],
+  "es": [
+    "Netboot es más robusto: peticiones raras ya no detienen el servidor y solo se pueden pedir archivos de las ISO ofrecidas.",
+    "El registro de Netboot explica por qué se queda un PC (Secure Boot, otro servidor, UEFI de 32 bits).",
+    "Si falla el menú gráfico, Flashr lo intenta una vez en un modo de pantalla seguro."
+  ],
+  "it": [
+    "Netboot è più solido: richieste strane non fermano più il server e si possono scaricare solo file delle ISO offerte.",
+    "Il registro Netboot spiega perché un PC si blocca (Secure Boot, altro server, UEFI a 32 bit).",
+    "Se il menu grafico non va, Flashr riprova una volta in una modalità video sicura."
+  ]
 }
