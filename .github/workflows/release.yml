@@ -147,6 +147,8 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       - run: npm ci
+      - name: Write software store page
+        run: python3 tools/build_metainfo.py
       - name: Build packages
         run: npx tauri build --ci --bundles rpm,deb,appimage -- --locked
       - name: Collect files

@@ -184,8 +184,15 @@ export async function windowAction(action: "min" | "max" | "close") {
   else await w.close();
 }
 
+/** Het opstartscherm is klaar: het hoofdvenster mag openklappen. */
+export function onSplashOpen(f: () => void): () => void {
+  if (isDemo) return () => {};
+  const un = listen("splash-open", f);
+  return () => { un.then((u) => u()).catch(() => {}); };
+}
 export async function splashDone() {
   if (isDemo) return;
+  await emit("splash-open").catch(() => {});
   await invoke("splash_done");
 }
 
@@ -383,6 +390,10 @@ function demoLog(): LogEntry[] {
 }
 export function clearLog() {
   try { localStorage.setItem("flashr-log", "[]"); } catch { /* geen opslag */ }
+  window.dispatchEvent(new Event("flashr-log"));
+}
+export function removeLog(at: number) {
+  try { localStorage.setItem("flashr-log", JSON.stringify(readLog().filter((e) => e.at !== at))); } catch { /* geen opslag */ }
   window.dispatchEvent(new Event("flashr-log"));
 }
 export function addLog(e: Omit<LogEntry, "at">) {

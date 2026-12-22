@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- Picture behind the boot menu (1920x1080). #dark or #navy changes the style, "net" makes room for a server name,
+     "text" is the small picture for the network text menu (1024x768). GRUB draws the menu, tip and version on top. -->
+<html lang="en"><head><meta charset="utf-8"><title>Boot menu background</title><style>
+@font-face{font-family:Sora;src:url(../../src/assets/brand/Sora.ttf);font-weight:100 900}
+@font-face{font-family:Inter;src:url(../../src/assets/bootmenu/inter-Regular.woff2);font-weight:400}
+@font-face{font-family:Inter;src:url(../../src/assets/bootmenu/inter-SemiBold.woff2);font-weight:600}
+*{box-sizing:border-box;margin:0}
+body{position:relative;width:1920px;height:1080px;overflow:hidden;background:url(glass-light.webp) 0 0/1920px 1080px;color:var(--ink);font:400 26px/1.3 Inter;
+  --ink:#0a1020;--mute:#566176;--card:#fff;--line:#e1e7ef;--soft:#eaf1fd;--chip:#e3f5ec;--dot:#1ba968;--sh:inset 0 2px 0 rgba(255,255,255,.9),0 3px 8px rgba(20,50,100,.10),0 22px 44px rgba(20,50,100,.16)}
+body.dark{background-image:url(glass-dark.webp);--ink:#eef0f3;--mute:#a5abb5;--card:#1e1f22;--line:#34363b;--soft:#292c33;--chip:#1c332a;--sh:inset 0 2px 0 rgba(255,255,255,.07),0 22px 44px rgba(0,0,0,.42)}
+body.navy{background-image:url(glass-navy.webp);--ink:#fff;--mute:#a9bbd8;--card:#06224f;--line:#1c3a6b;--soft:#0d3373;--chip:#0e3f58;--sh:inset 0 2px 0 rgba(255,255,255,.10),0 22px 44px rgba(0,8,30,.45)}
+.card{position:absolute;background:var(--card);border-radius:36px;box-shadow:var(--sh)}.dark .card,.navy .card{border:1.5px solid var(--line)}
+#logo{position:absolute;left:156px;top:112px;height:58px}
+#brand{left:72px;top:64px;width:408px;height:596px;padding-top:86px;display:grid;justify-items:center;align-content:center;text-align:center;font:500 34px/1.3 Sora;letter-spacing:-.02em}
+#brand div{width:236px;height:236px;border-radius:118px;background:var(--soft);display:grid;place-items:center;margin-bottom:26px}
+#brand img{width:226px;filter:drop-shadow(0 18px 16px rgba(5,20,60,.28))}#brand::after{content:"";width:84px;height:6px;border-radius:3px;background:#1fb6f0;margin-top:18px}
+#keys{left:72px;top:688px;width:408px;height:140px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:22px;font-weight:600}
+#keys b{height:62px;min-width:62px;border-radius:18px;background:var(--soft);display:grid;place-items:center;padding:0 20px;box-shadow:0 3px 0 var(--line)}#keys b:has(svg){padding:0}
+#keys svg{width:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#by{left:72px;top:856px;width:408px;height:160px;display:flex;align-items:center;gap:18px;padding:0 30px;font-size:19px;line-height:1.35;color:var(--mute)}
+#by span{padding:9px;border-radius:18px;background:#fff}#by img{width:92px;display:block}#by b{display:block;font:600 21px Sora;letter-spacing:-.02em;color:var(--ink)}#by i{font-style:normal;color:#1f8bff}
+#head{left:508px;top:64px;width:1340px;height:172px;overflow:hidden}#head h1{position:absolute;left:44px;top:42px;font:600 50px/1.3 Sora;letter-spacing:-.035em;white-space:nowrap}
+#dots{position:absolute;right:0;top:0;width:360px;height:180px;background:radial-gradient(circle,#9db4d6 2.2px,transparent 2.7px) 0 0/22px 22px;-webkit-mask:linear-gradient(200deg,#000,transparent 76%);opacity:.75}
+#chip{position:absolute;right:44px;top:44px;width:178px;height:46px;border-radius:23px;background:var(--chip)}.net #chip{width:316px}#chip::before{content:"";position:absolute;left:18px;top:17px;width:12px;height:12px;border-radius:6px;background:var(--dot)}
+#menu{left:508px;top:264px;width:1340px;height:624px}#help{left:508px;top:916px;width:1340px;height:100px}
+.text .card,.text>#logo{display:none}.text{width:1024px;height:768px}.text #big{display:block!important;left:56px;top:124px;width:912px;height:604px}
+.text #bar{display:flex!important;left:56px;top:28px;width:912px;height:76px;align-items:center;justify-content:space-between;padding:0 30px;font-size:19px;color:var(--mute)}#bar img{height:34px}
+</style></head><body>
+<div id="brand" class="card"><div><img src="../../src/assets/brand/mark.svg" alt=""></div>Plug in.<br>Boot anything.</div><img id="logo" alt="">
+<div id="keys" class="card"><b><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></b><b><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></b><b>Enter</b></div>
+<div id="by" class="card"><span><img src="../../src/assets/qr-donate.svg" alt=""></span><div>made by<b>Compass<i>bytes</i></b>Scan to donate</div></div>
+<div id="menu" class="card"></div><div id="help" class="card"></div>
+<div id="head" class="card"><div id="dots"></div><h1>What do you want to boot?</h1><div id="chip"></div></div>
+<div id="big" class="card" style="display:none"></div><div id="bar" class="card" style="display:none"><img alt=""><span>Network boot</span></div>
+<script>document.body.className = location.hash.slice(1).replace(/\W/g, " "); const d = /dark|navy/.test(location.hash) ? "dark" : "light"; document.querySelectorAll("#logo,#bar img").forEach(i => i.src = `word-${d}.svg`);</script>
+</body></html>

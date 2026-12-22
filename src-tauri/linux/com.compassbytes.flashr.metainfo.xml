@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made by tools/build_metainfo.py -->
+<component type="desktop-application">
+  <id>com.compassbytes.flashr</id>
+  <name>Flashr</name>
+  <summary>Make one USB stick that boots everything</summary>
+  <summary xml:lang="nl">Maak één USB-stick die alles opstart</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="com.compassbytes">
+    <name>Compassbytes</name>
+  </developer>
+  <description>
+    <p>Flashr makes a bootable USB stick with several operating systems and rescue tools on it. Pick a stick, choose systems from the catalog and start any PC from one clean menu.</p>
+    <p xml:lang="nl">Flashr maakt een opstartbare USB-stick met meerdere besturingssystemen en hulptools. Kies een stick, kies systemen uit de catalogus en start elke pc vanuit één duidelijk menu.</p>
+    <p>Every download comes from its official source and is checked after it is written to the stick. Flashr is free and open source, without an account, tracking or advertising.</p>
+    <p xml:lang="nl">Elke download komt van de officiële bron en wordt gecontroleerd nadat hij op de stick staat. Flashr is gratis en open source, zonder account, tracking of reclame.</p>
+    <ul>
+      <li>Linux, Windows, server and rescue systems on one stick, plus your own ISO files</li>
+      <li xml:lang="nl">Linux, Windows, server- en hulpsystemen op één stick, plus je eigen ISO-bestanden</li>
+      <li>Check, clone, wipe and update your sticks</li>
+      <li xml:lang="nl">Sticks controleren, klonen, wissen en bijwerken</li>
+      <li>Start other PCs over your own network, without a stick</li>
+      <li xml:lang="nl">Andere pc's opstarten via je eigen netwerk, zonder stick</li>
+      <li>Boot menu in Light, Graphite or Navy</li>
+      <li xml:lang="nl">Bootmenu in Licht, Grafiet of Navy</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">Flashr.desktop</launchable>
+  <icon type="stock">flashr-app</icon>
+  <url type="homepage">https://flashr.compassbytes.com</url>
+  <url type="donation">https://buymeacoffee.com/compassbytes</url>
+  <url type="bugtracker">https://github.com/compassbytes/Flashr/issues</url>
+  <url type="vcs-browser">https://github.com/compassbytes/Flashr</url>
+  <categories>
+    <category>Utility</category>
+    <category>System</category>
+  </categories>
+  <keywords>
+    <keyword>usb</keyword>
+    <keyword>boot</keyword>
+    <keyword>iso</keyword>
+    <keyword>multiboot</keyword>
+    <keyword>rescue</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#dbe8ff</color>
+    <color type="primary" scheme_preference="dark">#0a2a5e</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Your sticks at a glance</caption>
+      <caption xml:lang="nl">Je sticks in één overzicht</caption>
+      <image>https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Choose systems from the catalog</caption>
+      <caption xml:lang="nl">Kies systemen uit de catalogus</caption>
+      <image>https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/catalog.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Everything about one stick</caption>
+      <caption xml:lang="nl">Alles over één stick</caption>
+      <image>https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/stick.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Help with a PC that does not start</caption>
+      <caption xml:lang="nl">Hulp bij een pc die niet opstart</caption>
+      <image>https://raw.githubusercontent.com/compassbytes/Flashr/main/docs/screenshots/repair.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>flashr-app</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-22">
+      <description>
+        <ul>
+          <li>New look for the whole app, with a new start screen, a 3D stick and your stick profiles on the home page.</li>
+          <li xml:lang="nl">Nieuwe vormgeving voor de hele app, met een nieuw opstartscherm, een 3D-stick en je stickprofielen op Home.</li>
+          <li xml:lang="de">Neues Aussehen für die ganze App, mit neuem Startbildschirm, 3D-Stick und deinen Stick-Profilen auf der Startseite.</li>
+          <li xml:lang="fr">Nouveau style pour toute l'application, avec un nouvel écran de démarrage, une clé en 3D et vos profils de clés sur l'accueil.</li>
+          <li xml:lang="es">Nuevo aspecto para toda la app, con nueva pantalla de inicio, una memoria en 3D y tus perfiles en la página principal.</li>
+          <li xml:lang="it">Nuovo aspetto per tutta l'app, con una nuova schermata di avvio, una chiavetta 3D e i tuoi profili nella pagina iniziale.</li>
+          <li>New boot menu with separate cards in Light, Graphite and Navy. Update your stick to get it.</li>
+          <li xml:lang="nl">Nieuw bootmenu met losse vakjes in Licht, Grafiet en Navy. Werk je stick bij om het te krijgen.</li>
+          <li xml:lang="de">Neues Bootmenü mit einzelnen Karten in Hell, Graphit und Navy. Aktualisiere deinen Stick, um es zu bekommen.</li>
+          <li xml:lang="fr">Nouveau menu de démarrage en cartes séparées : Clair, Graphite et Navy. Mettez votre clé à jour pour l'obtenir.</li>
+          <li xml:lang="es">Nuevo menú de arranque con tarjetas separadas en Claro, Grafito y Navy. Actualiza tu memoria para tenerlo.</li>
+          <li xml:lang="it">Nuovo menu di avvio a schede separate in Chiaro, Grafite e Navy. Aggiorna la chiavetta per averlo.</li>
+          <li>The network menu, the Windows installer and the page in Linux software stores match the new look.</li>
+          <li xml:lang="nl">Het netwerkmenu, de Windows-installer en de pagina in Linux-softwarewinkels hebben dezelfde stijl.</li>
+          <li xml:lang="de">Das Netzwerkmenü, der Windows-Installer und die Seite in Linux-Softwarezentren haben denselben Stil.</li>
+          <li xml:lang="fr">Le menu réseau, l'installateur Windows et la page des logithèques Linux ont le même style.</li>
+          <li xml:lang="es">El menú de red, el instalador de Windows y la página en las tiendas de software de Linux tienen el mismo estilo.</li>
+          <li xml:lang="it">Il menu di rete, l'installer di Windows e la pagina negli store software Linux hanno lo stesso stile.</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

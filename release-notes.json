@@ -1,32 +1,32 @@
 {
   "en": [
-    "Fixed: Linux picked in the graphical netboot menu crashed on UEFI PCs.",
-    "The netboot menu can be Light, Dark or Navy and shows size, memory, server name and address.",
-    "Netboot now also works with Secure Boot on, for Windows and signed Linux. Start the PC from the network twice."
+    "New look for the whole app, with a new start screen, a 3D stick and your stick profiles on the home page.",
+    "New boot menu with separate cards in Light, Graphite and Navy. Update your stick to get it.",
+    "The network menu, the Windows installer and the page in Linux software stores match the new look."
   ],
   "nl": [
-    "Opgelost: Linux gekozen in het grafische netboot-menu liep vast op UEFI-pc's.",
-    "Het netboot-menu kan Licht, Donker of Navy zijn en toont grootte, geheugen, servernaam en adres.",
-    "Netboot werkt nu ook met Secure Boot aan, voor Windows en ondertekende Linux. Start de pc twee keer via het netwerk."
+    "Nieuwe vormgeving voor de hele app, met een nieuw opstartscherm, een 3D-stick en je stickprofielen op Home.",
+    "Nieuw bootmenu met losse vakjes in Licht, Grafiet en Navy. Werk je stick bij om het te krijgen.",
+    "Het netwerkmenu, de Windows-installer en de pagina in Linux-softwarewinkels hebben dezelfde stijl."
   ],
   "de": [
-    "Behoben: Linux aus dem grafischen Netboot-Menü stürzte auf UEFI-PCs ab.",
-    "Das Netboot-Menü gibt es in Hell, Dunkel oder Navy, mit Größe, Speicher, Servername und Adresse.",
-    "Netboot geht jetzt auch mit Secure Boot, für Windows und signiertes Linux. Den PC zweimal über das Netzwerk starten."
+    "Neues Aussehen für die ganze App, mit neuem Startbildschirm, 3D-Stick und deinen Stick-Profilen auf der Startseite.",
+    "Neues Bootmenü mit einzelnen Karten in Hell, Graphit und Navy. Aktualisiere deinen Stick, um es zu bekommen.",
+    "Das Netzwerkmenü, der Windows-Installer und die Seite in Linux-Softwarezentren haben denselben Stil."
   ],
   "fr": [
-    "Corrigé : Linux choisi dans le menu Netboot graphique plantait sur les PC UEFI.",
-    "Le menu Netboot existe en Clair, Sombre ou Navy et affiche taille, mémoire, nom et adresse du serveur.",
-    "Netboot marche aussi avec Secure Boot, pour Windows et les Linux signés. Démarrez le PC deux fois par le réseau."
+    "Nouveau style pour toute l'application, avec un nouvel écran de démarrage, une clé en 3D et vos profils de clés sur l'accueil.",
+    "Nouveau menu de démarrage en cartes séparées : Clair, Graphite et Navy. Mettez votre clé à jour pour l'obtenir.",
+    "Le menu réseau, l'installateur Windows et la page des logithèques Linux ont le même style."
   ],
   "es": [
-    "Corregido: Linux elegido en el menú gráfico de Netboot fallaba en PC con UEFI.",
-    "El menú de Netboot puede ser Claro, Oscuro o Navy y muestra tamaño, memoria, nombre y dirección del servidor.",
-    "Netboot funciona también con Secure Boot, para Windows y Linux firmado. Arranca el PC dos veces por la red."
+    "Nuevo aspecto para toda la app, con nueva pantalla de inicio, una memoria en 3D y tus perfiles en la página principal.",
+    "Nuevo menú de arranque con tarjetas separadas en Claro, Grafito y Navy. Actualiza tu memoria para tenerlo.",
+    "El menú de red, el instalador de Windows y la página en las tiendas de software de Linux tienen el mismo estilo."
   ],
   "it": [
-    "Risolto: Linux scelto nel menu grafico Netboot si bloccava sui PC UEFI.",
-    "Il menu Netboot può essere Chiaro, Scuro o Navy e mostra dimensione, memoria, nome e indirizzo del server.",
-    "Netboot funziona anche con Secure Boot, per Windows e Linux firmati. Avvia il PC due volte dalla rete."
+    "Nuovo aspetto per tutta l'app, con una nuova schermata di avvio, una chiavetta 3D e i tuoi profili nella pagina iniziale.",
+    "Nuovo menu di avvio a schede separate in Chiaro, Grafite e Navy. Aggiorna la chiavetta per averlo.",
+    "Il menu di rete, l'installer di Windows e la pagina negli store software Linux hanno lo stesso stile."
   ]
 }

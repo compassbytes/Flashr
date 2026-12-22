@@ -566,7 +566,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "23";
+pub const THEME_VERSION: &str = "24";
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");
@@ -698,7 +698,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         },
         "menu_alias": aliases,
         "menu_class": classes,
-        "menu_tip": { "left": "32%", "top": "76%", "color": match stick_style(root).as_str() { "dark" => "#B4B8C0", "navy" => "#A9BEE0", _ => "#3A4566" }, "tips": tips },
+        "menu_tip": { "left": "29%", "top": "16%", "color": match stick_style(root).as_str() { "dark" => "#A5ABB5", "navy" => "#A9BBD8", _ => "#566176" }, "tips": tips },
         "control": [
             { "VTOY_FILT_DOT_UNDERSCORE_FILE": "1" },
             { "VTOY_DEFAULT_MENU_MODE": if tree { "1" } else { "0" } },

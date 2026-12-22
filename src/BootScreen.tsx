@@ -19,7 +19,7 @@ function loadFonts() {
   document.head.appendChild(st);
 }
 
-const MENU = { left: 576, top: 351.6, width: 1200.4, height: 442.8, pitch: 70, first: 389 };
+const PITCH = 84, ROWS = 7;
 
 /** Het scherm. Toetsen: pijltjes, Enter, Esc (als het scherm focus heeft); muis: aanwijzen en klikken. */
 export function BootScreen(p: {
@@ -34,7 +34,7 @@ export function BootScreen(p: {
     const ro = new ResizeObserver(() => setScale(el.clientWidth / 1920)); ro.observe(el); setScale(el.clientWidth / 1920);
     return () => ro.disconnect();
   }, []);
-  const vis = Math.floor(MENU.height / MENU.pitch) + 1;
+  const vis = ROWS;
   const [top, setTop] = useState(0);
   useEffect(() => { if (p.sel < top) setTop(p.sel); else if (p.sel >= top + vis) setTop(p.sel - vis + 1); }, [p.sel, vis]);
   useEffect(() => { if (p.autoFocus) wrap.current?.focus({ preventScroll: true }); }, [p.autoFocus]);
@@ -51,11 +51,11 @@ export function BootScreen(p: {
   return (
     <div ref={wrap} className="bs-wrap" tabIndex={0} onKeyDown={key}>
       <div className="bs-screen" style={{ transform: `scale(${scale})`, backgroundImage: `url(${p.kind === "net" ? bgNet : bgStick})` }}>
-        <div className="bs-chip">{p.chip}</div>
+        <div className={"bs-chip" + (p.kind === "net" ? " wide" : "")}>{p.chip}</div>
         {!p.overlay && <div className="bs-menu">
           {shown.map((e, k) => {
             const i = top + k; const on = i === p.sel;
-            return <div key={i} className={"bs-item" + (on ? " on" : "") + (e.dim ? " dim" : "")} style={{ top: MENU.first - MENU.top + k * MENU.pitch - 24 }}
+            return <div key={i} className={"bs-item" + (on ? " on" : "") + (e.dim ? " dim" : "")} style={{ top: k * PITCH }}
               onMouseEnter={() => p.onSel(i)} onClick={() => p.onEnter(i)}>
               <img src={bootIcon(e.icon) ?? bootIcon("flashr-own")} alt="" />
               <span>{e.label}</span>
@@ -64,7 +64,7 @@ export function BootScreen(p: {
           {p.entries.length > vis && <div className="bs-scroll"><i style={{ top: `${(top / p.entries.length) * 100}%`, height: `${(vis / p.entries.length) * 100}%` }} /></div>}
         </div>}
         {p.overlay && <div className="bs-term">{p.overlay}</div>}
-        {p.line && !p.overlay && <div className="bs-line">{p.line}</div>}
+        {!p.overlay && <div className="bs-line">{p.line ?? (p.kind === "net" ? "Everything this Flashr server offers." : "")}</div>}
         <div className="bs-tip">{p.tip ?? ""}</div>
         {p.countdown != null && !p.overlay && <div className="bs-time">Boot in {p.countdown} s</div>}
       </div>

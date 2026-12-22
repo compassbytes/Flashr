@@ -2,10 +2,15 @@ import { BootScreen, bootIcon, type BootEntry } from "./BootScreen";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./App.css";
+import "./flow.css";
+import { Blocks, FlowShape, Logo3D, StickView, reducedMotion, type Seg } from "./shell";
 import logoDark from "./assets/brand/logo-dark.svg";
 import logoLight from "./assets/brand/logo-light.svg";
 import mark from "./assets/brand/mark.svg";
-import wordDark from "./assets/brand/word-dark.svg";
+import word from "./assets/brand/word-dark.svg";
+import lookLight from "./assets/bootmenu/look-light.webp";
+import lookDark from "./assets/bootmenu/look-dark.webp";
+import lookNavy from "./assets/bootmenu/look-navy.webp";
 import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
@@ -73,6 +78,10 @@ function MainApp() {
   }, [lang]);
   const t = STRINGS[lang];
   const [langOpen, setLangOpen] = useState(false);
+  // Het venster klapt open zodra het opstartscherm klaar is
+  const [unfold, setUnfold] = useState(api.isDemo);
+  useEffect(() => api.onSplashOpen(() => setUnfold(true)), []);
+  useEffect(() => { if (!unfold) return; const id = setTimeout(() => setUnfold(false), 1100); return () => clearTimeout(id); }, [unfold]);
   const [profile, setProfile] = useState<UsbDisk | null>(null);
   const [profileTab, setProfileTab] = useState<"info" | "health" | "tools">("info");
   const [build, setBuild] = useState<BuildStatus>(null);
@@ -128,7 +137,8 @@ function MainApp() {
 
   const app = (
     <T.Provider value={t}>
-      <div className="frame">
+      <div className={"frame" + (unfold ? " unfold" : "")}>
+        <FlowShape page={page} />
         <div className="tab" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
             <img src={dark ? logoDark : logoLight} alt="Flashr" data-tauri-drag-region />
@@ -141,34 +151,34 @@ function MainApp() {
           <button className="dot-btn max" title={t.winMax} onClick={() => api.windowAction("max")}><Icon name="max" /></button>
           <button className="dot-btn close" title={t.winClose} onClick={() => api.windowAction("close")}><Icon name="close" /></button>
         </div>
+        <nav className="dock">
+          <span className="dock-ind" />
+          <NavBtn icon="home" label={t.navHome} active={page === "home"} onClick={() => go("home")} />
+          <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} onClick={() => go("wizard")} />
+          <NavBtn icon="store" label={t.navStore} active={page === "catalog"} onClick={() => go("catalog")} />
+          <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} onClick={() => go("repair")} />
+          <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
+          <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
+          <span className="dock-fill" />
+          <NavBtn icon="info" label={t.navAbout} active={page === "about"} onClick={() => go("about")} />
+          <div className="lang-wrap">
+            <button className={"nav-btn lang-btn" + (langOpen ? " open" : "")} onClick={() => setLangOpen(!langOpen)}>
+              <span className="lang-code">{lang.toUpperCase()}</span>{!langOpen && <span className="tip">{t.navLang}</span>}
+            </button>
+            {langOpen && (
+              <div className="lang-menu" onMouseLeave={() => setLangOpen(false)}>
+                {LANGS.map((l) => (
+                  <button key={l.id} className={l.id === lang ? "on" : ""} onClick={() => { setLang(l.id); setLangOpen(false); }}>
+                    <span className="lang-code">{l.id.toUpperCase()}</span>{l.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <NavBtn icon={dark ? "sun" : "moon"} label={dark ? t.navLight : t.navDark} active={false} onClick={() => setDark(!dark)} />
+        </nav>
         <div className="body">
-          <nav className="dock">
-            <span className="dock-ind" style={{ transform: `translateY(${Math.max(0, ["home", "wizard", "catalog", "repair", "netboot", "log"].indexOf(page)) * 54}px)`, opacity: page === "about" ? 0 : 1 }} />
-            <NavBtn icon="home" label={t.navHome} active={page === "home"} slid onClick={() => go("home")} />
-            <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} slid onClick={() => go("wizard")} />
-            <NavBtn icon="store" label={t.navStore} active={page === "catalog"} slid onClick={() => go("catalog")} />
-            <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} slid onClick={() => go("repair")} />
-            <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} slid onClick={() => go("netboot")} />
-            <NavBtn icon="history" label={t.navLog} active={page === "log"} slid onClick={() => go("log")} />
-            <span className="dock-fill" />
-            <div className="lang-wrap">
-              <button className={"nav-btn lang-btn" + (langOpen ? " open" : "")} onClick={() => setLangOpen(!langOpen)}>
-                <span className="lang-code">{lang.toUpperCase()}</span>{!langOpen && <span className="tip">{t.navLang}</span>}
-              </button>
-              {langOpen && (
-                <div className="lang-menu" onMouseLeave={() => setLangOpen(false)}>
-                  {LANGS.map((l) => (
-                    <button key={l.id} className={l.id === lang ? "on" : ""} onClick={() => { setLang(l.id); setLangOpen(false); }}>
-                      <span className="lang-code">{l.id.toUpperCase()}</span>{l.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <NavBtn icon={dark ? "sun" : "moon"} label={dark ? t.navLight : t.navDark} active={false} onClick={() => setDark(!dark)} />
-            <NavBtn icon="info" label={t.navAbout} active={page === "about"} onClick={() => go("about")} />
-          </nav>
-          {page !== "home" && <TileField at="br" />}
+          {page !== "home" && <Blocks />}
           <main className="main">
             {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} />}
             {page === "log" && <LogPage />}
@@ -176,7 +186,7 @@ function MainApp() {
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
             {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
             {page === "catalog" && catalog && <CatalogPage catalog={catalog} onNew={() => go("wizard")} onOwn={async () => { setAllSticks(await api.listDisks().catch(() => [])); setDropped([]); }} />}
-            {page === "about" && catalog && <About catalog={catalog} onNews={() => setNews(true)} />}
+            {page === "about" && catalog && <About catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
           </main>
           {dragging && <div className="drop-zone"><div><Icon name="plus" /><h2>{t.dropTitle}</h2><span>{t.dropSub}</span></div></div>}
           {dropped && <DropFlow paths={dropped} sticks={allSticks} onClose={() => { setDropped(null); setHomeKey((k) => k + 1); }} />}
@@ -207,23 +217,11 @@ function DemoFrame({ children, note }: { children: React.ReactNode; note: string
     <div className="desktop">
       {intro
         ? <StickSplash onDone={() => setIntro(false)} />
-        : <div className="window opening" style={{ transform: `scale(${scale})` }}>{children}</div>}
+        : <div className="window" style={{ transform: `scale(${scale})` }}>{children}</div>}
       <p className="desktop-note">{note}</p>
     </div>
   );
 }
-
-/** Het Flashr-beeldmerk, groot en geanimeerd. */
-const LogoMark = ({ size }: { size: number }) => (
-  <div className="logo-mark" style={{ width: size, height: size }} aria-hidden>
-    <span className="lm-halo" />
-    <span className="lm-shadow" />
-    <span className="lm-tilt">
-      <img src={mark} alt="" />
-      <img className="lm-sheen" src={mark} alt="" />
-    </span>
-  </div>
-);
 
 /** Klein opstartschermpje in de vorm van een liggende Flashr-stick, zoals bij games. */
 export function StickSplash({ onDone }: { onDone: () => void }) {
@@ -231,120 +229,109 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
   const [status, setStatus] = useState("");
   const t = STRINGS[initialLang()];
   useEffect(() => {
-    const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const quick = reducedMotion();
     let alive = true;
-    const minWait = new Promise((r) => setTimeout(r, quick ? 300 : 2700));
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // De balk loopt in stappen vol (flow.css, .sp-fill); de tekst in de lip loopt daarmee gelijk.
+    const steps = t.bootSteps.split("|");
+    const timers = steps.map((s, i) => setTimeout(() => { if (alive) setStatus(s); }, quick ? 0 : 500 + i * 950));
     // Online kijken naar nieuwe catalogus en app-versie; offline of traag = gewoon doorstarten.
-    setStatus(t.spCheck);
     let found: api.AppUpdate | null = null;
+    let result = t.bootReady;
     const check = Promise.race([
       api.startupCheck().then((r) => {
-        if (!alive) return;
-        if (r.update) { found = r.update; setStatus(fill(t.spNew, { v: r.update.version })); }
-        else if (r.catalog === "updated") setStatus(t.spCat);
-        else if (r.catalog === "same") setStatus(t.spOk);
-        else if (r.catalog === "off") setStatus("");
-        else setStatus(t.spNoCheck);
-      }).catch(() => { if (alive) setStatus(t.spNoCheck); }),
-      new Promise((r) => setTimeout(r, 7000)),
+        if (r.update) { found = r.update; result = fill(t.bootNew, { v: r.update.version }); }
+        else if (r.catalog === "updated") result = t.bootCat;
+        else if (r.catalog === "offline") result = t.bootOff;
+      }).catch(() => { result = t.bootOff; }),
+      wait(7000),
     ]);
-    // Update niet hier installeren: de app zelf vraagt "Nu bijwerken" of "Later"
-    const doUpdate = async () => { const u = found as api.AppUpdate | null; if (u && alive) api.updateLater(u); };
-    Promise.all([minWait, check]).then(doUpdate).then(() => setTimeout(() => {
+    Promise.all([wait(quick ? 300 : 5300), check]).then(() => {
       if (!alive) return;
-      setLeaving(true);
-      setTimeout(onDone, quick ? 200 : 450);
-    }, 500));
-    return () => { alive = false; };
+      setStatus(result);
+      // Update niet hier installeren: de app zelf vraagt "Nu bijwerken" of "Later"
+      if (found) api.updateLater(found);
+      setTimeout(() => {
+        if (!alive) return;
+        setLeaving(true);
+        setTimeout(onDone, quick ? 200 : 450);
+      }, 700);
+    });
+    return () => { alive = false; timers.forEach(clearTimeout); };
   }, []);
   return (
     <div className={"stick-splash" + (leaving ? " leaving" : "")} data-tauri-drag-region>
-      <svg className="stick-svg" viewBox="0 0 660 240" aria-hidden>
-        <defs>
-          <linearGradient id="sb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4a5468" /><stop offset=".18" stopColor="#1a1e27" /><stop offset=".6" stopColor="#07090d" /><stop offset="1" stopColor="#181c25" /></linearGradient>
-          <linearGradient id="sr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#7fa2ff" stopOpacity="0" /><stop offset=".22" stopColor="#7fa2ff" /><stop offset=".6" stopColor="#3e5bb0" /><stop offset="1" stopColor="#2a3a6a" /></linearGradient>
-          <linearGradient id="sm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#9aa5b5" /><stop offset=".35" stopColor="#f2f5f9" /><stop offset="1" stopColor="#b7c1cf" /></linearGradient>
-          <linearGradient id="sf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#1f5bff" /><stop offset="1" stopColor="#22c7f5" /></linearGradient>
-          <clipPath id="sclip"><path d="M72 26 H476 Q516 26 516 66 V130 Q516 170 476 170 H412 C384 170 386 204 356 204 H196 C166 204 168 170 140 170 H72 Q32 170 32 130 V66 Q32 26 72 26 Z" /></clipPath>
-        </defs>
-        <rect className="s-loop" x="14" y="74" width="26" height="50" rx="8" fill="#232833" />
-        <g className="s-plug">
-          <rect x="508" y="50" width="134" height="96" rx="10" fill="url(#sm)" />
-          <rect x="566" y="66" width="32" height="20" rx="3" fill="#0b1020" opacity=".8" />
-          <rect x="566" y="110" width="32" height="20" rx="3" fill="#0b1020" opacity=".8" />
-        </g>
-        <path d="M72 26 H476 Q516 26 516 66 V130 Q516 170 476 170 H412 C384 170 386 204 356 204 H196 C166 204 168 170 140 170 H72 Q32 170 32 130 V66 Q32 26 72 26 Z" fill="url(#sb)" />
-        <path d="M72 26 H476 Q516 26 516 66 V130 Q516 170 476 170 H412 C384 170 386 204 356 204 H196 C166 204 168 170 140 170 H72 Q32 170 32 130 V66 Q32 26 72 26 Z" fill="none" stroke="url(#sr)" strokeWidth="4" />
-        <g clipPath="url(#sclip)"><rect className="s-shine" x="-160" y="0" width="90" height="240" fill="#fff" opacity=".07" transform="skewX(-20)" /></g>
-        <text className="s-made" x="276" y="193" textAnchor="middle" fontFamily="Sora, sans-serif" fontSize="14" fill="#8c98b4">made by <tspan fill="#fff" fontWeight="700">Compass</tspan><tspan fill="#1e9bff" fontWeight="700">bytes</tspan></text>
-      </svg>
-      <div className="stick-text">
-        <div className="stick-brand">
-          <svg className="stick-f" viewBox="215 258 86 144" aria-hidden><defs><linearGradient id="sf2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#1f5bff" /><stop offset="1" stopColor="#22c7f5" /></linearGradient></defs>
-            <path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" fill="url(#sf2)" /></svg>
-          <div className="stick-col">
-            <img src={wordDark} alt="Flashr" />
-            <span className="stick-load"><span /></span>
-            <span className="stick-status">{`v${APP_VERSION}`}{status ? ` · ${status}` : ""}</span>
-          </div>
-        </div>
-      </div>
+      <StickView>
+        <span className="sp-fill" />
+        <span className="sp-word"><svg viewBox="215 258 86 144" aria-hidden><path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg><img src={word} alt="Flashr" /></span>
+      </StickView>
+      <span className="sp-status" role="status">{status}</span>
     </div>
   );
 }
 
-function NavBtn(p: { icon: string; label: string; active: boolean; slid?: boolean; onClick: () => void }) {
+function NavBtn(p: { icon: string; label: string; active: boolean; onClick: () => void }) {
   return (
-    <button className={"nav-btn" + (p.active ? " active" : "") + (p.slid ? " slid" : "")} onClick={p.onClick}>
+    <button className={"nav-btn" + (p.active ? " active" : "")} onClick={p.onClick}>
       <Icon name={p.icon} /><span className="tip">{p.label}</span>
     </button>
   );
 }
 
+const LINE: Record<string, string> = {
+  home: "M4 11l8-7 8 7v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20v-6h5v6",
+  plus: "M12 5v14M5 12h14",
+  store: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z",
+  wrench: "M14.5 6.5a4 4 0 0 1 5-1l-2.8 2.8 1 2 2.2.2L22 8a4.5 4.5 0 0 1-6.3 5L8 20.5a2 2 0 0 1-3-3L12.5 10a4.5 4.5 0 0 1 2-3.5z",
+  share: "M9.5 3h5v5h-5zM3 16h5v5H3zM16 16h5v5h-5zM12 8v4M5.5 16v-2.5h13V16",
+  history: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 2",
+  info: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 11v5.5M12 7.5v.1",
+  moon: "M20 14.5A8.5 8.5 0 1 1 9.5 4 6.8 6.8 0 0 0 20 14.5z",
+  copy: "M8 8h12v12H8zM16 8V4H4v12h4",
+  users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c2.3.8 3.5 2.8 3.5 5.5",
+  gift: "M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-5 0-5-4-2.5-4S12 7 12 7s0-4 2.5-4S17 7 12 7",
+  usb: "M8 9h8v9a3 3 0 0 1-3 3h-2a3 3 0 0 1-3-3zM9.5 9V3h5v6",
+  download: "M12 4v12M6 10.5l6 6 6-6M5 20.5h14",
+  lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+  chevR: "M9.5 6l6 6-6 6",
+  chevron: "M9.5 6l6 6-6 6",
+  refresh: "M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 3.5v4h-4",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
+  shield: "M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6zM8.5 12l2.5 2.5 4.5-5",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  close: "M7 7l10 10M17 7L7 17",
+  power: "M12 4v8M7 7a7 7 0 1 0 10 0",
+  gauge: "M4 17a8.5 8.5 0 1 1 16 0M12 15l4-5",
+  bug: "M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM4 8l4 2M20 8l-4 2M3 14h5M16 14h5M5 20l3.5-3M19 20l-3.5-3",
+  disk: "M4 5h16v14H4zM8 15h.01M12 15h4",
+  windows: "M4 5.5l7-1V11H4zM13 4.2L20 3v8h-7zM4 13h7v6.5l-7-1zM13 13h7v8l-7-1.2z",
+  key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l8-8M16 7l3 3",
+  monitor: "M3 5h18v11H3zM9 20h6M12 16v4",
+  eraser: "M5 14l8-9 6 5.5L11.5 19H8zM5 21h14",
+  compare: "M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4",
+  sparkle: "M12 3v8M8 11h8l2 9H6zM10 16v4M14 16v4",
+  card: "M3 6h18v12H3zM6.5 14h5M15 10h3v4h-3z",
+  save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
+  chart: "M5 20V11M12 20V4M19 20v-6",
+  globe: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  gear: "M5 7h8M17 7h2M5 17h2M11 17h8M15 4.5v5M9 14.5v5",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4",
+  folder: "M3.5 6h6l2 2.5h9V19h-17z",
+  min: "M6 12h12",
+  max: "M7 7h10v10H7z",
+  chevL: "M14.5 6l-6 6 6 6",
+  play: "M8 5l11 7-11 7z",
+};
 function Icon({ name }: { name: string }) {
-  const d: Record<string, string> = {
-    chevron: "M9 5l7 7-7 7-1.4-1.4L13.2 12 7.6 6.4z",
-    home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
-    users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9c0-3.3 3.1-6 7-6s7 2.7 7 6zm15-9a3 3 0 1 0 0-6v6zm1 3c2.4.6 4 2.4 4 6h-4c0-2.3-.8-4.3-2.2-5.7z",
-    star: "M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z",
-    flag: "M5 2h2v20H5zm3 1h11l-2.5 4.5L19 12H8z",
-    sparkle: "M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9zM5 15l.7 1.6L7.3 17.3 5.7 18 5 19.6 4.3 18 2.7 17.3l1.6-.7z",
-    wrench: "M21 6.5a5.5 5.5 0 0 1-7.4 5.2L6 19.3a2.1 2.1 0 0 1-3-3l7.6-7.6A5.5 5.5 0 0 1 17.5 1l-3.2 3.2.9 2.6 2.6.9z",
-    power: "M11 2h2v10h-2zM7.1 5.1l1.4 1.4A6 6 0 1 0 15.5 6.5l1.4-1.4A8 8 0 1 1 7.1 5.1z",
-    gauge: "M12 4a10 10 0 0 0-10 10h2a8 8 0 0 1 16 0h2A10 10 0 0 0 12 4zm4.2 4.4L12.9 14a2 2 0 1 1-1.7-1z",
-    bug: "M9 3h6l-1 2h-4zM7 7h10a2 2 0 0 1 2 2v1h3v2h-3v1h3v2h-3v1a7 7 0 0 1-14 0v-1H2v-2h3v-1H2v-2h3V9a2 2 0 0 1 2-2zm4 3v10h2V10z",
-    disk: "M3 6h18v12H3zM5 8v8h14V8zM7 11h6v2H7zm8 0h2v2h-2z",
-    share: "M9 2h6v5h-2v3h7v4h2v6h-6v-6h2v-2H6v2h2v6H2v-6h2v-4h7V7H9z",
-    windows: "M3 5l8-1.2V11H3zm9-1.4L21 2v9h-9zM3 12h8v7.2L3 18zm9 0h9v10l-9-1.4z",
-    key: "M14 2a8 8 0 0 0-7.6 10.4L2 17v5h5v-2h2v-2h2l1.6-1.6A8 8 0 1 0 14 2zm3 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z",
-    download: "M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3zM5 18h14v2H5z",
-    folder: "M3 5h7l2 2h9v12H3zm2 4v8h14V9z",
-    compare: "M16 3l5 5-5 5v-4H9V7h7zM8 11v4h7v2H8v4l-5-5z",
-    gift: "M4 10h16v3H4zm1 3h6v8H5zm8 0h6v8h-6zM11 10h2v11h-2zM8 4.5C8 3 9.5 2.5 10.7 3.4L12 5l1.3-1.6C14.5 2.5 16 3 16 4.5S14.5 7 13 7h-2C9.5 7 8 6 8 4.5z",
-    usb: "M9 2h6v5h2v9a5 5 0 0 1-10 0V7h2zM10 4v3h4V4z",
-    info: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 8h2v7h-2zm0-4h2v2h-2z",
-    check: "M9 16.2l-4.2-4.2-1.4 1.4L9 19 21 7l-1.4-1.4z",
-    plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
-    sun: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z",
-    moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
-    min: "M6 11h12v2H6z",
-    max: "M6 6h12v12H6zm2 2v8h8V8z",
-    store: "M4 7l1.5-4h13L20 7v1a3 3 0 0 1-5 2.2A3 3 0 0 1 12 11a3 3 0 0 1-3-.8A3 3 0 0 1 4 8zm1 5.6V20a1 1 0 0 0 1 1h4v-5h4v5h4a1 1 0 0 0 1-1v-7.4a4.6 4.6 0 0 1-3.5-.4A4.9 4.9 0 0 1 12 13a4.9 4.9 0 0 1-3.5-.8 4.6 4.6 0 0 1-3.5.4z",
-    close: "M7.1 5.7L12 10.6l4.9-4.9 1.4 1.4-4.9 4.9 4.9 4.9-1.4 1.4-4.9-4.9-4.9 4.9-1.4-1.4 4.9-4.9-4.9-4.9z",
-    refresh: "M17.6 6.4A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.2L13 11h7V4z",
-    search: "M10 3a7 7 0 0 1 5.6 11.2l5 5-1.4 1.4-5-5A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
-    shield: "M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5zm-1 13.2l5.6-5.6-1.4-1.4L11 12.4 8.8 10.2l-1.4 1.4z",
-    chevL: "M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z",
-    chevR: "M8.6 7.4L10 6l6 6-6 6-1.4-1.4 4.6-4.6z",
-    play: "M8 5v14l11-7z",
-    copy: "M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z",
-    monitor: "M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6z",
-    lock: "M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V11a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 0 1 6 0v3zm3 4a2 2 0 0 1 1 3.7V19h-2v-2.3A2 2 0 0 1 12 13z",
-    eraser: "M16.2 3.6l5.7 5.7a1.5 1.5 0 0 1 0 2.1L13 20.3h7v2H8.4l-5.3-5.3a1.5 1.5 0 0 1 0-2.1L14.1 3.6a1.5 1.5 0 0 1 2.1 0zM5.2 16l3.9 3.9h1.1l3.6-3.6-5.1-5.1z",
-    history: "M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z",
-  };
-  return <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={d[name]} fill="currentColor" /></svg>;
+  return LINE[name]
+    ? <svg className="icon line" viewBox="0 0 24 24" aria-hidden><path d={LINE[name]} /></svg>
+    : <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={FILLED[name]} fill="currentColor" /></svg>;
 }
+const FILLED: Record<string, string> = {
+  star: "M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z",
+  flag: "M5 2h2v20H5zm3 1h11l-2.5 4.5L19 12H8z",
+};
 
 /** Handgetekend lijntje onder een woord. */
 const Squiggle = () => (
@@ -359,18 +346,23 @@ function ownName(f: string): string {
   return f.replace(/\.(iso|img|wim|vhdx?|efi)$/i, "").replace(/[_]+/g, " ");
 }
 
-/** Zacht bewegend tegelveld; volgt de muis via --mx/--my (gezet in App). */
-function TileField({ at }: { at: "tr" | "br" }) {
-  const his = at === "tr"
-    ? [{ r: 26, t: 26, d: "34px", c: "#1fb6f0", dl: "0s" }, { r: 118, t: -40, d: "22px", c: "#0b63e5", dl: "-2s" }, { r: -30, t: 150, d: "40px", c: "#1fb6f0", dl: "-4s" }]
-    : [];
-  return (
-    <div className={"tilefx " + at} aria-hidden>
-      <div className="tf-grid" />
-      {his.map((h, i) => <span key={i} className="hi" style={{ right: h.r, top: (h as { t?: number }).t, bottom: (h as { b?: number }).b, ["--d" as string]: h.d, ["--c" as string]: h.c, animationDelay: h.dl }} />)}
-    </div>
-  );
+/** Wat er op een stick staat, als gekleurde vakjes voor het venster in de stick. */
+function stickSegs(t: Strings, gb: (b: number) => string, disk: UsbDisk, items: Item[], other = true): Seg[] {
+  const total = disk.sizeBytes || 1, mine = items.reduce((a, i) => a + i.sizeBytes, 0);
+  const segs = items.map((i) => ({ id: i.id, w: Math.max(0.018, i.sizeBytes / total), color: i.color ?? tint(i.id), label: initials(i.name)[0], title: `${i.name} · ${gb(i.sizeBytes)}` }));
+  const rest = disk.freeBytes == null ? 0 : total - disk.freeBytes - mine;
+  if (other && rest / total > 0.01) segs.push({ id: "other", w: rest / total, color: "#6b7587", label: "", title: `${t.spOther} · ${gb(rest)}` });
+  // Nooit breder dan het venster
+  const sum = segs.reduce((a, x) => a + x.w, 0);
+  return sum > 1 ? segs.map((x) => ({ ...x, w: x.w / sum })) : segs;
 }
+/** Grote stick in de kleur van het merk, met de inhoud erin. */
+function BigStick({ disk, items, other }: { disk: UsbDisk; items: Item[]; other?: boolean }) {
+  const t = useT(); const gb = useGb();
+  return <StickView color={brandOf(disk)?.color} segs={stickSegs(t, gb, disk, items, other)} />;
+}
+const UseBar = ({ disk }: { disk: UsbDisk }) => disk.freeBytes == null ? null
+  : <span className="use-bar"><i style={{ width: `${Math.min(100, Math.max(1, (1 - disk.freeBytes / (disk.sizeBytes || 1)) * 100))}%` }} /></span>;
 
 /** Percentage 0–100, nooit erboven of eronder. */
 const pc = (f: number) => Math.round(Math.min(1, Math.max(0, f || 0)) * 100);
@@ -388,33 +380,44 @@ function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; o
   }, [disks]);
   const ready = !!disks?.length;
   const flashrSticks = disks?.filter((d) => d.hasEngine).length ?? 0;
+  // Muis op een stick: laat groot zien wat erop staat
+  const [peek, setPeek] = useState<UsbDisk | null>(null);
+  const [has, setHas] = useState<Record<string, string[]>>({});
+  useEffect(() => { disks?.filter((d) => d.hasEngine).forEach((d) => api.installedItems(d.id).then((ids) => setHas((o) => ({ ...o, [d.id]: ids }))).catch(() => {})); }, [disks]);
   return (
     <div className="page dash">
-      <section className="hero-card">
-        <TileField at="tr" />
-        <LogoMark size={230} />
-        <div className="hero-text">
-          <span className={"chip" + (ready ? " ok" : "")}>{disks === null ? t.looking : ready ? t.found : t.waiting}</span>
-          {ready
-            ? <h1>{t.readyA} <span className="mark-word">{t.readyB}<Squiggle /></span></h1>
-            : <h1>{t.insertA} <span className="mark-word">{t.insertB}<Squiggle /></span> {t.insertC}</h1>}
-          <p className="muted">{t.whatToDo}</p>
+      <section className={"hero-card" + (peek ? " peek" : "")}>
+        <div className="hero-mid">
+          <div className="hero-intro">
+            <Logo3D />
+            <div className="hero-text">
+              <span className={"chip" + (ready ? " ok" : "")}>{disks === null ? t.looking : ready ? t.found : t.waiting}</span>
+              {ready
+                ? <h1>{t.readyA} <span className="mark-word">{t.readyB}<Squiggle /></span></h1>
+                : <h1>{t.insertA} <span className="mark-word">{t.insertB}<Squiggle /></span> {t.insertC}</h1>}
+              <p className="muted">{t.whatToDo}</p>
+            </div>
+          </div>
+          <div className="hero-show">{peek && <>
+            <div className="hero-stage"><BigStick key={peek.id} disk={peek} items={catalog?.items.filter((i) => has[peek.id]?.includes(i.id)) ?? []} /></div>
+            <p><b>{peek.name}</b><span className="muted">{peek.freeBytes != null ? fill(t.spFree, { f: gb(peek.freeBytes), t: gb(peek.sizeBytes) }) : gb(peek.sizeBytes)}</span></p>
+          </>}</div>
         </div>
         <div className="actions">
           <button className="action main" onClick={onStart} disabled={!ready}>
             <span className="action-icon"><Icon name="plus" /></span>
             <span className="grow"><strong>{t.newTitle}</strong><span>{t.newSub}</span></span>
-            <span className="arrow">→</span>
+            <span className="arrow"><Icon name="arrow" /></span>
           </button>
           <button className="action" onClick={onCatalog}>
             <span className="action-icon"><Icon name="store" /></span>
             <span className="grow"><strong>{t.addTitle}</strong><span>{flashrSticks ? t.addSubHas : t.addSubNone}</span></span>
-            <span className="arrow">→</span>
+            <span className="arrow"><Icon name="arrow" /></span>
           </button>
         </div>
       </section>
       <div className="side">
-        <section className="card panel">
+        <section className="card panel sticks-card" onMouseLeave={() => setPeek(null)}>
           <div className="panel-head"><strong>{t.yourSticks}</strong>
             <span className="head-btns">
               {(disks?.length ?? 0) >= 2 && <button className="round-btn" title={t.cmpTitle} onClick={() => setCmp(true)}><Icon name="compare" /></button>}
@@ -422,24 +425,25 @@ function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; o
             </span></div>
           {disks === null && <p className="muted small">{t.searching}</p>}
           {disks?.length === 0 && <p className="muted small">{t.nothing}</p>}
-          {disks?.map((d) => (
-            <button key={d.id} className="mini-row stick-row" title={t.openProfile} onClick={() => onStick(d, disks)}>
-              <span className="si-wrap"><StickIcon disk={d} size={64} /><WarnDot disk={d} /></span>
-              <div className="grow"><span>{d.name}</span><span className="muted small">{gb(d.sizeBytes)}{d.mount ? ` · ${shortMount(d.mount)}` : ""}</span></div>
+          <div className="stick-list">{disks?.map((d) => (
+            <button key={d.id} className="stick-row" title={t.openProfile} onClick={() => onStick(d, disks)} onMouseEnter={() => setPeek(d)} onFocus={() => setPeek(d)} onBlur={() => setPeek(null)}>
+              <span className="si-wrap"><StickIcon disk={d} size={70} /><WarnDot disk={d} /></span>
+              <span className="grow"><strong>{d.name}</strong><span className="muted small">{gb(d.sizeBytes)}{d.mount ? ` · ${shortMount(d.mount)}` : ""}</span><UseBar disk={d} /></span>
               {d.hasEngine && <span className="pill">Flashr</span>}
               <span className="chev"><Icon name="chevR" /></span>
             </button>
-          ))}
+          ))}</div>
         </section>
         {cmp && disks && catalog && <CompareSticks sticks={disks} catalog={catalog} onClose={() => setCmp(false)} />}
         {updates > 0 && (
           <button className="card panel upd-card" onClick={onCatalog}>
             <span className="upd-dot"><Icon name="refresh" /></span>
             <strong>{fill(t.updAvail, { n: updates })}</strong>
-            <span className="arrow">→</span>
+            <span className="arrow"><Icon name="chevR" /></span>
           </button>
         )}
         <section className="card panel note">
+          <Blocks small />
           <strong>{t.alwaysChecked}</strong>
           <p className="muted small">{t.alwaysCheckedSub}</p>
           {catalog && <p className="muted small">{fill(t.appsInCatalog, { n: catalog.items.length })}</p>}
@@ -511,7 +515,6 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   const smallest = targets.length ? targets.reduce((m, d) => (d.sizeBytes < m.sizeBytes ? d : m)) : disk;
   const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes * 0.97 - reserve * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
   const fits = !smallest || totalBytes <= wizRoom;
-  const wizBar = smallest ? <SpaceBar disk={{ ...smallest, freeBytes: wizRoom }} mine={0} pending={totalBytes} /> : null;
   // FAT32 kan geen bestanden van 4 GB of groter bevatten
   const stickFs = mode === "update" ? (disk?.filesystem ?? "").toLowerCase() : fs;
   const fatBlock = /fat32|vfat|^fat$/.test(stickFs) && chosen.some((i) => i.sizeBytes >= 4 * 1024 ** 3);
@@ -610,6 +613,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
 
   return (
     <div className="page wizard">
+      <div className="wiz-main">
       <ol className="stepper">
         {t.steps.map((s, i) => (
           <li key={s} className={i === step ? "current" : i < step ? "done" : ""}>
@@ -664,6 +668,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                     <span className="muted">{gb(d.sizeBytes)}{d.mount ? ` · ${shortMount(d.mount)}` : ""}</span>
                   </div>
                   {d.hasEngine && <span className="pill">{t.flashrStick}</span>}
+                  {!many && <span className={"tick" + (disk?.id === d.id ? " on" : "")}><Icon name="check" /></span>}
                 </button>
               ))}
             </div>
@@ -698,7 +703,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 <div className="opt-group">
                   <span>{t.bsTitle}</span>
                   <div className="choice-row">
-                    {api.BOOT_STYLES.map((b) => <Choice key={b} on={bootStyle === b} set={() => setBootStyle(b)} title={bsName(t, b)} note={bsNote(t, b)} />)}
+                    {api.BOOT_STYLES.map((b) => <button key={b} className={"look" + (bootStyle === b ? " on" : "")} title={bsNote(t, b)} onClick={() => setBootStyle(b)}><img src={LOOKS[b]} alt="" />{bsName(t, b)}</button>)}
                   </div>
                 </div>
                 <label className="check"><input type="checkbox" checked={secureBoot} onChange={(e) => setSecureBoot(e.target.checked)} /> {t.secureBoot} <Help text={t.hSb} /></label>
@@ -715,7 +720,6 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
         {step === 2 && (
           <>
             <Header title={t.osTitle} sub={t.osSub} />
-            {wizBar}{!fits && <p className="warn">{t.tooBig}</p>}
             <ItemGrid items={catalog.items.filter((i) => i.category === "os")} selected={selected} toggle={toggle} />
             {winAsk && <WinDialog item={winAsk} target="" stick={disk?.name ?? ""} onClose={() => setWinAsk(null)} onPick={(session, sku, label) => { setWinPicks((w) => ({ ...w, [winAsk.id]: { session, sku, label } })); toggleRaw(winAsk.id); }} />}
             <div className="card custom">
@@ -735,7 +739,6 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
         {step === 3 && (
           <>
             <Header title={t.toolsTitle} sub={t.toolsSub} />
-            {wizBar}{!fits && <p className="warn">{t.tooBig}</p>}
             <ItemGrid items={catalog.items.filter((i) => i.category === "tool" && i.manual == null)} selected={selected} toggle={toggle} />
           </>
         )}
@@ -748,7 +751,6 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
               <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${fs.toUpperCase()} · ${gpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
               <Row k={t.rDownloads} v={chosen.length ? chosen.map((i) => i.name).join(", ") : t.none} />
               <Row k={t.rOwn} v={custom.length ? custom.map(baseName).join(", ") : t.none} />
-              {wizBar}
               {!fits && <p className="warn">{t.tooBig}</p>}
               {fatBlock && <p className="warn">{t.fatBig}</p>}
             </div>
@@ -833,12 +835,19 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
         )}
       </div>
 
+      </div>
+      <aside className="wiz-side">
+        <h3>{many ? fill(t.multiCount, { n: multi.length }) : disk?.name ?? t.rStick}</h3>
+        {smallest ? <BigStick disk={{ ...smallest, freeBytes: mode === "fresh" ? smallest.sizeBytes : smallest.freeBytes }} items={chosen} /> : <StickView />}
+        {smallest && <strong className={"wiz-free" + (fits ? "" : " warn")}>{fits ? fill(t.cmpFree, { g: gb(Math.max(0, wizRoom - totalBytes)) }) : `–${gb(totalBytes - wizRoom)}`}</strong>}
+        {(chosen.length > 0 || custom.length > 0) && <span className="muted">{fill(t.wzAdded, { n: chosen.length + custom.length, g: gb(totalBytes) })}</span>}
+        {!fits && <p className="warn small">{t.tooBig}</p>}
       <footer className="wizard-foot">
         {step < 5 ? (
           <>
-            <button className="btn ghost" onClick={() => (step === 0 ? onExit() : setStep(step - 1))}>{step === 0 ? t.cancel : t.back}</button>
+            <button className="btn soft" onClick={() => (step === 0 ? onExit() : setStep(step - 1))}>{step === 0 ? t.cancel : t.back}</button>
             {step < 4
-              ? <button className="btn primary" disabled={!canNext} onClick={() => setStep(step + 1)}>{t.next} →</button>
+              ? <button className="btn primary" disabled={!canNext} onClick={() => setStep(step + 1)}>{t.next}</button>
               : <button className="btn primary" disabled={!canNext} onClick={build}>{mode === "update" ? t.update : t.make}</button>}
           </>
         ) : (
@@ -848,6 +857,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
           </>
         )}
       </footer>
+      </aside>
     </div>
   );
 }
@@ -1277,15 +1287,17 @@ function RepairPage({ catalog, onNew }: { catalog: Catalog; onNew: () => void })
     <div className="page repair">
       <Header title={t.rpTitle} sub={t.rpSub} />
       <div className="rp-grid">
-        {problems.map((p, i) => {
-          const [title, sub] = txt(p.id);
+        {problems.map((p) => {
+          const [title, sub] = txt(p.id), on = sel?.id === p.id;
           return (
-            <button key={p.id} className={"rp-card" + (sel?.id === p.id ? " on" : "")} style={{ animationDelay: `${i * 0.04}s` }} onClick={() => { setSel(sel?.id === p.id ? null : p); setDone(false); setErr(""); setOwn([]); }}>
+            <button key={p.id} className={"rp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => { setSel(on ? null : p); setDone(false); setErr(""); setOwn([]); }}>
               <span className={"rp-ico " + p.id}><Icon name={p.icon} /></span>
-              <strong>{title}</strong><span className="muted small">{sub}</span>
+              <span className="rp-go">{on ? t.flSel : t.flHelp} <Icon name={on ? "check" : "arrow"} /></span>
+              <strong>{title}</strong><span className="small">{sub}</span>
             </button>
           );
         })}
+        {mascotOn() && <div className="rp-say"><Flashy mood={sel ? (sel.id === "password" ? "think" : "wave") : "happy"} size={64} /><span key={sel?.id ?? "none"}>{!sel ? t.rpSay0 : sel.id === "password" ? t.rpSayPw : t.rpSay1}</span></div>}
       </div>
       {sel && (() => {
         const [title, , ...steps] = txt(sel.id);
@@ -1318,12 +1330,6 @@ function RepairPage({ catalog, onNew }: { catalog: Catalog; onNew: () => void })
           </div>
         );
       })()}
-      {mascotOn() && (
-        <div className="fy-talk" key={"fy-" + (sel?.id ?? "none")}>
-          <Flashy mood={sel ? (sel.id === "password" ? "think" : "wave") : "happy"} size={86} />
-          <div className="fy-bubble"><b>Flashy</b>{!sel ? t.rpSay0 : sel.id === "password" ? t.rpSayPw : t.rpSay1}</div>
-        </div>
-      )}
       {gateUi}
     </div>
   );
@@ -1398,7 +1404,8 @@ function PcCleaner() {
 }
 
 /* Persoonlijk dashboard: wat je met Flashr hebt gedaan, berekend uit de geschiedenis op deze pc */
-function Dashboard({ log }: { log: api.LogEntry[] }) {
+const dayStart = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+function Dashboard({ log, day, setDay }: { log: api.LogEntry[]; day: number | null; setDay: (d: number | null) => void }) {
   const t = useT(); const gb = useGb();
   if (!log.length) return null;
   const made = log.filter((e) => e.action === "make" || e.action === "clone").length;
@@ -1410,30 +1417,32 @@ function Dashboard({ log }: { log: api.LogEntry[] }) {
   const top = Object.entries(apps).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const days = [...Array(7)].map((_, i) => {
     const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (6 - i));
-    const n = log.filter((e) => e.at >= d.getTime() && e.at < d.getTime() + 86_400_000).length;
-    return { d, n };
+    return { d, at: d.getTime(), n: log.filter((e) => dayStart(e.at) === d.getTime()).length };
   });
   const max = Math.max(1, ...days.map((x) => x.n));
-  return (
-    <div className="pdash">
-      <div className="pdash-tile big"><span className="pdash-ico"><Icon name="usb" /></span><b>{made}</b><span>{t.dMade}</span></div>
-      <div className="pdash-tile"><span className="pdash-ico"><Icon name="download" /></span><b>{gb(bytes)}</b><span>{t.dBytes}</span></div>
-      <div className="pdash-tile"><span className="pdash-ico"><Icon name="shield" /></span><b>{tools}</b><span>{t.dTools}</span></div>
-      <div className="pdash-tile"><span className="pdash-ico"><Icon name="copy" /></span><b>{sticks}</b><span>{t.dSticks}</span></div>
-      <div className="pdash-tile wide">
-        <strong>{t.dWeek}</strong>
-        <div className="pdash-bars">{days.map(({ d, n }, i) => (
-          <div key={i} className="pdash-bar"><span style={{ transform: `scaleY(${n / max})` }} className={n ? "" : "zero"} /><small>{d.toLocaleDateString(t.locale, { weekday: "short" })}</small></div>
+  return <>
+    <div className="h-kpi">
+      <div className="p"><Icon name="usb" /><b>{made}</b><span>{t.dMade}</span></div>
+      <div><Icon name="download" /><b>{gb(bytes)}</b><span>{t.dBytes}</span></div>
+      <div><Icon name="shield" /><b>{tools}</b><span>{t.dTools}</span></div>
+      <div><Icon name="copy" /><b>{sticks}</b><span>{t.dSticks}</span></div>
+    </div>
+    <div className="h-two">
+      <div className="card">
+        <div className="panel-head"><strong>{t.dWeek}</strong>{day == null ? <span className="muted small">{t.lgDay}</span> : <button className="link-btn" onClick={() => setDay(null)}>{t.lgDays}</button>}</div>
+        <div className="h-bars">{days.map(({ d, at, n }) => (
+          <button key={at} className={day != null && day !== at ? "dim" : ""} disabled={!n} onClick={() => setDay(day === at ? null : at)}>
+            <b>{n || ""}</b><i className={n ? "" : "zero"} style={{ height: n ? 14 + (n / max) * 76 : 6 }} /><small>{d.toLocaleDateString(t.locale, { weekday: "short" })}</small></button>
         ))}</div>
       </div>
-      <div className="pdash-tile wide">
-        <strong>{t.dTop}</strong>
+      <div className="card">
+        <div className="panel-head"><strong>{t.dTop}</strong></div>
         <div className="pdash-top">{top.map(([n, c], i) => (
           <div key={n}><b>{i + 1}</b><span className="grow">{n}</span><span className="muted small">{c}×</span></div>
         ))}{!top.length && <span className="muted small">–</span>}</div>
       </div>
     </div>
-  );
+  </>;
 }
 
 /* Klein "Wat is dit?"-knopje: alleen uitleg als je erom vraagt */
@@ -1470,7 +1479,7 @@ function ItemGrid({ items, selected, toggle }: { items: Item[]; selected?: Set<s
   const [openFam, setOpenFam] = useState<string | null>(null);
   const tiles = items.filter((i, n) => !i.family || items.findIndex((x) => x.family === i.family) === n);
   return (
-    <div className="grid">
+    <div className="grid pick-grid">
       {tiles.map((i) => {
         const fam = i.family ? items.filter((x) => x.family === i.family) : [i];
         if (fam.length > 1) {
@@ -1484,7 +1493,7 @@ function ItemGrid({ items, selected, toggle }: { items: Item[]; selected?: Set<s
                   <span className={"fam-chip" + (n ? " on" : "")}>{n ? fill(t.famSel, { n }) : t.famPick}<Icon name="chevron" /></span>
                 </div>
                 <strong>{i.family}</strong>
-                <span className="muted small">{group(t, i)} · {fill(t.famCount, { n: fam.length })}</span>
+                <span className="muted small">{fill(t.famCount, { n: fam.length })}</span>
               </button>
               {open && <Overlay>
                 <div className="sheet-back" onClick={() => setOpenFam(null)}>
@@ -1517,14 +1526,13 @@ function ItemGrid({ items, selected, toggle }: { items: Item[]; selected?: Set<s
         }
         const on = selected?.has(i.id);
         return (
-          <button key={i.id} className={"card item" + (on ? " selected" : "")} onClick={() => toggle?.(i.id)} disabled={!toggle}>
+          <button key={i.id} className={"card item" + (on ? " selected" : "")} title={summary(t, i)} onClick={() => toggle?.(i.id)} disabled={!toggle}>
             <div className="item-top">
               <AppIcon item={i} size={44} />
               {toggle && <span className={"tick" + (on ? " on" : "")}>{on && <Icon name="check" />}</span>}
             </div>
             <strong>{i.name}</strong>
-            <span className="muted small">{group(t, i)} · {i.version} · {gb(i.sizeBytes)}</span>
-            <p>{summary(t, i)}</p>
+            <span className="muted small">{i.version} · {gb(i.sizeBytes)}</span>
           </button>
         );
       })}
@@ -1610,7 +1618,6 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const isLib = libOn && target === LIB;
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Item | null>(null);
-  const [slide, setSlide] = useState(0);
   const [rm, setRm] = useState<{ item: Item; phase: "ask" | "busy" | "error"; step: number; err?: string } | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: "ok" | "rm" } | null>(null);
   const [src, setSrc] = useState<"official" | "community">("official");
@@ -1650,12 +1657,6 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     } catch (e) { setError(String(e)); }
     setStBusy(false);
   }
-
-  const featured = catalog.items.slice(0, 3);
-  useEffect(() => {
-    const id = setInterval(() => setSlide((s) => (s + 1) % featured.length), 6000);
-    return () => clearInterval(id);
-  }, [featured.length, slide]);
 
   const groups = [...new Set(catalog.items.map((i) => i.group))];
   const cats = [{ id: "all", label: t.catAll }, ...groups.map((g) => ({ id: g, label: t.grp[g] ?? g }))];
@@ -1743,35 +1744,32 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
           const fam = familyOf(i);
           const many = fam.length > 1;
           const on = fam.filter((x) => (isLib ? libIds : installed).has(x.id)).length;
+          const run = busy && fam.some((x) => busy.ids.includes(x.id));
           return (
-            <div key={i.id} className="tile" onClick={() => setOpen(i)}>
-              <div className="tile-top">
-                <AppIcon item={many ? { ...i, name: i.family! } : i} size={52} />
-                {many
-                  ? (busy && fam.some((x) => busy.ids.includes(x.id))
-                    ? <span className="get busy"><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>
-                    : <button className={"get" + (on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
-                  : <Action item={i} />}
+            <div key={i.id} className="tile" title={summary(t, i)} onClick={() => setOpen(i)}>
+              <AppIcon item={many ? { ...i, name: i.family! } : i} size={50} />
+              <div className="grow">
+                <strong>{many ? i.family : i.name}</strong>
+                <span className="muted small">{many ? fill(t.famCount, { n: fam.length }) : (i.sizeBytes ? `${i.version} · ${gb(i.sizeBytes)}` : t.drvLink)}</span>
+                {!isLib && libOn && fam.some((x) => libIds.has(x.id)) && <span className="lib-badge"><Icon name="folder" />{t.libInFolder}</span>}
               </div>
-              <strong>{many ? i.family : i.name}</strong>
-              {!isLib && libOn && fam.some((x) => libIds.has(x.id)) && <span className="lib-badge"><Icon name="folder" />{t.libInFolder}</span>}
-              <span className="muted small">{group(t, i)} · {many ? fill(t.famCount, { n: fam.length }) : (i.sizeBytes ? `${i.version} · ${gb(i.sizeBytes)}` : t.drvLink)}</span>
-              <p className="small">{summary(t, i)}</p>
+              {many
+                ? (run
+                  ? <span className="get busy"><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>
+                  : <button className={"get" + (on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
+                : <Action item={i} />}
             </div>
           );
         };
-  const f = featured[slide % featured.length];
   const head = (
     <div className="store-head">
-      <div>
-        <h2>{t.storeTitle}</h2>
-        <div className="seg">
-          <button className={src === "official" ? "on" : ""} onClick={() => setSrc("official")}><Icon name="shield" /> {t.cOfficial}</button>
-          <button className={src === "community" ? "on" : ""} onClick={() => setSrc("community")}><Icon name="users" /> {t.cCommunity}</button>
-        </div>
+      <h1>{t.storeTitle}</h1>
+      <div className="seg">
+        <button className={src === "official" ? "on" : ""} onClick={() => setSrc("official")}>{t.cOfficial}</button>
+        <button className={src === "community" ? "on" : ""} onClick={() => setSrc("community")}>{t.cCommunity}</button>
       </div>
       <div className="head-right">
-        {src === "official" && <button className="round-btn add-own" title={t.addOwnTitle} onClick={onOwn}><Icon name="plus" /></button>}
+        {src === "official" && <button className="btn" title={t.addOwnTitle} onClick={onOwn}><Icon name="plus" /> {t.ownShort}</button>}
         {src === "official" && target && !isLib && <button className={"btn upd-btn" + (updCount ? " has" : "")} onClick={() => setUpdOpen(true)}><Icon name="refresh" /> {t.tasksTitle}{busy ? <span className="upd-busy" title={fill(t.ipBusy, { n: job?.names ?? "" })}><span className="upd-spin" />{pc(busy.p)}%{catQueue.length > 0 && ` +${catQueue.length}`}</span> : updCount > 0 && <span className="upd-count">{updCount}</span>}</button>}
         <label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.searchPh} /></label>
       </div>
@@ -1821,19 +1819,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     <div className="page store">
       {head}
       {updDialog}{winUi}
-      <div className="target-row">
-        {sticks && sticks.length > 0 ? (
-          <div className="target">
-            <span className="muted small">{t.installOn}</span>
-            {sticks.map((s) => (
-              <button key={s.id} className={"target-btn" + (target === s.id ? " on" : "")} onClick={() => setTarget(s.id)}><Icon name="usb" />{s.name}</button>
-            ))}
-            {libOn ? <button className={"target-btn lib-chip" + (isLib ? " on" : "")} title={libDir} onClick={() => setTarget(LIB)}><Icon name="folder" />{t.libChip}</button> : <span className="muted small lib-off" title={t.libOffHint}><Icon name="folder" />{t.libOffShort}</span>}
-          </div>
-        ) : sticks && (
-          <div className="hint"><span>{t.noFlashr}</span><button className="btn small-btn" onClick={onNew}>{t.navNew} →</button>{libOn ? <button className={"target-btn lib-chip" + (isLib ? " on" : "")} title={libDir} onClick={() => setTarget(LIB)}><Icon name="folder" />{t.libChip}</button> : <span className="muted small lib-off" title={t.libOffHint}><Icon name="folder" />{t.libOffShort}</span>}</div>
-        )}
-      </div>
+      {sticks?.length === 0 && !isLib && <div className="hint"><span>{t.noFlashr}</span><button className="btn small-btn" onClick={onNew}>{t.navNew}</button></div>}
       {isLib && <p className="muted small lib-note">{fill(t.libNote, { d: libDir })}</p>}
       {error && <ErrorNote err={error} />}
       {outdated.length > 0 && (
@@ -1845,54 +1831,10 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         </div>
       )}
 
-      {f && !needle && cat === "all" && (
-        <section className="banner" key={f.id} style={{ ["--tint" as string]: f.color ?? tint(f.id) }} onClick={() => setOpen(f)}>
-          <div className="banner-text">
-            <span className="eyebrow">{t.featured}</span>
-            <h1>{f.name}</h1>
-            <p>{summary(t, f)}</p>
-            <div className="banner-meta"><span>{f.version}</span><span>{gb(f.sizeBytes)}</span><span><Icon name="shield" />{t.verified}</span></div>
-            <div className="banner-cta"><Action item={f} big /></div>
-          </div>
-          <div className="banner-art"><AppIcon item={f} size={150} /></div>
-          <div className="banner-nav" onClick={(e) => e.stopPropagation()}>
-            <button className="round-btn" onClick={() => setSlide((slide + featured.length - 1) % featured.length)}><Icon name="chevL" /></button>
-            {featured.map((x, i) => <button key={x.id} className={"bdot" + (i === slide % featured.length ? " on" : "")} onClick={() => setSlide(i)} aria-label={x.name} />)}
-            <button className="round-btn" onClick={() => setSlide((slide + 1) % featured.length)}><Icon name="chevR" /></button>
-          </div>
-        </section>
-      )}
-
-      {!needle && cat === "all" && (
-        <>
-          <h3>{t.collections}</h3>
-          <div className="collections">
-            {COLLECTIONS.map((c) => {
-              const list = catalog.items.filter((i) => (c.items as readonly string[]).includes(i.id));
-              const all = list.every((i) => installed.has(i.id));
-              return (
-                <div key={c.id} className="collection">
-                  <div className="stack">{list.map((i) => <AppIcon key={i.id} item={i} size={42} />)}</div>
-                  <div className="grow"><strong>{t[c.title]}</strong><span className="muted small">{t[c.note]} · {gb(list.reduce((a, i) => a + i.sizeBytes, 0))}</span></div>
-                  {all
-                    ? <span className="get done"><Icon name="check" /><em>{t.onStick}</em></span>
-                    : <button className="get" disabled={!target} onClick={() => setAskAdd(list.map((i) => i.id).filter((id) => !installed.has(id)))}>{t.addAll}</button>}
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {target && target !== LIB && (() => {
-        const st = sticks?.find((x) => x.id === target);
-        if (!st) return null;
-        const mine = catalog.items.filter((i) => installed.has(i.id)).reduce((a, i) => a + i.sizeBytes, 0);
-        const pend = catalog.items.filter((i) => queuedIds().has(i.id) || busy?.ids.includes(i.id)).reduce((a, i) => a + i.sizeBytes, 0);
-        return <SpaceBar disk={st} mine={mine} pending={pend} />;
-      })()}
-      <div className="chips">
-        {cats.map((c) => <button key={c.id} className={"chip-btn" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>)}
+      {!needle && cat === "all" && <StoreBanner catalog={catalog} installed={installed} action={(i) => <Action item={i} big />} open={setOpen}
+        addAll={(ids) => setAskAdd(ids)} canAdd={!!target && !isLib} />}
+      <div className="seg cat-tabs">
+        {cats.map((c) => <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => setCat(c.id)}>{c.label}</button>)}
       </div>
 
       {items.length === 0 && <p className="muted">{t.noResults}</p>}
@@ -1903,6 +1845,21 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         </section>
       )) : <div className="tiles">{tiles.map(renderTile)}</div>}
       <p className="muted small foot-note">{fill(t.updated, { d: new Date(catalog.updated).toLocaleDateString(t.locale) })}</p>
+      {(() => {
+        const st = sticks?.find((x) => x.id === target);
+        if (!st && !libOn) return null;
+        const pend = catalog.items.filter((i) => queuedIds().has(i.id) || busy?.ids.includes(i.id));
+        const need = pend.reduce((a, i) => a + i.sizeBytes, 0);
+        return <div className="store-foot">
+          {st && !isLib && <BigStick disk={st} items={catalog.items.filter((i) => installed.has(i.id) || pend.includes(i))} />}
+          <div className="grow"><strong>{isLib ? t.libChip : st?.name}</strong><span className="muted small">{isLib ? libDir : st?.freeBytes != null ? fill(t.spFree, { f: gb(Math.max(0, st.freeBytes - need)), t: gb(st.sizeBytes) }) : ""}</span></div>
+          <span className="muted small">{t.installOn}</span>
+          <div className="seg">
+            {sticks?.map((x) => <button key={x.id} className={target === x.id ? "on" : ""} title={x.name} onClick={() => setTarget(x.id)}>{brandOf(x)?.name ?? x.name.split(" ")[0]}</button>)}
+            {libOn && <button className={isLib ? "on" : ""} title={libDir} onClick={() => setTarget(LIB)}>{t.libChip}</button>}
+          </div>
+        </div>;
+      })()}
 
       {open && (<Overlay>
         <div className="sheet-back" onClick={() => setOpen(null)}>
@@ -2032,6 +1989,54 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   );
 }
 
+/** Grote schuivende banner met uitgelichte systemen en voorstellen. */
+function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { catalog: Catalog; installed: Set<string>; action: (i: Item) => React.ReactNode; open: (i: Item) => void; addAll: (ids: string[]) => void; canAdd: boolean }) {
+  const t = useT(); const gb = useGb();
+  const [at, setAt] = useState(0);
+  const [hold, setHold] = useState(false);
+  const x0 = useRef<number | null>(null);
+  const one = catalog.items[0];
+  const slides = [
+    { k: t.featured, h: one?.name, p: one ? summary(t, one) : "", bg: "#071b3c", c: one?.color ?? "#e95420", ids: one ? [one.id] : [] },
+    { k: t.sug, h: t.colRescue, p: t.colRescueN, bg: "#0b63e5", c: "#0a4fb8", ids: [...COLLECTIONS[0].items] },
+    { k: t.bnMs, h: "Windows 11", p: t.bnMsSub, bg: "#062a55", c: "#0078d4", ids: ["win11"] },
+    { k: t.sug, h: t.bnFix, p: t.bnFixSub, bg: "#053f49", c: "#0a7f8f", ids: ["systemrescue", "gparted", "clonezilla"] },
+    { k: t.sug, h: t.colHome, p: t.colHomeN, bg: "#101a33", c: "#3b5bdb", ids: [...COLLECTIONS[1].items] },
+    { k: t.sug, h: t.colInstall, p: t.colInstallN, bg: "#3d1608", c: "#b8431a", ids: [...COLLECTIONS[2].items] },
+  ].map((s) => ({ ...s, list: s.ids.map((id) => catalog.items.find((i) => i.id === id)).filter((i): i is Item => !!i) })).filter((s) => s.list.length);
+  const n = slides.length;
+  const go = (d: number) => setAt((v) => (v + d + n) % n);
+  useEffect(() => { if (hold || n < 2) return; const id = setTimeout(() => go(1), 6000); return () => clearTimeout(id); }, [at, hold, n]);
+  return (
+    <section className={"ban" + (hold ? " hold" : "")} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)}
+      onPointerDown={(e) => { x0.current = e.clientX; }} onPointerUp={(e) => { const d = e.clientX - (x0.current ?? e.clientX); x0.current = null; if (Math.abs(d) > 50) go(d < 0 ? 1 : -1); }}>
+      <div className="ban-row" style={{ transform: `translateX(${-100 * at}%)` }}>
+        {slides.map((s, i) => {
+          const left = s.list.filter((x) => !installed.has(x.id));
+          return (
+            <div key={i} className={"ban-s" + (i === at ? " on" : "")} style={{ background: s.bg, ["--bc" as string]: s.c }} aria-hidden={i !== at} inert={i !== at}>
+              <i className="ban-c" />
+              <div className="ban-t">
+                <small>{s.k}</small><h2>{s.h}</h2><p>{s.p}</p>
+                <div className="ban-go">
+                  {s.list.length === 1 ? action(s.list[0]) : left.length
+                    ? <button className="get big" disabled={!canAdd} onClick={() => addAll(left.map((x) => x.id))}>{t.addAll}</button>
+                    : <span className="get big done"><Icon name="check" /><em>{t.onStick}</em></span>}
+                  <span>{s.list.length === 1 ? s.list[0].version : s.list.map((x) => x.name).join(", ")}{s.list.some((x) => x.sizeBytes) ? ` · ${gb(s.list.reduce((a, x) => a + x.sizeBytes, 0))}` : ""}</span>
+                </div>
+              </div>
+              <div className={"ban-a n" + s.list.slice(0, 3).length}>{s.list.slice(0, 3).map((x) => <button key={x.id} title={x.name} onClick={() => open(x)}><AppIcon item={x} size={s.list.length > 1 ? 98 : 122} /></button>)}</div>
+            </div>
+          );
+        })}
+      </div>
+      <button className="ban-n l" onClick={() => go(-1)} aria-label="Previous"><Icon name="chevL" /></button>
+      <button className="ban-n" onClick={() => go(1)} aria-label="Next"><Icon name="chevR" /></button>
+      <div className="ban-d">{slides.map((s, i) => <button key={i} className={i === at ? "on" : ""} onClick={() => setAt(i)} aria-label={s.h}><i key={i === at ? "a" + at : "b"} /></button>)}</div>
+    </section>
+  );
+}
+
 /** Automatisch op updates controleren: aan of uit, en zelf nu controleren. */
 function UpdateCard() {
   const t = useT();
@@ -2056,21 +2061,37 @@ function UpdateCard() {
   );
 }
 
-function About({ catalog, onNews }: { catalog: Catalog; onNews: () => void }) {
+function About({ catalog, onNews, lang, setLang }: { catalog: Catalog; onNews: () => void; lang: Lang; setLang: (l: Lang) => void }) {
   const t = useT();
   return (
-    <div className="page">
-      <Header title={t.aboutTitle} sub={fill(t.aboutSub, { v: APP_VERSION })} />
-      <div className="card prose">
-        <p>{t.aboutFree}</p>
-        <p className="muted small">{fill(t.aboutEngine, { v: catalog.engine.version, l: catalog.engine.license })}</p>
-        <div className="choice-row"><button className="btn" onClick={() => api.openLink("https://flashr.compassbytes.com")}>{t.website}</button><button className="btn" onClick={() => api.openLink("https://buymeacoffee.com/compassbytes")}><Icon name="gift" /> {t.donate}</button><button className="btn ghost" onClick={onNews}><Icon name="gift" /> {t.wnTitle}</button></div>
-        <div className="donate-qr"><img className="qr-black" src={qrDonate} alt="QR" /><img className="qr-white" src={qrDonateWhite} alt="QR" /><span className="muted small">{t.donateQr}</span></div>
+    <div className="page about">
+      <section className="ab-top">
+        <Logo3D size={220} />
+        <div>
+          <h1>{t.aboutTitle}</h1>
+          <p className="muted">{fill(t.aboutSub, { v: APP_VERSION })}</p>
+          <p>{t.aboutFree}</p>
+          <div className="choice-row">
+            <button className="btn primary" onClick={() => api.openLink("https://buymeacoffee.com/compassbytes")}><Icon name="gift" /> {t.donate}</button>
+            <button className="btn" onClick={onNews}><Icon name="info" /> {t.wnTitle}</button>
+            <button className="btn" onClick={() => api.openLink("https://flashr.compassbytes.com")}><Icon name="globe" /> {t.website}</button>
+          </div>
+        </div>
+        <div className="ab-qr"><img className="qr-black" src={qrDonate} alt="QR" /><img className="qr-white" src={qrDonateWhite} alt="QR" /><span className="muted small">{t.donateQr}</span></div>
+      </section>
+      <div className="ab-cols">
+        <div>
+          <UpdateCard />
+          <LibraryCard catalog={catalog} />
+        </div>
+        <div>
+          <div className="card"><strong>{t.navLang}</strong>
+            <div className="ab-langs">{LANGS.map((l) => <button key={l.id} className={l.id === lang ? "on" : ""} onClick={() => setLang(l.id)}>{l.label}</button>)}</div></div>
+          <PcCleaner />
+          <MascotCard />
+        </div>
       </div>
-      <UpdateCard />
-      <LibraryCard catalog={catalog} />
-      <PcCleaner />
-      <MascotCard />
+      <p className="muted small">{fill(t.aboutEngine, { v: catalog.engine.version, l: catalog.engine.license })}</p>
     </div>
   );
 }
@@ -2125,6 +2146,7 @@ function StickIcon({ disk, size = 64 }: { disk: UsbDisk; size?: number }) {
   );
 }
 
+const LOOKS: Record<api.BootStyle, string> = { light: lookLight, dark: lookDark, navy: lookNavy };
 const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLight, dark: t.bsDark, navy: t.bsNavy })[b];
 const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN, navy: t.bsNavyN })[b];
 
@@ -2417,7 +2439,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
         <aside className="profile" onClick={(e) => e.stopPropagation()}>
           <button className="round-btn sheet-x" onClick={onClose}><Icon name="close" /></button>
           <div className="profile-head">
-            <StickIcon disk={disk} size={190} />
+            <div className="pf-stick"><BigStick disk={disk} items={catalog.items.filter((i) => items.includes(i.id))} /></div>
             <div className="grow">
               <h2>{disk.name}</h2>
               <div className="chip-row">
@@ -2426,6 +2448,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 {disk.hasEngine && <span className="pill">{t.flashrStick}</span>}
                 <NetReadyChip disk={disk} />
               </div>
+              {disk.freeBytes != null && <><UseBar disk={disk} /><span className="muted small">{fill(t.spFree, { f: gb(disk.freeBytes), t: gb(disk.sizeBytes) })}</span></>}
             </div>
           </div>
           <div className="seg">
@@ -2452,7 +2475,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 <button onClick={() => setTab("tools")}><b>{pw ? t.pfOn : t.pfOff}</b><span>{t.pfPw}</span></button>
               </div>}
               {disk.hasEngine && <StickUpdateCard disk={disk} />}
-              {disk.hasEngine && <button className="btn" onClick={() => setCard(true)}><Icon name="info" /> {t.scBtn}</button>}
+              {disk.hasEngine && <div className="choice-row pf-btns"><button className="btn" onClick={() => setCard(true)}><Icon name="card" /> {t.scBtn}</button><EjectButton disk={disk} /></div>}
               {card && <StickCard disk={disk} items={catalog.items.filter((i) => items.includes(i.id))} hasPw={!!pw} onClose={() => setCard(false)} />}
               {!b && <p className="muted small">{t.iconNote}</p>}
             </>}
@@ -2952,7 +2975,7 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
     <button className={"tool" + (open === k ? " on" : "") + (danger ? " danger" : "")} onClick={() => toggle(k)} disabled={busy}>
       <span className="action-icon"><Icon name={icon} /></span>
       <span className="grow"><strong>{title}{help && <> <Help text={help} /></>}</strong><span className="muted small">{sub}</span></span>
-      <span className="arrow">{open === k ? "–" : "+"}</span>
+      <span className="arrow"><Icon name="chevR" /></span>
     </button>
   );
   // Na een geslaagde wipe is dit geen Flashr-stick meer: alleen het rapport tonen, geen andere acties
@@ -3158,30 +3181,67 @@ function DropFlow({ paths, sticks, onClose }: { paths: string[]; sticks: UsbDisk
 
 /* ---------- Logboek ---------- */
 function LogPage() {
-  const t = useT();
+  const t = useT(); const gb = useGb();
   const [log, setLog] = useState(api.readLog());
   useEffect(() => { const f = () => setLog(api.readLog()); window.addEventListener("flashr-log", f); return () => window.removeEventListener("flashr-log", f); }, []);
   const [sure, setSure] = useState(false);
   const [openRes, setOpenRes] = useState<HealthRes | null>(null);
   useEffect(() => { if (!sure) return; const id = setTimeout(() => setSure(false), 4000); return () => clearTimeout(id); }, [sure]);
-  const icon: Record<string, string> = { make: "usb", add: "plus", remove: "eraser", update: "refresh", clone: "copy", wipe: "eraser", files: "plus", check: "shield", password: "lock" };
+  const icon: Record<string, string> = { make: "usb", add: "plus", remove: "eraser", update: "refresh", clone: "copy", wipe: "eraser", files: "plus", check: "shield", password: "lock", persistence: "save", netserver: "share" };
+  // Filteren op dag, soort, stick en tekst
+  const [day, setDay] = useState<number | null>(null);
+  const [kind, setKind] = useState("all");
+  const [stick, setStick] = useState("");
+  const [q, setQ] = useState("");
+  const [openAt, setOpenAt] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(""), 5000); return () => clearTimeout(id); }, [note]);
+  const KINDS: Record<string, string[]> = { sticks: ["make", "clone", "wipe"], apps: ["add", "remove", "update", "files"], tools: ["check", "password", "persistence", "netserver"] };
+  const act = (e: api.LogEntry) => (t.logAct as Record<string, string>)[e.action] ?? e.action;
+  const when = (e: api.LogEntry) => new Date(e.at).toLocaleString(t.locale, { dateStyle: "medium", timeStyle: "short" });
+  const needle = q.trim().toLowerCase();
+  const rows = log.filter((e) => (day == null || dayStart(e.at) === day) && (!stick || e.stick === stick) && (!needle || `${act(e)} ${e.stick} ${e.detail}`.toLowerCase().includes(needle)));
+  const shown = rows.filter((e) => kind === "all" || KINDS[kind].includes(e.action));
+  const count = (k: string) => k === "all" ? rows.length : rows.filter((e) => KINDS[k].includes(e.action)).length;
+  const line = (e: api.LogEntry) => [when(e), act(e), e.stick, e.detail, e.bytes ? gb(e.bytes) : ""].filter(Boolean).join("; ");
+  const save = () => api.saveReport("flashr-history", shown.map(line).join("\n")).then((p) => setNote(p)).catch((x) => setNote(String(x)));
   return (
-    <div className="page">
-      <Dashboard log={log} />
+    <div className="page hist">
+      <Dashboard log={log} day={day} setDay={setDay} />
       <Header title={t.logTitle} sub={t.logSub}>
-        {log.length > 0 && <button className={"btn" + (sure ? " danger" : " ghost")} onClick={() => { if (sure) { api.clearLog(); setSure(false); } else setSure(true); }}>
-          <Icon name="eraser" /> {sure ? t.logClearSure : t.logClear}</button>}
+        {log.length > 0 && <div className="head-right">
+          {note && <span className="muted small h-note">{note}</span>}
+          <button className="btn" disabled={!shown.length} onClick={save}><Icon name="download" /> {t.lgExport}</button>
+          <button className={"btn" + (sure ? " danger" : "")} onClick={() => { if (sure) { api.clearLog(); setSure(false); } else setSure(true); }}>
+            <Icon name="eraser" /> {sure ? t.logClearSure : t.logClear}</button>
+        </div>}
       </Header>
+      {log.length > 0 && <div className="h-filter">
+        <div className="seg">{[["all", t.catAll], ["sticks", t.lgTypes], ["apps", t.lgApps], ["tools", t.lgTools]].map(([k, l]) => <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l} <small>{count(k)}</small></button>)}</div>
+        <span className="grow" />
+        <select value={stick} onChange={(e) => setStick(e.target.value)} aria-label={t.lgAll}><option value="">{t.lgAll}</option>{[...new Set(log.map((e) => e.stick))].map((x) => <option key={x}>{x}</option>)}</select>
+        <label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.lgSearch} /></label>
+      </div>}
       {log.length === 0 && <div className="card empty with-fy"><Flashy mood="think" size={70} />{t.logEmpty}</div>}
+      {log.length > 0 && !shown.length && <p className="muted">{t.noResults}</p>}
       <div className="log">
-        {log.map((e, i) => (
-          <div key={i} className={"log-row " + e.action + (e.health ? " clickable" : "")} onClick={e.health ? () => setOpenRes(e.health as HealthRes) : undefined} role={e.health ? "button" : undefined}>
-            <span className="blob-icon"><Icon name={icon[e.action] ?? "info"} /></span>
-            <div className="grow"><strong>{(t.logAct as Record<string, string>)[e.action]} · {e.stick}</strong>{e.detail && <span className="muted small">{e.detail}</span>}</div>
-            <span className="muted small">{new Date(e.at).toLocaleString(t.locale, { dateStyle: "medium", timeStyle: "short" })}</span>
-            {e.health ? <span className="log-more"><Icon name="chevron" /></span> : null}
-          </div>
-        ))}
+        {shown.map((e) => {
+          const open = openAt === e.at;
+          return <div key={e.at + e.action} className={"log-item" + (open ? " open" : "")}>
+            <button className={"log-row " + e.action} aria-expanded={open} onClick={() => setOpenAt(open ? null : e.at)}>
+              <span className="blob-icon"><Icon name={icon[e.action] ?? "info"} /></span>
+              <span className="grow"><strong>{act(e)} · {e.stick}</strong>{e.detail && <span className="muted small">{e.detail}</span>}</span>
+              <span className="muted small">{when(e)}</span>
+              <span className="chev"><Icon name="chevR" /></span>
+            </button>
+            {open && <div className="log-more">
+              {e.bytes ? <span className="target-chip">{gb(e.bytes)}</span> : null}
+              {e.health ? <button className="btn small" onClick={() => setOpenRes(e.health as HealthRes)}><Icon name="shield" /> {t.healthTitle}</button> : null}
+              <button className="btn small" onClick={() => { navigator.clipboard?.writeText(line(e)).catch(() => {}); setNote(t.lgCopied); }}><Icon name="copy" /> {t.lgCopy}</button>
+              <button className="btn small" onClick={() => api.removeLog(e.at)}><Icon name="close" /> {t.lgDel}</button>
+            </div>}
+          </div>;
+        })}
       </div>
       {openRes && createPortal(<div className="sheet-back center health-back" onClick={() => setOpenRes(null)}>
         <div className="dialog health-dlg" onClick={(ev) => ev.stopPropagation()}>

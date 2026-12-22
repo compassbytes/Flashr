@@ -20,11 +20,13 @@ write_grub() {
   case "$st" in dark|navy) ;; *) st=light;; esac
   cp /lib/flashr/grub/bg-$st.png $W/theme/background.png; cp /lib/flashr/grub/*.pf2 $W/theme/nb/
   cp /lib/flashr/grub/core.0 $W/core.0; cp /lib/flashr/grub/ipxe.lkrn /srv/www/ipxe.lkrn
-  sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' -e 's/left = 83%+12/left = 75%+43/' \
-      -e 's/width = 196/width = 250/' -e 's/text = "Flashr [^"]*"/text = "Flashr stick  @SRV@"/' $GT/theme.txt > $W/theme/theme.txt
+  sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' -e 's/left = 87%+3/left = 80%+6/' \
+      -e 's/width = 134/width = 256/' -e 's/text = "Flashr [^"]*"/text = "Flashr stick  @SRV@"/' $GT/theme.txt > $W/theme/theme.txt
+  case $st in dark) mc=A5ABB5;; navy) mc=A9BBD8;; *) mc=566176;; esac
+  echo "+ label { left = 28%+17 top = 16% width = 50% height = 30 text = \"Everything on this stick, over the network.\" color = \"#$mc\" font = \"Inter Regular 24\" align = \"left\" }" >> $W/theme/theme.txt
   sed -e 's/Inter Regular 24/Inter Regular 16/g' -e 's/Inter SemiBold Regular 24/Inter SemiBold Regular 16/g' -e 's/Inter Regular 18/Inter Regular 13/g' \
-      -e 's/item_height = 48/item_height = 32/' -e 's/item_padding = 14/item_padding = 6/' -e 's/item_spacing = 22/item_spacing = 24/' \
-      -e 's/icon_width = 44/icon_width = 28/' -e 's/icon_height = 44/icon_height = 28/' -e 's/item_icon_space = 18/item_icon_space = 10/' \
+      -e 's/item_height = 74/item_height = 44/' -e 's/item_padding = 14/item_padding = 8/' -e 's/item_spacing = 10/item_spacing = 6/' \
+      -e 's/icon_width = 52/icon_width = 30/' -e 's/icon_height = 52/icon_height = 30/' -e 's/item_icon_space = 22/item_icon_space = 12/' \
       -e 's/height = 34/height = 22/' -e 's/text = "Flashr stick  @SRV@"/text = "@SRV@"/' $W/theme/theme.txt > $W/theme/safe.txt
   {
     echo 'set srv=@SRV@'; echo 'export srv'; echo 'set root=http,$srv'

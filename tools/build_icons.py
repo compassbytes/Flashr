@@ -1,15 +1,18 @@
 """Bouwt de iconen van het Flashr-bootmenu (thema/icons): een tegel per catalogus-item,
 tegels voor de mappen (boomweergave) en voor terug/onbekend.
-Gebruik: python3 build_icons.py <catalog.json> <themamap> <Sora.ttf>
+Gebruik: python3 build_icons.py <catalog.json> <themamap> <Sora.ttf> [donker]
 Geen echte merklogo's: gekleurde tegel met beginletter of een eenvoudig symbool."""
 import json, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 CAT, OUT, SORA = sys.argv[1], Path(sys.argv[2]) / "icons", sys.argv[3]
-S, SZ = 4, 44
+S, SZ = 4, 44   # tekenen op een raster van 44
+PX = 52         # grootte in het menu (icon_width in theme.txt)
 N = SZ * S
 NAVY, BLUE, SKY, WHITE = (2, 27, 69), (11, 99, 229), (31, 182, 240), (255, 255, 255)
+# Op een donkere kaart valt navy weg: lichtere maptegels
+DEEP = (28, 74, 148) if len(sys.argv) > 4 else NAVY
 sora = lambda s: ImageFont.truetype(SORA, s)
 
 
@@ -21,7 +24,7 @@ def tile(rgb):
 
 
 def save(im, name):
-    im.resize((SZ, SZ), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
+    im.resize((PX, PX), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
 
 
 def letter(name, rgb, text):
@@ -102,8 +105,6 @@ def g_file(d):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for f in OUT.glob("*.png"):
-        f.unlink()
     hexrgb = lambda c: tuple(int(c[j:j + 2], 16) for j in (1, 3, 5))
     for i in json.load(open(CAT))["items"]:
         if i.get("folder", "").startswith("Drivers/"):
@@ -114,11 +115,11 @@ if __name__ == "__main__":
         else:
             letter(i["id"], rgb, i["name"][0].upper())
     glyph("folder-windows", BLUE, g_window)
-    glyph("folder-linux", NAVY, g_terminal)
-    glyph("folder-server", NAVY, g_server)
-    glyph("folder-tools", NAVY, g_tools)
-    glyph("folder-own", NAVY, g_disc)
-    glyph("flashr-own", NAVY, g_disc)
+    glyph("folder-linux", DEEP, g_terminal)
+    glyph("folder-server", DEEP, g_server)
+    glyph("folder-tools", DEEP, g_tools)
+    glyph("folder-own", DEEP, g_disc)
+    glyph("flashr-own", DEEP, g_disc)
     glyph("netserver", BLUE, g_net)
     glyph("vtoyret", (226, 232, 240), g_back)              # terug naar vorige menu
     # Geen vtoyiso/vtoydir-iconen: GRUB neemt het eerste icoon dat bestaat, en Ventoy noemt
