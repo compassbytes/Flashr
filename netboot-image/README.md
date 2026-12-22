@@ -1,0 +1,23 @@
+# Network server for a stick
+
+These files build `flashr-netserver_VTGRUB2.iso` (about 44 MB), a small Linux system that turns a PC into a network boot server. Flashr puts it in the root of a stick. The `_VTGRUB2` part of the name makes the boot menu start it in GRUB 2 mode, which it needs to show a picture under UEFI.
+
+## Build
+
+Use Ubuntu 24.04 as root, with an empty work folder:
+
+1. Unpack the Ubuntu 6.8 kernel packages (linux-image, linux-modules, linux-modules-extra) to `<work>/kroot` and run `depmod -b`.
+2. Unpack linux-firmware-realtek and linux-firmware-misc to `<work>/fw`.
+3. Build [iPXE](https://github.com/ipxe/ipxe) in `<work>/ipxe-src` with the files in `ipxe-config/` as `config/local` and `EMBED=embed.ipxe`: `bin/undionly.kpxe`, `bin-x86_64-efi/ipxe.efi` and `bin-x86_64-efi/snponly.efi`.
+4. Build [ksmbd-tools](https://github.com/cifsd-team/ksmbd-tools) and install it to `<work>/ksmbd`. The Ubuntu version does not match this kernel.
+5. Put [wimboot](https://github.com/ipxe/wimboot) in `<work>/wimboot`.
+6. Run `sh build.sh <work> flashr-netserver_VTGRUB2.iso`.
+
+## How it works
+
+- The start script finds the stick and mounts each ISO read-only.
+- It makes an iPXE menu with a group per folder.
+- If the network has a router, it only adds the boot information. Without a router it hands out addresses in 10.42.0.x.
+- Files are served by dnsmasq and the BusyBox web server. Windows Setup reads its files from a temporary read-only share.
+
+Kernel options for testing: `flashr.debug` opens a shell on the second console, `flashr.testdhcp` acts as a router.

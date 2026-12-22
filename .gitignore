@@ -9,12 +9,11 @@ lerna-debug.log*
 
 node_modules
 dist
-dist-ssr
+dist-*
 *.local
 
 # Editor directories and files
-.vscode/*
-!.vscode/extensions.json
+.vscode
 .idea
 .DS_Store
 *.suo

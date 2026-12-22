@@ -70,7 +70,13 @@ The app reads `src-tauri/catalog.json` from `main`, so a change there reaches us
 | `src-tauri/catalog.json` | Built-in catalog |
 | `src-tauri/theme/` | Boot menu themes |
 | `netboot-image/` | Sources of the network server image for a stick |
-| `tools/` | Scripts that generate the themes and icons |
+| `tools/` | Scripts for the version, themes, icons and QR code |
+| `brand/` | Source images for the logo and app icon |
+| `licenses/` | License texts of third-party parts |
+
+## Help out
+
+Found a problem or have an idea? [Open an issue](https://github.com/compassbytes/Flashr/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to change the code, and [SECURITY.md](SECURITY.md) to report a security problem.
 
 ## License
 

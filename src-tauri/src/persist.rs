@@ -6,7 +6,6 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 pub const DIR: &str = "persistence";
-pub const SIZES: [u32; 3] = [1, 4, 8];
 
 /// Ventoy-label per distro (zie ventoy.net/en/plugin_persistence.html). None = niet ondersteund.
 pub fn label_for(item: &Item) -> Option<&'static str> {
