@@ -50,6 +50,12 @@ npx tauri build --target x86_64-pc-windows-gnu --bundles nsis --config src-tauri
 
 Linux packages: `npx tauri build --bundles rpm,deb,appimage`.
 
+### Release
+
+1. `python3 tools/set_version.py 0.1.89` and update `release-notes.json`.
+2. Push to `main` and run the **Release** workflow with `draft_release` on.
+3. Test the files in the draft release and publish it. Then put its `version.json` on the website.
+
 | Folder | Contents |
 |---|---|
 | `src/` | User interface (React, TypeScript) |
