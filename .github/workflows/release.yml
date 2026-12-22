@@ -1,12 +1,15 @@
 name: Release
 
 # Builds the Windows and Linux versions. Windows signing by SignPath is on only when the
-# repository variable SIGNPATH_ENABLED is "true". Result: a draft release (tag) or
-# a workflow artifact (manual run). Every signing request needs manual approval.
+# repository variable SIGNPATH_ENABLED is "true". Result: a workflow
+# artifact, and with draft_release also a draft release. Publishing that draft makes the tag. Every signing request needs manual approval.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Create a draft release (the tag is made when it is published)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,15 +38,11 @@ jobs:
 
       - name: Read and check version
         id: version
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
           V=$(node -p "require('./package.json').version")
           C=$(node -p "require('./src-tauri/tauri.conf.json').version")
           R=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
           if [ "$V" != "$C" ] || [ "$V" != "$R" ]; then echo "Versions differ: $V / $C / $R"; exit 1; fi
-          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$V" ]; then echo "Tag $REF_NAME is not v$V"; exit 1; fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
       - name: Install build tools
@@ -161,7 +160,7 @@ jobs:
           path: dist-release/
           if-no-files-found: error
 
-  # Checksums and version.json, and for a tag also a draft release.
+  # Checksums and version.json, and if asked also a draft release.
   publish:
     needs: [windows, linux]
     runs-on: ubuntu-24.04
@@ -188,13 +187,12 @@ jobs:
           name: release
           path: release/
       - name: Create draft release
-        if: github.ref_type == 'tag'
+        if: inputs.draft_release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          V: ${{ needs.windows.outputs.version }}
         run: |
-          V="${TAG#v}"
           {
             python3 -c 'import json; print("\n".join("- " + x for x in json.load(open("release-notes.json"))["en"]))'
             printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer) or `Flashr-%s-portable.exe`\n' "$V" "$V"
@@ -203,4 +201,4 @@ jobs:
             grep -v ' version.json$' release/SHA256SUMS.txt
             printf '```\n'
           } > /tmp/notes.md
-          gh release create "$TAG" release/* --draft --verify-tag --title "Flashr $V" --notes-file /tmp/notes.md
+          gh release create "v$V" release/* --draft --target "$GITHUB_SHA" --title "Flashr $V" --notes-file /tmp/notes.md
