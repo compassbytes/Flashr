@@ -1,4 +1,9 @@
-<p align="center"><img src="src/assets/brand/logo-light.svg" alt="Flashr" width="320"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/assets/brand/logo-dark.svg">
+    <img src="src/assets/brand/logo-light.svg" alt="Flashr" width="320">
+  </picture>
+</p>
 
 # Flashr
 
