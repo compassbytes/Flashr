@@ -82,4 +82,4 @@ Found a problem or have an idea? [Open an issue](https://github.com/compassbytes
 
 ## License
 
-Flashr is licensed under the [GNU General Public License v3.0 or later](LICENSE). Third-party parts keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md). The name Flashr and its logos are not covered by the GPL.
+Flashr is licensed under the [GNU General Public License v3.0 or later](LICENSE). Third-party parts keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md). The name Flashr and its logos belong to Compassbytes and are not covered by the GPL, see [TRADEMARK.md](TRADEMARK.md).
