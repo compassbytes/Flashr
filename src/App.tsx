@@ -795,12 +795,13 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 })}</div>}
                 {progress.skipped && <p className="warn">{fill(t.skipNote, { n: progress.skipped.message })}</p>}
                 {progress.failed && <p className="warn">{fill(t.failNote, { n: progress.failed.message })}</p>}
+                {progress.miscopied && <p className="warn">{fill(t.copyNote, { n: progress.miscopied.message })}</p>}
                 {progress.offline && <p className="warn">{fill(t.offNote, { n: progress.offline.message })}</p>}
                 <p className="muted">{many ? t.rdyHasN : t.rdyHas}</p>
                 <div className="ready-list">
                   <span><Icon name="shield" />{t.bootMenu}</span>
-                  {chosen.filter((i) => ![progress.skipped, progress.failed, progress.offline].some((p) => (p?.message ?? "").split(", ").includes(i.name))).map((i) => <span key={i.id}><AppIcon item={i} size={20} />{i.name}</span>)}
-                  {custom.map((c) => <span key={c}>{baseName(c)}</span>)}
+                  {chosen.filter((i) => ![progress.skipped, progress.failed, progress.miscopied, progress.offline].some((p) => (p?.message ?? "").split(", ").includes(i.name))).map((i) => <span key={i.id}><AppIcon item={i} size={20} />{i.name}</span>)}
+                  {custom.filter((c) => !(progress.miscopied?.message ?? "").split(", ").includes(baseName(c))).map((c) => <span key={c}>{baseName(c)}</span>)}
                 </div>
                 {speed.length > 2 && <p className="muted small">{fill(t.speedAvg, { a: (speed.reduce((a, b) => a + b, 0) / speed.length).toFixed(1), m: Math.min(...speed).toFixed(1) })}</p>}
                 {!many && disk && <EjectButton disk={disk} />}
@@ -1063,6 +1064,7 @@ function SpecRows({ A, B }: { A: UsbDisk; B: UsbDisk }) {
 function friendly(raw: string): keyof typeof ERR_KEYS {
   const r = raw.toLowerCase();
   if (/stopped by you/.test(r)) return "stopped";
+  if (/not copied correctly/.test(r)) return "copy";
   if (/space on this pc/.test(r)) return "pcspace";
   if (/already making/.test(r)) return "making";
   if (/fat32/.test(r)) return "fat";
@@ -1077,7 +1079,7 @@ function friendly(raw: string): keyof typeof ERR_KEYS {
   if (/no drive letter|not found|unknown disk|no such device/.test(r)) return "gone";
   return "other";
 }
-const ERR_KEYS = { stopped: 0, pcspace: 0, src: 0, ms: 0, fat: 0, making: 0, net: 0, space: 0, check: 0, busy: 0, perm: 0, permL: 0, usb: 0, gone: 0, other: 0 };
+const ERR_KEYS = { stopped: 0, copy: 0, pcspace: 0, src: 0, ms: 0, fat: 0, making: 0, net: 0, space: 0, check: 0, busy: 0, perm: 0, permL: 0, usb: 0, gone: 0, other: 0 };
 function ErrorNote({ err, onOwnIso }: { err: string; onOwnIso?: () => void }) {
   const t = useT();
   const [more, setMore] = useState(false);
@@ -1283,14 +1285,14 @@ function RepairPage({ catalog, onNew }: { catalog: Catalog; onNew: () => void })
     if (!stick || (!missing.length && !own.length)) return;
     if (!(await gate(stick.id, stick.name))) return;
     setErr(""); setBusy(0); setDone(false);
-    let missed = "", gone = "";
+    let missed = "", gone = "", bad = "";
     try {
       await api.startBuild({ diskId: stick.id, itemIds: missing.map((i) => i.id), customIsos: own, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: offline(), job: "repair" },
-        (p) => { if (p.step === "downloads" && p.state === "running") setBusy(p.progress); if (p.step === "offline") gone = p.message; if (p.step === "failed" || p.step === "skipped" || p.step === "offline") missed += (missed && ", ") + p.message; });
+        (p) => { if (p.step === "downloads" && p.state === "running") setBusy(p.progress); if (p.step === "offline") gone = p.message; if (p.step === "miscopied") bad = p.message; if (["failed", "skipped", "offline", "miscopied"].includes(p.step)) missed += (missed && ", ") + p.message; });
       const names = missed.split(", ");
-      api.addLog({ stick: stick.name, action: "add", detail: [...missing.filter((i) => !names.includes(i.name)).map((i) => `${i.name} ${i.version}`), ...own.map(baseName)].join(", "), bytes: need });
+      api.addLog({ stick: stick.name, action: "add", detail: [...missing.filter((i) => !names.includes(i.name)).map((i) => `${i.name} ${i.version}`), ...own.map(baseName).filter((n) => !names.includes(n))].join(", "), bytes: need });
       setDone(true); setOwn([]);
-      if (missed) setErr(gone === missed ? `Connection lost: ${gone}` : `Verification failed for ${missed}`);
+      if (missed) setErr(bad === missed ? `Not copied correctly: ${bad}` : gone === missed ? `Connection lost: ${gone}` : `Verification failed for ${missed}`);
     } catch (e) { setErr(String(e)); }
     setBusy(null);
   };
@@ -2904,18 +2906,19 @@ async function runInstall(catalog: Catalog, target: string, stick: string, ids: 
   const list = catalog.items.filter((i) => ids.includes(i.id));
   catJob = { target, stick, ids, names: list.map((i) => i.name).join(", "), version: list[0]?.version ?? "", p: 0, state: "busy", isUpdate };
   catPing();
-  let skipped = "", failed = "", gone = "", leftOut = "";
+  let skipped = "", failed = "", gone = "", leftOut = "", bad = "";
   try {
     await api.startBuild(
       { diskId: target, itemIds: ids, customIsos: [], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: useLib || offline(), job: "catalog" },
-      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (p.step === "offline") gone = p.message; if (p.step === "leftout") leftOut = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catJob.msg = p.message; catPing(); } },
+      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (p.step === "miscopied") bad = p.message; if (p.step === "offline") gone = p.message; if (p.step === "leftout") leftOut = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catJob.msg = p.message; catPing(); } },
     );
     // Overgeslagen of afgekeurd: niet op de stick gezet, dus daar ook de oude versie laten staan
-    const missed = new Set([skipped, failed, gone, leftOut].flatMap((x) => x.split(", ")));
+    const missed = new Set([skipped, failed, gone, leftOut, bad].flatMap((x) => x.split(", ")));
     const placed = list.filter((i) => !missed.has(i.name));
     if (isUpdate) for (const i of placed) await api.removeOld(target, i.id);
     if (placed.length) api.addLog({ stick, action: isUpdate ? "update" : "add", detail: placed.map((i) => `${i.name} ${i.version}`).join(", ") });
     if (failed) throw new Error(`Verification failed for ${failed}: the download does not match the official checksum or is no longer available.`);
+    if (bad) throw new Error(`Not copied correctly: ${bad}`);
     if (gone) throw new Error(`Connection lost: ${gone}`);
     if (skipped) throw new Error(`Checksum source not reachable: ${skipped}`);
     catJob = { ...catJob!, names: namesOf(placed), p: 1, state: "ok", doneAt: Date.now() };
@@ -2944,10 +2947,12 @@ async function runWinInstall(item: Item, target: string, stick: string, get: (on
   try {
     const path = await get((p) => { if (catJob) { catJob.p = p * 0.8; catPing(); } });
     if (catStopped) throw new Error("Stopped by you.");
+    let bad = "";
     await api.startBuild(
       { diskId: target, itemIds: [], customIsos: [path], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, job: "catalog" },
-      (p) => { if (catJob && p.step === "custom" && p.state === "running") { catJob.p = 0.8 + p.progress * 0.2; catPing(); } },
+      (p) => { if (p.step === "miscopied") bad = p.message; if (catJob && p.step === "custom" && p.state === "running") { catJob.p = 0.8 + p.progress * 0.2; catJob.msg = p.message; catPing(); } },
     );
+    if (bad) throw new Error(`Not copied correctly: ${bad}`);
     api.addLog({ stick, action: "add", detail: `${item.name} (${baseName(path)})` });
     catJob = { ...catJob!, p: 1, state: "ok", doneAt: Date.now() };
   } catch (e) { catJob = { ...catJob!, state: "error", err: String(e).startsWith("ALREADY:") ? `${String(e).slice(8)} is already on ${stick}.` : String(e), doneAt: Date.now() }; }
@@ -3151,9 +3156,11 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
   async function clone() {
     if (!dstDisk) return;
     setBusy(true); setErr(null); setProg({});
+    let bad = "";
     try {
       await api.startBuild({ diskId: dstDisk.id, itemIds: [], customIsos: [], mode: "fresh", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, cloneFrom: disk.id, job: "clone" },
-        (p) => setProg((o) => ({ ...o, [p.step]: p })));
+        (p) => { if (p.step === "miscopied") bad = p.message; setProg((o) => ({ ...o, [p.step]: p })); });
+      if (bad) throw new Error(`Not copied correctly: ${bad}`);
       api.addLog({ stick: dstDisk.name, action: "clone", detail: disk.name });
       done(fill(t.cloneDone, { a: disk.name, b: dstDisk.name })); setOpen(null);
     } catch (e) { setErr(String(e)); }
@@ -3373,8 +3380,11 @@ function DropFlow({ paths, sticks, onClose }: { paths: string[]; sticks: UsbDisk
     if (!stick) return;
     if (!(await gate(stick.id, stick.name))) return;
     setPhase("busy");
+    let bad = "";
     try {
-      await api.startBuild({ diskId: stick.id, itemIds: [], customIsos: files, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, job: "files" }, (p) => setProg((o) => ({ ...o, [p.step]: p })));
+      await api.startBuild({ diskId: stick.id, itemIds: [], customIsos: files, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, job: "files" }, (p) => { if (p.step === "miscopied") bad = p.message; setProg((o) => ({ ...o, [p.step]: p })); });
+      const fine = files.map(baseName).filter((n) => !bad.split(", ").includes(n));
+      if (bad) { if (fine.length) api.addLog({ stick: stick.name, action: "files", detail: fine.join(", ") }); throw new Error(`Not copied correctly: ${bad}`); }
       api.addLog({ stick: stick.name, action: "files", detail: files.map(baseName).join(", ") });
       setPhase("done");
     } catch (e) { setErr(String(e)); setPhase("error"); }

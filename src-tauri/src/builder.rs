@@ -340,7 +340,10 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                     let want = std::fs::read_to_string(crate::util::sidecar(&p)).unwrap_or_default();
                     if want.trim().is_empty() { return Err(fail(&mut r, "downloads", format!("{name}: download incomplete, please try again."))); }
                     let dest = root.join(catalog::own_dir(&file)).join(&file);
-                    let sha = put_on_stick(&mut r, &p, &dest, want.trim(), &name, true, |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    let sha = match put_on_stick(&mut r, &p, &dest, want.trim(), &name, true, |f| bar(n, f)).await {
+                        Err(e) if e.starts_with(MISCOPIED) => { if ours { st.forget(&p); } failed.push((String::new(), name, e)); continue; }
+                        g => g.map_err(|e| fail(&mut r, "downloads", e))?,
+                    };
                     stamp_own(&root, OwnSum::of(&dest, sha));
                     if ours { st.forget(&p); }
                     written += 1;
@@ -364,6 +367,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                     let got = put_on_stick(&mut r, &path, &dest, &entry.sha256, &name, src_root.is_none(), |f| bar(n, f)).await;
                     let got = match got {
                         Err(e) if e == crate::job::SKIPPED => { let _ = std::fs::remove_file(&dest); if ours { st.forget(&path); } failed.push((item.id, item.name, e)); continue; }
+                        Err(e) if e.starts_with(MISCOPIED) => { if ours { st.forget(&path); } failed.push((item.id, item.name, e)); continue; }
                         g => g.map_err(|e| fail(&mut r, "downloads", e))?,
                     };
                     if entry.sha256.is_empty() && got.eq_ignore_ascii_case(&item.sha256) { entry.sha256 = got; }
@@ -389,14 +393,16 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
             let src = Path::new(src);
             let name = src.file_name().unwrap_or_default().to_string_lossy().to_string();
             let dest = root.join(catalog::own_dir(&name)).join(&name);
-            let res = {
-                let mut cb = |d: u64, t: u64| {
-                    let p = (i as f64 + d as f64 / t.max(1) as f64) / n as f64;
-                    r.send("custom", "running", p, format!("Copying {name}"));
-                };
-                crate::util::copy_hashed(src, &dest, &mut cb).await
+            let res = copy_whole(src, &dest, &name, |f, msg| r.send("custom", "running", (i as f64 + f) / n as f64, msg)).await;
+            let src_sha = match res {
+                Err(e) if e.starts_with(MISCOPIED) => {
+                    // Zelf gedownloade Windows weg als offline modus uit staat; een eigen bestand van de gebruiker nooit
+                    if src.starts_with(cache.join("windows")) && !req.use_library { let _ = std::fs::remove_file(src); let _ = std::fs::remove_file(crate::util::sidecar(src)); }
+                    failed.push((String::new(), name, e));
+                    continue;
+                }
+                g => g.map_err(|e| fail(&mut r, "custom", e))?,
             };
-            let src_sha = res.map_err(|e| fail(&mut r, "custom", e))?;
             // Download zonder officiële checksum (Windows): bron moet gelijk zijn aan wat binnenkwam
             if let Ok(want) = std::fs::read_to_string(crate::util::sidecar(src)) {
                 if !want.trim().eq_ignore_ascii_case(&src_sha) {
@@ -405,8 +411,6 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                     return Err(fail(&mut r, "custom", format!("{name} was damaged on this PC after downloading. Flashr removed it; please try again.")));
                 }
             }
-            r.send("custom", "running", (i as f64 + 1.0) / n as f64, format!("{name} · finishing the write"));
-            settle(src, &dest).await.map_err(|e| fail(&mut r, "custom", e))?;
             stamp_own(&root, OwnSum::of(&dest, src_sha.clone()));
             // Windows uit de catalogus (tijdelijk op de pc): offline modus aan = naar de offline map, uit = weg
             if src.starts_with(cache.join("windows")) {
@@ -437,6 +441,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     }
     for src in &req.custom_isos {
         let name = Path::new(src).file_name().unwrap_or_default().to_string_lossy().to_string();
+        if failed.iter().any(|(id, x, _)| id.is_empty() && *x == name) { continue; }
         let d = catalog::own_dir(&name);
         if !root.join(d).join(&name).exists() { missing.push(format!("{d}/{name}")); }
     }
@@ -444,8 +449,8 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
         return Err(fail(&mut r, "finish", format!("Some files are not on the stick: {}", missing.join(", "))));
     }
     if !skipped.is_empty() { r.send("skipped", "done", 1.0, skipped.join(", ")); }
-    // Per reden melden: afgekeurd of weg bij de maker, verbinding te lang weg, of zelf geannuleerd
-    for step in ["failed", "offline", "leftout"] {
+    // Per reden melden: afgekeurd of weg bij de maker, niet goed op de stick gekomen, verbinding te lang weg, of zelf geannuleerd
+    for step in ["failed", "miscopied", "offline", "leftout"] {
         let names: Vec<&str> = failed.iter().filter(|(.., why)| reason(why) == step).map(|(_, n, _)| n.as_str()).collect();
         if !names.is_empty() { r.send(step, "done", 1.0, names.join(", ")); }
     }
@@ -454,7 +459,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
 }
 
 fn reason(why: &str) -> &'static str {
-    if why == crate::job::SKIPPED { "leftout" } else if crate::util::is_net(why) { "offline" } else { "failed" }
+    if why == crate::job::SKIPPED { "leftout" } else if why.starts_with(MISCOPIED) { "miscopied" } else if crate::util::is_net(why) { "offline" } else { "failed" }
 }
 
 /// Wat de downloader op de pc heeft klaargezet (of de bron bij klonen / meerdere sticks).
@@ -616,18 +621,36 @@ impl Drop for Stager {
 /// Kopieert van de pc naar de stick en controleert onderweg wat er van de pc komt (SHA-256). De stick zelf wordt niet
 /// teruggelezen (keuze: veel sneller); de gezondheidscheck kan dat later alsnog, met hetzelfde controlegetal.
 async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, name: &str, own_src: bool, bar: impl Fn(f64) -> f64) -> Result<String, String> {
-    let src_sha = {
-        let mut cb = |d: u64, t: u64| r.send("downloads", "running", bar(0.98 * d as f64 / t.max(1) as f64), format!("{name} · PC → stick · {} of {} GB", gb(d), gb(t)));
-        crate::util::copy_hashed(src, dest, &mut cb).await?
-    };
+    let src_sha = copy_whole(src, dest, name, |f, msg| r.send("downloads", "running", bar(f), msg)).await?;
     if !want.is_empty() && !src_sha.eq_ignore_ascii_case(want) {
         let _ = std::fs::remove_file(dest);
         if own_src { rm_staged(src); let _ = std::fs::remove_file(src.with_file_name(format!("{}.sha256", src.file_name().unwrap_or_default().to_string_lossy()))); }
         return Err(format!("{name} was damaged on this PC after downloading. Flashr removed it; please try again."));
     }
-    r.send("downloads", "running", bar(0.98), format!("{name} · finishing the write"));
-    settle(src, dest).await?;
     Ok(src_sha)
+}
+
+/// Begin van de fout als een bestand na drie keer nog niet goed op de stick staat. Alleen dat bestand valt dan af.
+const MISCOPIED: &str = "Not copied correctly";
+/// Kopieert en kijkt of het bestand compleet op de stick staat. Zo niet, dan opnieuw, hooguit 3 keer. Geeft de SHA-256 van de bron.
+async fn copy_whole(src: &Path, dest: &Path, name: &str, mut show: impl FnMut(f64, String)) -> Result<String, String> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let again = if tries > 1 { format!(" · attempt {tries} of 3") } else { String::new() };
+        let mut cb = |d: u64, t: u64| show(0.98 * d as f64 / t.max(1) as f64, format!("{name} · PC → stick · {} of {} GB{again}", gb(d), gb(t)));
+        let run = crate::util::copy_hashed(src, dest, &mut cb).await;
+        let run = match run {
+            Ok(sha) => { show(0.98, format!("{name} · finishing the write{again}")); settle(src, dest).await.map(|_| sha) }
+            e => e,
+        };
+        let Err(e) = run else { return run };
+        let _ = std::fs::remove_file(dest);
+        // Gestopt, stick vol (Linux 28, Windows 112) of eruit gehaald: opnieuw proberen helpt niet
+        let full = ["os error 28)", "os error 112)"].iter().any(|x| e.contains(x));
+        if e == crate::job::STOPPED || e == crate::job::SKIPPED || full || !dest.parent().is_some_and(|d| d.is_dir()) { return Err(e); }
+        if tries == 3 { return Err(format!("{MISCOPIED}: {name}, also after 3 tries. {e}")); }
+    }
 }
 
 /// Wacht tot alles echt naar de stick geschreven is en even groot is als de bron. Pas daarna mag de kopie op de pc weg.
@@ -638,7 +661,7 @@ async fn settle(src: &Path, dest: &Path) -> Result<(), String> {
     };
     let bad = match run.await { Ok(true) => return Ok(()), Ok(false) => "the file on the stick is incomplete".to_string(), Err(e) => e.to_string() };
     let _ = std::fs::remove_file(dest);
-    Err(format!("Write failed: {bad}. Try again, or try another stick or USB port."))
+    Err(format!("Write failed: {bad}"))
 }
 
 fn fail(r: &mut Reporter, step: &'static str, e: String) -> String {
@@ -1707,6 +1730,15 @@ mod update_tests {
         std::fs::write(&dest, b"1234").unwrap();
         assert!(settle(&src, &dest).await.unwrap_err().starts_with("Write failed") && !dest.exists() && src.exists());
         assert!(settle(&src, &dest).await.is_err(), "niets op de stick");
+        // Lukt het kopiëren, dan is er één poging; een kapotte bron geeft na drie keer een nette melding
+        let mut seen = vec![];
+        copy_whole(&src, &dest, "x", |_, m| seen.push(m)).await.unwrap();
+        assert!(dest.exists() && !seen.iter().any(|m| m.contains("attempt")));
+        seen.clear();
+        std::fs::remove_file(&dest).unwrap();
+        std::fs::create_dir(&dest).unwrap();
+        let e = copy_whole(&src, &dest, "x", |_, m| seen.push(m)).await.unwrap_err();
+        assert!(e.starts_with(MISCOPIED) && reason(&e) == "miscopied" && !crate::util::stops_all(&e));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
