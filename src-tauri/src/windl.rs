@@ -71,6 +71,15 @@ pub struct WinLang { pub id: String, pub language: String, pub label: String }
 #[serde(rename_all = "camelCase")]
 pub struct WinLangs { pub session: String, pub langs: Vec<WinLang> }
 
+/// Zoekt een taal op naam. Microsoft wijzigt die soms ("English International" heet nu "English (United Kingdom)"
+/// en staat alleen nog als weergavenaam in de lijst), dus beide namen tellen.
+pub fn find_lang<'a>(langs: &'a [WinLang], want: &str) -> Option<&'a WinLang> {
+    let key = |s: &str| s.to_lowercase().replace(['(', ')'], "");
+    let w = key(want);
+    langs.iter().find(|l| key(&l.language) == w).or_else(|| langs.iter().find(|l| key(&l.label) == w))
+        .or_else(|| (w == "english international").then(|| langs.iter().find(|l| key(&l.language).starts_with("english"))).flatten())
+}
+
 /// Harde blokkade: opnieuw proberen maakt het erger, dus meteen stoppen.
 const HARD: &str = "Microsoft temporarily blocks this connection after several tries. Wait about an hour and try again. Windows 10 often still works, or use the Microsoft page or your own ISO.";
 const BLOCKED: &str = "Microsoft did not give a download right now (this happens with VPNs or after many tries). Try again later, or use the Microsoft page.";
@@ -207,4 +216,19 @@ pub async fn download_with(app: &AppHandle, disk_id: &str, product: &str, sessio
     crate::util::download_verified_noted(&uri, "", &dest, &mut on_p, &mut on_note).await?;
     if to_dir.is_none() { WIN_DONE.lock().unwrap().push((sku.to_string(), dest.clone())); }
     Ok(dest.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finds_renamed_languages() {
+        let l = |a: &str, b: &str| WinLang { id: a.into(), language: a.into(), label: b.into() };
+        let v = [l("Dutch", "Dutch"), l("English", "English (United States)"), l("English (United Kingdom)", "English International"), l("Chinese (Simplified)", "Chinese Simplified")];
+        assert_eq!(find_lang(&v, "English International").unwrap().id, "English (United Kingdom)");
+        assert_eq!(find_lang(&v, "dutch").unwrap().id, "Dutch");
+        assert_eq!(find_lang(&v, "English").unwrap().id, "English");
+        assert_eq!(find_lang(&v, "Chinese Simplified").unwrap().id, "Chinese (Simplified)");
+        assert!(find_lang(&v, "Klingon").is_none());
+    }
 }

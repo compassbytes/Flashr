@@ -54,9 +54,12 @@ sb_watch() {
   mkdir -p /run/sbw
   while sleep 3; do
     now=$(cut -d. -f1 /proc/uptime)
-    # per pc: hoe vaak een bootbestand verstuurd is, en of daarna een startscript kwam
+    # per pc: hoe vaak een bootbestand verstuurd is, en of daarna een startscript kwam. Per MAC, want de
+    # router kan iPXE een ander adres geven dan de BIOS had (anders lijkt het ten onrechte op Secure Boot).
     sed -n 's#^.*sent /srv/tftp/\([^ ]*\) to \([0-9.]*\).*#\1 \2#p' /run/dnsmasq.log 2>/dev/null | awk '
-      $1 == "snponly.efi" || $1 == "sb/snponly-shim.efi" { c[$2]++; w[$2] = 1; next } /\.ipxe / { w[$2] = 0 }
+      BEGIN { while ((getline l < "/proc/net/arp") > 0) { split(l, a, /[ \t]+/); if (a[4] ~ /:/) mac[a[1]] = a[4] } }
+      { if ($2 in mac) $2 = mac[$2] }
+      $1 == "snponly.efi" || $1 == "sb/snponly-shim.efi" { c[$2]++; w[$2] = 1; next } $1 ~ /\.ipxe$/ { w[$2] = 0 }
       END { for (i in c) print i, c[i], w[i] }' > /run/sbw.now
     while read -r ip cnt wait; do
       f=/run/sbw/$ip; [ "$wait" = 1 ] || { rm -f $f; continue; }
@@ -64,7 +67,7 @@ sb_watch() {
       if [ "$c0" != "$cnt" ]; then echo "$cnt $now" > $f; continue; fi
       [ "$t0" != done ] && [ $((now - t0)) -ge 15 ] || continue
       echo "$cnt done" > $f
-      mac=$(awk -v i=$ip '$1 == i { print $4 }' /proc/net/arp); [ -n "$mac" ] || continue
+      case $ip in *:*) mac=$ip ;; *) continue ;; esac
       if grep -q "^dhcp-mac=set:sb,$mac" /run/dnsmasq.conf; then sed -i "/^dhcp-mac=set:sb,$mac/d" /run/dnsmasq.conf
       else echo "dhcp-mac=set:sb,$mac" >> /run/dnsmasq.conf; echo "sb: $mac gets the signed version next time" >> /run/flashr.log; fi
       kill $(cat /run/dnsmasq.pid); sleep 1; start_dnsmasq

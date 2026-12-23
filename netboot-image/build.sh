@@ -32,10 +32,10 @@ N=$S/../src-tauri/netboot
 cp $N/undionly.kpxe $N/ipxe.efi $N/snponly.efi $R/lib/flashr/ipxe/
 mkdir -p $R/lib/flashr/ipxe/sb; cp $N/sb/shimx64.efi $R/lib/flashr/ipxe/sb/snponly-shim.efi; cp $N/sb/snponly.efi $R/lib/flashr/ipxe/sb/
 mkdir -p $R/lib/flashr/grub
-cp $N/grubx64.efi $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $R/lib/flashr/grub/
-for s in light dark; do cp $N/grub-bg-$s.png $R/lib/flashr/grub/bg-$s.png; done
-grep -obUa FLASHRSRV_______________ $N/grubx64.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/srvoff
-grep -obUa FLASHRCIP_______ $N/grubx64.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/cipoff
+cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $R/lib/flashr/grub/
+# UEFI: GRUB zonder netwerk; roomoff = plek waar gfx.sh het hele menu (tar) in zet
+gunzip -c $N/grubmenu.efi.gz > $R/lib/flashr/grub/grubmenu.efi
+grep -obUa FLASHRMENUDISK__ $R/lib/flashr/grub/grubmenu.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/roomoff
 mkdir -p $R/srv/www; cp $S/assets/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot
 sed -i 's/\r*$/\r/' $R/lib/flashr/flashr.cmd
 chmod +x $R/init $R/lib/flashr/*.sh $R/srv/www/cgi-bin/*

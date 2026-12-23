@@ -2983,7 +2983,7 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
     api.winLanguages(item.id).then((d) => {
       setData(d);
       const want = ({ nl: "Dutch", de: "German", fr: "French", es: "Spanish", it: "Italian" } as Record<string, string>)[document.documentElement.lang] ?? "English International";
-      setSku((d.langs.find((l) => l.language === want) ?? d.langs.find((l) => l.language.startsWith("English")) ?? d.langs[0]).id);
+      setSku((d.langs.find((l) => l.language === want || l.label === want) ?? d.langs.find((l) => l.language.startsWith("English")) ?? d.langs[0]).id);
     }).catch((e) => setErr(String(e)));
   }, [item.id, tries]);
   return createPortal(

@@ -51,6 +51,9 @@ build_menu() {
     mount_iso "$f" $m
     echo "$N|$name" >> /run/names
     kind=sanboot; k=""; i=""; args=""
+    # netboot.xyz is zelf een iPXE: die start rechtstreeks van hun site, een hele ISO via het netwerk blijft hangen
+    case "$rel" in *netboot.xyz*|*netbootxyz*)
+      echo "$folder|$name|xyz|$N|||" >> /run/items; echo "iso $N xyz $rel" >> /run/flashr.log; continue ;; esac
     if win_setup $N $m; then
       echo "$folder|$name|windows|$N|||" >> /run/items; echo "iso $N windows $rel" >> /run/flashr.log; continue
     fi
@@ -72,6 +75,10 @@ build_menu() {
       elif [ -z "$i" ]; then kind=linux                     # alles-in-één kernel (bijv. ShredOS)
       else kind=try; fi
     fi
+    # Memtest86+ en dergelijke: de ISO is niet meer dan één opstartprogramma, dat start rechtstreeks
+    if [ -z "$k" ] && [ "$(find $m -type f | head -n 8 | wc -l)" -lt 8 ]; then
+      x=$(ifind $m efi/boot/bootx64.efi); [ -z "$x" ] || { kind=single; k=${x#$m}; i=""; args=""; }
+    fi
     echo "$folder|$name|$kind|$N|$k|$i|$args" >> /run/items
     echo "iso $N $kind $rel" >> /run/flashr.log
   done < /run/isos
@@ -82,7 +89,15 @@ build_menu() {
 }
 # iPXE-regels om systeem $n te starten (variabelen uit de lus over /run/items)
 boot_lines() {
-  if [ "$kind" = sanboot ]; then
+  echo 'imgfree autoexec.ipxe ||'
+  echo "echo Starting $(echo "$name" | tr -d '$|"')..."
+  if [ "$kind" = xyz ]; then
+    echo 'set ext lkrn'; echo 'iseq ${platform} efi && set ext efi ||'; echo 'console ||'
+    echo 'chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.${ext} || goto failed'
+  elif [ "$kind" = single ]; then
+    echo "kernel http://\${srv}/m/$n$k || goto failed"
+  elif [ "$kind" = sanboot ]; then
+    echo 'console ||'
     echo "sanboot --no-describe http://\${srv}/f/$n.iso || goto failed"
   elif [ "$kind" = windows ]; then
     . /srv/www/win/$n/paths
@@ -98,6 +113,8 @@ boot_lines() {
     j=0; for x in $i; do j=$((j+1)); echo "initrd --name i$j http://\${srv}/m/$n$x || goto failed"; done
     if [ -n "$SB" ]; then x=$(shim_of $n); [ -z "$x" ] || echo "shim http://\${srv}$x || goto failed"; fi
   fi
+  # Scherm terug naar de gewone stand (memtest tekende anders op een te klein stuk scherm)
+  echo 'console ||'
 }
 # Grootte en geschat geheugen (Ubuntu, Fedora en Debian live laden de ISO in het RAM)
 need_of() {
@@ -118,15 +135,19 @@ shim_of() {
   sig=$(od -An -tu4 -j$((pe + 172)) -N4 "$f" | tr -d ' ')   # lengte van de handtekening (PE32+)
   [ "${sig:-0}" -gt 0 ] && echo "${f#/srv/www}"
 }
+# Flashr-achtergrond en kleuren voor alles wat iPXE zelf op het scherm zet
+screen_lines() {
+  echo 'console --x 1024 --y 768 --picture http://${srv}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo'
+  printf '%s ||\n' 'colour --rgb 0x0b1020 0' 'colour --rgb 0x0b63e5 4' 'colour --rgb 0xffffff 7' 'colour --rgb 0x7a8499 6' 'colour --rgb 0xd64545 1' \
+    'cpair --foreground 0 --background 9 0' 'cpair --foreground 0 --background 9 1' 'cpair --foreground 7 --background 4 2' 'cpair --foreground 4 --background 9 3' 'cpair --foreground 1 --background 9 5'
+}
 # $1 = sb: menu voor pc's met Secure Boot aan (menu-sb.ipxe)
 write_ipxe() {
   SB=$1; o=/srv/www/menu${SB:+-sb}.ipxe; mkdir -p /srv/www/boot
   {
     echo '#!ipxe'
     echo "set srv $SRV"
-    echo 'console --x 1024 --y 768 --picture http://${srv}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo'
-    printf '%s ||\n' 'colour --rgb 0x0b1020 0' 'colour --rgb 0x0b63e5 4' 'colour --rgb 0xffffff 7' 'colour --rgb 0x7a8499 6' 'colour --rgb 0xd64545 1' \
-      'cpair --foreground 0 --background 9 0' 'cpair --foreground 0 --background 9 1' 'cpair --foreground 7 --background 4 2' 'cpair --foreground 4 --background 9 3' 'cpair --foreground 1 --background 9 5'
+    screen_lines
     echo ':top'
     echo 'menu Flashr network boot'
     for fo in Windows Linux Server Tools Own Other; do
@@ -151,6 +172,8 @@ write_ipxe() {
         case $kind in
           linux|windows) echo "item s$n $name   ($(need_of $n $kind "$a"))" ;;
           try) echo "item s$n $name  (may not work over the network)" ;;
+          xyz) echo "item s$n $name  (needs internet)" ;;
+          single) echo "item s$n $name" ;;
           sanboot) echo "item s$n $name  (whole ISO, older PCs only)" ;;
         esac
       done
@@ -160,12 +183,12 @@ write_ipxe() {
     while IFS='|' read -r _ name kind n k i a; do
       echo ":s$n"; boot_lines; echo 'boot || goto failed'
       # los opstartscript per systeem, voor de keuze uit het grafische menu
-      [ -n "$SB" ] || { echo '#!ipxe'; echo "set srv $SRV"; boot_lines; echo 'boot || goto failed'; echo ':failed'
+      [ -n "$SB" ] || { echo '#!ipxe'; echo "set srv $SRV"; screen_lines; boot_lines; echo 'boot || goto failed'; echo ':failed'
         echo 'echo Starting failed. Press a key to go back to the menu.'; echo 'prompt'; echo "chain --replace http://$SRV/menu.ipxe"; } > /srv/www/boot/$n.ipxe
     done < /run/items
     echo ':failed'
     echo 'echo Starting failed. Press a key to go back to the menu.'
-    echo 'prompt'; echo 'goto top'
+    echo 'prompt'; echo "chain --replace http://$SRV/menu${SB:+-sb}.ipxe"
   } > $o
 }
 

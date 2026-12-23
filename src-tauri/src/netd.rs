@@ -21,7 +21,6 @@ static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
 static BG: &[u8] = include_bytes!("../netboot/bg.png");
 /// GRUB voor UEFI zonder netwerkdeel, met ruimte voor het hele menu (netboot-image/grub/build.sh).
 static GRUB_MENU: &[u8] = include_bytes!("../netboot/grubmenu.efi.gz");
-static GRUB_BG: [&[u8]; 2] = [include_bytes!("../netboot/grub-bg-light.png"), include_bytes!("../netboot/grub-bg-dark.png")];
 /// Kleinere letters voor de veilige schermstand (1024x768).
 static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!("../netboot/fonts/inter-regular-16.pf2")),
     ("inter-semibold-16.pf2", include_bytes!("../netboot/fonts/inter-semibold-16.pf2")), ("inter-regular-13.pf2", include_bytes!("../netboot/fonts/inter-regular-13.pf2"))];
@@ -884,7 +883,10 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         s.picks.lock().unwrap().insert(peer.to_string(), (n, Instant::now()));
         return send_bytes(c, "text/plain", format!("Starting {name}...\n").as_bytes(), head);
     }
-    if let Some(n) = p.strip_prefix("boot/").and_then(|x| x.parse::<usize>().ok()) { return send_bytes(c, "text/plain", boot_script(s, n, peer).as_bytes(), head); }
+    if let Some((n, old)) = p.strip_prefix("boot/").and_then(|x| { let (a, b) = x.split_once('/').unwrap_or((x, "")); Some((a.parse::<usize>().ok()?, b.parse::<u32>().ok())) }) {
+        // Wachtscherm: pas antwoorden als het percentage verandert (hooguit 10 s), zo knippert en schuift er niets.
+        let t = Instant::now();
+        while old.is_some() && !head && t.elapsed() < Duration::from_secs(10) && s.items.lock().unwrap().get(n).and_then(|x| wait_step(&x.st)) == old { std::thread::sleep(Duration::from_millis(250)); } return send_bytes(c, "text/plain", boot_script(s, n, peer).as_bytes(), head); }
     if let Some(rest) = p.strip_prefix("w/") {
         let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
         let n: usize = n.parse().unwrap_or(usize::MAX);
@@ -989,11 +991,7 @@ fn menu(s: &Srv, peer: &str) -> String {
     let it = s.items.lock().unwrap();
     let mut o = String::from("#!ipxe\n");
     o += &format!("set srv {}\n", s.srv());
-    o += "console --x 1024 --y 768 --picture http://${srv}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo\n";
-    for l in ["colour --rgb 0x0b1020 0", "colour --rgb 0x0b63e5 4", "colour --rgb 0xffffff 7", "colour --rgb 0x7a8499 6", "colour --rgb 0xd64545 1",
-        "cpair --foreground 0 --background 9 0", "cpair --foreground 0 --background 9 1", "cpair --foreground 7 --background 4 2", "cpair --foreground 4 --background 9 3", "cpair --foreground 1 --background 9 5"] {
-        o += &format!("{l} ||\n");
-    }
+    o += &screen(s);
     let sb = s.sb.lock().unwrap().contains(peer);
     let label = |i: usize, x: &Item| -> String {
         let n = clean(&x.c.name);
@@ -1037,17 +1035,35 @@ fn menu(s: &Srv, peer: &str) -> String {
     o
 }
 
-/// Opruimen vlak voor het starten: losse scripts uit het geheugen (die komen anders in de initrd) en
-/// het scherm terug naar de gewone stand (memtest tekende anders op een te klein stuk scherm).
-const CLEAN: &str = "imgfree autoexec.ipxe ||\nconsole ||\n";
+/// Vlak voor het starten: scherm terug naar de gewone stand (memtest tekende anders op een te klein stuk scherm).
+const RESET: &str = "console ||\n";
+
+/// Flashr-achtergrond en kleuren voor alles wat iPXE zelf op het scherm zet (tekstmenu, laden, meldingen).
+fn screen(s: &Srv) -> String {
+    let mut o = format!("console --x 1024 --y 768 --picture http://{}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo\n", s.srv());
+    for l in ["colour --rgb 0x0b1020 0", "colour --rgb 0x0b63e5 4", "colour --rgb 0xffffff 7", "colour --rgb 0x7a8499 6", "colour --rgb 0xd64545 1",
+        "cpair --foreground 0 --background 9 0", "cpair --foreground 0 --background 9 1", "cpair --foreground 7 --background 4 2", "cpair --foreground 4 --background 9 3", "cpair --foreground 1 --background 9 5"] {
+        o += &format!("{l} ||\n");
+    }
+    o
+}
 
 /// netboot.xyz is zelf een iPXE: die start rechtstreeks van hun site, een hele ISO via het netwerk blijft hangen.
 fn is_nbxyz(c: &CItem) -> bool { c.icon.as_deref() == Some("netbootxyz") || c.name.to_lowercase().starts_with("netboot.xyz") }
+
+/// Stand van het wachtscherm: 0-100 = downloaden, 101 = nakijken, None = klaar om te starten (of mislukt).
+fn wait_step(st: &St) -> Option<u32> {
+    match st { St::Down(p) => Some((p * 100.0).clamp(0.0, 100.0).round() as u32), St::Checking => Some(101), _ => None }
+}
 
 fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
     let srv = s.srv();
     let back = format!(":back\nchain --replace http://{srv}/menu.ipxe\n");
     let fail = format!(":failed\necho\necho Starting failed. Press a key to go back to the menu.\nprompt\n{back}");
+    // Scherm opnieuw opbouwen: anders schuift de tekst elke ronde verder over het beeld.
+    let fresh = screen(s);
+    // Losse scripts eerst uit het geheugen, die komen anders in de initrd.
+    let clean_up = format!("imgfree autoexec.ipxe ||\n{fresh}");
     let mut it = s.items.lock().unwrap();
     let Some(x) = it.get_mut(n) else { return format!("#!ipxe\n{back}") };
     x.last = Instant::now();
@@ -1057,44 +1073,44 @@ fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
         drop(it);
         s.log(format!("{peer} starts {name} straight from the internet"));
         seen(s, peer, &name);
-        return format!("#!ipxe\n{CLEAN}echo Starting {name} from the internet...\niseq ${{platform}} efi || goto bios\n\
-chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.efi || goto failed\ngoto back\n:bios\n\
+        return format!("#!ipxe\n{clean_up}echo Starting {name} from the internet...\niseq ${{platform}} efi || goto bios\n{RESET}\
+chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.efi || goto failed\ngoto back\n:bios\n{RESET}\
 chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ngoto back\n{}",
             fail.replace("echo Starting failed.", &format!("echo Starting failed. This needs internet.{sb}")));
     }
-    let wait = |msg: String| format!("#!ipxe\necho\necho {msg}\necho (Ctrl+C = back to the menu)\nsleep 3 || goto back\nchain --replace http://{srv}/boot/{n}\n{back}");
+    let wait = |step: u32, msg: String| format!("#!ipxe\n{fresh}echo {msg}\necho\necho It starts by itself. Ctrl+C = back to the menu\necho\nsleep 1 || goto back\ncpair --foreground 7 --background 9 0 ||\nchain --replace http://{srv}/boot/{n}/{step} || goto back\n{back}");
     match &x.st {
         St::Ready(r) => {
             drop_log(s, format!("{peer} starts {}", x.c.name));
             s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
             match &r.boot {
                 // Memtest86+ en dergelijke: de ISO is niet meer dan één UEFI-programma, dat start rechtstreeks.
-                Boot::San if one_efi(r) => format!("#!ipxe\n{CLEAN}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n\
-chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto back\n:bios\nkernel http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto san\nboot ||\n:san\nimgfree ||\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
-                Boot::San => format!("#!ipxe\n{CLEAN}echo Starting {name} as a whole ISO...\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
+                Boot::San if one_efi(r) => format!("#!ipxe\n{clean_up}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n{RESET}\
+chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto back\n:bios\nkernel http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto san\n{RESET}boot ||\n:san\nimgfree ||\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
+                Boot::San => format!("#!ipxe\n{clean_up}echo Starting {name} as a whole ISO...\n{RESET}sanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
                 Boot::Linux { kernel, initrds, args, .. } => {
                     let il: String = (1..=initrds.len()).map(|j| format!(" initrd=i{j}")).collect();
-                    let mut o = format!("#!ipxe\n{CLEAN}echo Starting {name}...\nkernel http://{srv}/m/{n}{kernel}{il} {args} || goto failed\n");
+                    let mut o = format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/m/{n}{kernel}{il} {args} || goto failed\n");
                     for (j, x) in initrds.iter().enumerate() { o += &format!("initrd --name i{} http://{srv}/m/{n}{x} || goto failed\n", j + 1); }
                     // Secure Boot: de kernel start alleen via de ondertekende shim uit de ISO zelf.
                     let sb = s.sb.lock().unwrap().contains(peer);
                     if sb && sb_signed(r) { o += &format!("shim http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\n"); }
                     let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
-                    o + "boot || goto failed\n" + &fail
+                    o + RESET + "boot || goto failed\n" + &fail
                 }
-                Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\n{CLEAN}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
-initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\nboot || goto failed\n{fail}"),
-                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{CLEAN}echo Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
+                Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
+initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
+                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
-initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\nboot || goto failed\n{fail}"),
+initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
             }
         }
-        St::Checking => wait(format!("The Flashr server is checking {name}...")),
-        St::Down(p) => { let p = *p; drop(it); seen(s, peer, &format!("{name} (server downloading {:.0}%)", p * 100.0)); wait(format!("The Flashr server is downloading {name}: {:.0}%", p * 100.0)) }
+        St::Checking => wait(101, format!("The Flashr server is checking {name}...")),
+        St::Down(p) => { let p = *p; let step = wait_step(&x.st).unwrap_or(0); drop(it); seen(s, peer, &format!("{name} (server downloading {:.0}%)", p * 100.0)); wait(step, format!("The Flashr server is downloading {name}: {:.0}%", p * 100.0)) }
         St::Failed(m) => {
             let m = clean(m);
             x.st = St::Missing;
-            format!("#!ipxe\necho\necho The Flashr server could not download {name}:\necho {m}\necho Press a key to go back to the menu.\nprompt\n{back}")
+            format!("#!ipxe\n{fresh}echo The Flashr server could not download {name}:\necho {m}\necho Press a key to go back to the menu.\nprompt\n{back}")
         }
         St::Missing => {
             x.st = St::Down(0.0);
@@ -1102,7 +1118,7 @@ initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sd
             s.log(format!("{peer} asks for {}: downloading it first", name));
             s.ev(serde_json::json!({"ev":"need","n":n}));
             seen(s, peer, &format!("{name} (server downloading 0%)"));
-            wait(format!("The Flashr server is downloading {name}: 0%"))
+            wait(0, format!("The Flashr server is downloading {name}: 0%"))
         }
     }
 }
@@ -1221,7 +1237,7 @@ fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
     let icons: std::collections::BTreeSet<&str> = cfg.split("--class ").skip(1).filter_map(|x| x.split_whitespace().next()).collect();
     for i in icons { if let Some(d) = lk.file(&format!("icons/{i}.png")) { files.push((format!("theme/icons/{i}.png"), d.to_vec())); } }
     let pack = |bg: &[u8]| { let mut t = vec![]; for (n, d) in &files { tar_add(&mut t, n, d); } tar_add(&mut t, "theme/background.png", bg); t };
-    let plain = GRUB_BG[usize::from(crate::builder::base_style(&s.opts.lock().unwrap().look) == "dark")];
+    let plain = look(s).base.get_file("background.png").map(|f| f.contents()).unwrap_or_default();
     fill_menu(&room, &pack(&net_background(s))).or_else(|| fill_menu(&room, &pack(plain)))
 }
 
@@ -1240,20 +1256,22 @@ fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
     let name = s.opts.lock().unwrap().look.clone();
     let mut last = LAST.lock().unwrap();
     if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
-    let plain = GRUB_BG[usize::from(crate::builder::base_style(&name) == "dark")];
-    let png = std::sync::Arc::new(crate::builder::look(&name).background(true).and_then(|r| r.ok()).unwrap_or_else(|| plain.to_vec()));
+    let plain = crate::builder::look(&name).base.get_file("background.png").map(|f| f.contents()).unwrap_or_default();
+    let png = std::sync::Arc::new(crate::builder::look(&name).background(false).and_then(|r| r.ok()).unwrap_or_else(|| plain.to_vec()));
     *last = Some((name, png.clone()));
     png
 }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
-/// Stickthema voor het netwerk: servernaam + IP in de chip, en in de veilige schermstand kleiner.
+/// Stickthema voor het netwerk: rechtsonder "Network Boot - IP", en in de veilige schermstand kleiner.
 fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
     let safe = safe_gfx(s, peer);
-    let host: String = gq(&s.host).chars().take(10).collect();
-    let chip = if safe || host.is_empty() { s.cfg.ip.to_string() } else { format!("{host}  {}", s.cfg.ip) };
+    let ink = txt.split("item_color = \"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("#0A1020").to_string();
     let mut t = txt.replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back").replace("@VTOY_MEM_DISK@", "")
-        .replace("left = 83% top", "left = 81%+14 top").replace("width = 134", "width = 250").replace("Flashr @FLASHR_VERSION@", &chip);
+        .replace("@FLASHR_VERSION@", env!("CARGO_PKG_VERSION"))
+        // Aftellen schuift naar links, want rechtsonder staat het adres
+        .replace("left = 82% top = 88%+1", "left = 56% top = 88%+1")
+        + &format!("\n+ label {{ left = 68% top = 87%+9 width = 26% height = 34 text = \"Network Boot - {}\" color = \"{ink}\" font = \"Inter SemiBold Regular 24\" align = \"right\" }}\n", s.cfg.ip);
     if safe {
         for (a, b) in [("Inter Regular 24", "Inter Regular 16"), ("Inter SemiBold Regular 24", "Inter SemiBold Regular 16"), ("Inter Regular 18", "Inter Regular 13"),
             ("item_height = 74", "item_height = 44"), ("item_spacing = 10", "item_spacing = 6"),
@@ -1524,7 +1542,7 @@ mod tests {
         // Elke skin moet passen, met alle iconen erbij
         let icons: usize = crate::builder::THEME.get_dir("icons").unwrap().files().map(|f| f.contents().len() + 1024).sum();
         for id in crate::builder::SKINS.dirs().filter_map(|d| d.path().to_str()) {
-            let bg = crate::builder::look(id).background(true).unwrap().unwrap();
+            let bg = crate::builder::look(id).background(false).unwrap().unwrap();
             assert!(bg.len() + icons + 300_000 < 4 << 20, "{id}: {} bytes", bg.len());
         }
     }

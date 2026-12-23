@@ -1,0 +1,10 @@
+#!/bin/sh
+# Keuze uit het grafische menu (UEFI): iPXE geeft hem door, dit script start hem.
+. /run/srv; ip=$REMOTE_ADDR; n=${PATH_INFO#/}; mkdir -p /run/gok; rm -f /run/gtry/$ip
+echo '#!ipxe'
+case "$n" in
+  local) : > /run/gok/$ip; echo exit ;;
+  restart) : > /run/gok/$ip; echo reboot ;;
+  [0-9]|[0-9][0-9]|[0-9][0-9][0-9]) : > /run/gok/$ip; echo "chain --replace http://$S/boot/$n.ipxe" ;;
+  *) echo "chain --replace http://$S/menu.ipxe" ;;
+esac

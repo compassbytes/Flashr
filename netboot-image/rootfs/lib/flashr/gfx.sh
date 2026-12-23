@@ -15,19 +15,22 @@ class_of() { # icoon uit menu_class van ventoy.json: langste sleutel die in de b
 write_grub() {
   [ -f $GT/theme.txt ] || { echo "gfx: no theme on the stick, text menu only" >> /run/flashr.log; return 0; }
   W=/srv/www/grub; mkdir -p $W/theme/nb /srv/tftp/grub
-  for f in $GT/*; do b=${f##*/}; case $b in theme.txt|background.png) ;; *) ln -sf $f $W/theme/$b;; esac; done
+  for f in $GT/*; do b=${f##*/}; case $b in theme.txt) ;; *) ln -sf $f $W/theme/$b;; esac; done
   st=$(sed -n 's/.*"style": *"\([a-z]*\)".*/\1/p' /stick/flashr.json 2>/dev/null | head -n 1)
   case "$st" in dark|navy) st=dark;; *) st=light;; esac
-  cp /lib/flashr/grub/bg-$st.png $W/theme/background.png; cp /lib/flashr/grub/*.pf2 $W/theme/nb/
+  cp /lib/flashr/grub/*.pf2 $W/theme/nb/
   cp /lib/flashr/grub/core.0 $W/core.0; cp /lib/flashr/grub/ipxe.lkrn /srv/www/ipxe.lkrn
-  sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' -e 's/left = 83% top/left = 81%+14 top/' \
-      -e 's/width = 134/width = 250/' -e 's/text = "Flashr [^"]*"/text = "Flashr stick  @SRV@"/' $GT/theme.txt > $W/theme/theme.txt
-  case $st in dark) mc=A5ABB5;; *) mc=566176;; esac
+  sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' \
+      -e 's/left = 82% top = 88%+1/left = 56% top = 88%+1/' $GT/theme.txt > $W/theme/theme.txt
+  # Kleuren uit het thema van de stick, zodat ook een skin klopt. Rechtsonder staat het adres van de server.
+  mc=$(sed -n 's/.*@VTOY_HOTKEY_TIP@" color = "#\([0-9A-Fa-f]*\)".*/\1/p' $GT/theme.txt | head -n 1); [ -n "$mc" ] || case $st in dark) mc=A5ABB5;; *) mc=566176;; esac
+  ic=$(sed -n 's/^ *item_color = "#\([0-9A-Fa-f]*\)".*/\1/p' $GT/theme.txt | head -n 1)
+  echo "+ label { left = 68% top = 87%+9 width = 26% height = 34 text = \"Network Boot - @SRV@\" color = \"#${ic:-$mc}\" font = \"Inter SemiBold Regular 24\" align = \"right\" }" >> $W/theme/theme.txt
   echo "+ label { left = 28%+17 top = 16% width = 50% height = 30 text = \"Everything on this stick, over the network.\" color = \"#$mc\" font = \"Inter Regular 24\" align = \"left\" }" >> $W/theme/theme.txt
   sed -e 's/Inter Regular 24/Inter Regular 16/g' -e 's/Inter SemiBold Regular 24/Inter SemiBold Regular 16/g' -e 's/Inter Regular 18/Inter Regular 13/g' \
       -e 's/item_height = 74/item_height = 44/' -e 's/item_spacing = 10/item_spacing = 6/' \
       -e 's/icon_width = 52/icon_width = 30/' -e 's/icon_height = 52/icon_height = 30/' -e 's/item_icon_space = 22/item_icon_space = 12/' \
-      -e 's/height = 34/height = 22/' -e 's/text = "Flashr stick  @SRV@"/text = "@SRV@"/' $W/theme/theme.txt > $W/theme/safe.txt
+      -e 's/height = 34/height = 22/' $W/theme/theme.txt > $W/theme/safe.txt
   {
     echo 'set srv=@SRV@'; echo 'export srv'; echo 'set root=http,$srv'
     echo 'insmod all_video'; echo 'insmod gfxterm'; echo 'insmod png'
@@ -42,6 +45,8 @@ write_grub() {
         case $kind in
           linux|windows) l="$(gq "$name")   ($(need_of $n $kind "$a"))" ;;
           try) l="$(gq "$name")  (may not work over the network)" ;;
+          xyz) l="$(gq "$name")  (needs internet)" ;;
+          single) l="$(gq "$name")" ;;
           *) l="$(gq "$name")  (whole ISO, older PCs)" ;;
         esac
         rel=$(sed -n "s#^iso $n [a-z]* ##p" /run/flashr.log | head -n 1)
@@ -52,6 +57,10 @@ write_grub() {
     echo 'menuentry "Start this PC from its own disk" --class vtoyret { if [ "$grub_platform" = "efi" ]; then cat (http,$srv)/cgi-bin/pick/local; fi; exit }'
     echo 'menuentry "Restart this PC" --class vtoyret { reboot }'
   } > $W/menu.cfg
+  # UEFI: hetzelfde menu, maar alles uit de memdisk en de keuze via een EFI-variabele naar iPXE
+  sed -n '/^submenu /,$p' $W/menu.cfg | sed -e 's#cat (http,$srv)/cgi-bin/pick/\([0-9]*\)$#flashrpick \1; exit#' \
+    -e '/grub_platform" = "efi" \]; then exit; fi$/d' -e '/linux16 (http/d' -e '/^    boot$/d' \
+    -e 's/{ if \[ "$grub_platform.*; exit }/{ flashrpick local; exit }/' -e 's/{ reboot }/{ flashrpick restart; exit }/' > /run/menu-efi.body
   echo "gfx: graphical menu ready ($st)" >> /run/flashr.log
 }
 # Bij het starten van de diensten: serveradres invullen (ook in GRUB zelf, vaste plek van 24 tekens)
@@ -60,6 +69,28 @@ gfx_start() {
   [ -f /srv/www/grub/menu.cfg ] || return 0
   sed -i "s/@SRV@/$IP/g" /srv/www/grub/menu.cfg /srv/www/grub/theme/theme.txt /srv/www/grub/theme/safe.txt
   cp /srv/www/grub/menu.cfg /srv/tftp/grub/menu.cfg
-  cp /lib/flashr/grub/grubx64.efi /run/grubx64.efi
-  printf '%s________________________' "$IP" | head -c 24 | dd of=/run/grubx64.efi bs=1 seek=$(cat /lib/flashr/grub/srvoff) conv=notrunc 2>/dev/null
+  efi_menu theme.txt /run/menu.efi; efi_menu safe.txt /run/menu-safe.efi
+}
+# Zet het hele menu als tar in de memdisk van GRUB. GRUB hoeft het netwerk dan niet over te nemen van iPXE;
+# daar liep het op echte laptops vast. $1 = thema, $2 = uitvoer
+efi_menu() {
+  W=/srv/www/grub; d=/run/gm; G=/lib/flashr/grub; rm -rf $d; mkdir -p $d/theme/icons $d/theme/nb
+  for f in $W/theme/*; do case ${f##*/} in *.txt|icons|nb) ;; *) [ -f $f ] && cp -L $f $d/theme/;; esac; done
+  cp $W/theme/$1 $d/theme/theme.txt
+  for c in $(grep -o -e '--class [^ ]*' /run/menu-efi.body | cut -d' ' -f2 | sort -u); do cp -L $W/theme/icons/$c.png $d/theme/icons/ 2>/dev/null; done
+  {
+    echo 'set root=memdisk'; echo 'insmod all_video'; echo 'insmod gfxterm'; echo 'insmod png'
+    for f in $d/theme/*.pf2; do echo "loadfont (memdisk)/theme/${f##*/}"; done
+    if [ $1 = safe.txt ]; then
+      cp $W/theme/nb/*.pf2 $d/theme/nb/; for f in $d/theme/nb/*.pf2; do echo "loadfont (memdisk)/theme/nb/${f##*/}"; done
+      echo 'set gfxmode=1024x768,800x600,auto'
+    else echo 'set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto'; fi
+    echo 'terminal_output gfxterm'; echo 'set theme=(memdisk)/theme/theme.txt'; echo 'export theme'; echo 'set timeout=-1'
+    cat /run/menu-efi.body
+  } > $d/menu.cfg
+  tar -C $d -cf /run/gm.tar menu.cfg theme; s=$(stat -c %s /run/gm.tar); O=$(cat $G/roomoff)
+  # 4 MB plek; past het niet, dan krijgt de pc het tekstmenu
+  if [ $s -lt 4193280 ]; then { head -c $O $G/grubmenu.efi; cat /run/gm.tar; tail -c +$((O + s + 1)) $G/grubmenu.efi; } > $2
+  else echo "gfx: menu too large for GRUB ($s bytes)" >> /run/flashr.log; rm -f $2; fi
+  rm -rf $d /run/gm.tar
 }

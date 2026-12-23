@@ -160,7 +160,6 @@ for style, (folder, ink, mute, card, line, chip, track, thumb, accent) in STYLES
         continue
     out = THEME / folder
     shot(style, out / "background.png")
-    shot(style + "-net", NETBOOT / f"grub-bg-{style}.png")
     selection(out)
     boxes(out, card, line, track, thumb)
     (out / "theme.txt").write_text(TXT.format(style=style, ink=ink, mute=mute, card=card, chip=chip, accent=accent), encoding="utf-8")
