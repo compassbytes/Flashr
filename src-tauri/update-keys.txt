@@ -1,1 +1,2 @@
 # Public keys (Ed25519, hex) that may sign version.json. One per line.
+cc593098bdaf8f97e85b8f3dc66ba7a448e8b9bac6101a5382fd179e038ed406
