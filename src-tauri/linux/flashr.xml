@@ -81,47 +81,41 @@
     </provides>
     <content_rating type="oars-1.1" />
     <releases>
-      <release version="0.2.9" date="2026-12-23">
+      <release version="0.2.10" date="2026-12-23">
         <description>
           <ul>
-            <li>New Backup page: keep copies of your own folders on the stick, in folders you choose, and put them back later.</li>
-            <li>Browse your files inside Flashr, also when you pick your own ISO.</li>
-            <li>Flashy has a new 3D look, in the app and in the boot menu.</li>
+            <li>Flashy is fully visible again on every screen.</li>
+            <li>The boot menu shows the familiar Flashr stick again. Update your stick to get it.</li>
           </ul>
         </description>
         <description xml:lang="de">
           <ul>
-            <li>Neue Seite Backup: Kopien deiner Ordner auf dem Stick, in Ordnern deiner Wahl, später einfach wiederherstellen.</li>
-            <li>Durchsuche deine Dateien direkt in Flashr, auch bei der Wahl einer eigenen ISO.</li>
-            <li>Flashy ist jetzt in 3D, in der App und im Bootmenü.</li>
+            <li>Flashy ist wieder auf jedem Bildschirm ganz zu sehen.</li>
+            <li>Das Bootmenü zeigt wieder den vertrauten Flashr-Stick. Aktualisiere dafür deinen Stick.</li>
           </ul>
         </description>
         <description xml:lang="es">
           <ul>
-            <li>Nueva página Backup: guarda copias de tus carpetas en el USB, en las carpetas que elijas, y recupéralas después.</li>
-            <li>Explora tus archivos dentro de Flashr, también al elegir tu propia ISO.</li>
-            <li>Flashy ahora es 3D, en la aplicación y en el menú de arranque.</li>
+            <li>Flashy vuelve a verse entero en todas las pantallas.</li>
+            <li>El menú de arranque muestra otra vez el USB de Flashr de siempre. Actualiza tu USB.</li>
           </ul>
         </description>
         <description xml:lang="fr">
           <ul>
-            <li>Nouvelle page Backup : gardez des copies de vos dossiers sur la clé, dans les dossiers de votre choix, et restaurez-les.</li>
-            <li>Parcourez vos fichiers dans Flashr, aussi pour choisir votre propre ISO.</li>
-            <li>Flashy passe en 3D, dans l'application et dans le menu de démarrage.</li>
+            <li>Flashy est de nouveau entièrement visible sur chaque écran.</li>
+            <li>Le menu de démarrage affiche à nouveau la clé Flashr habituelle. Mettez votre clé à jour.</li>
           </ul>
         </description>
         <description xml:lang="it">
           <ul>
-            <li>Nuova pagina Backup: conserva copie delle tue cartelle sulla chiavetta, nelle cartelle che scegli, e ripristinale dopo.</li>
-            <li>Sfoglia i tuoi file dentro Flashr, anche quando scegli una tua ISO.</li>
-            <li>Flashy ora è in 3D, nell'app e nel menu di avvio.</li>
+            <li>Flashy è di nuovo visibile per intero in ogni schermata.</li>
+            <li>Il menu di avvio mostra di nuovo la solita chiavetta Flashr. Aggiorna la tua chiavetta.</li>
           </ul>
         </description>
         <description xml:lang="nl">
           <ul>
-            <li>Nieuwe pagina Backup: bewaar kopieën van je eigen mappen op de stick, in mapjes die je zelf kiest, en zet ze later terug.</li>
-            <li>Blader door je bestanden in Flashr zelf, ook als je een eigen ISO kiest.</li>
-            <li>Flashy is nu in 3D, in de app en in het bootmenu.</li>
+            <li>Flashy is weer op elk scherm helemaal te zien.</li>
+            <li>Het bootmenu toont weer de vertrouwde Flashr-stick. Werk je stick bij om dat te krijgen.</li>
           </ul>
         </description>
       </release>

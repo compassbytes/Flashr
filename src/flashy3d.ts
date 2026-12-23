@@ -158,7 +158,7 @@ function show(f: Flashy) {
   if (f.cv.width !== w) f.cv.width = f.cv.height = w;
   // Draw him larger and scale down: smooth edges
   const b = Math.round(w * (w <= 300 ? 2 : 1.5)), x = f.cx;
-  if (cv.width < b) cv.width = cv.height = b;
+  if (cv.height < b) cv.width = cv.height = b; // a new canvas is 300 x 150
   draw(f, b, b); x.imageSmoothingQuality = "high"; x.clearRect(0, 0, w, w); x.drawImage(cv, 0, cv.height - b, b, b, 0, 0, w, w);
   if (f.mood === "sleep") for (let i = 0; i < 3; i++) {
     const a = (f.t * 0.35 + i / 3) % 1; x.globalAlpha = Math.sin(a * Math.PI) * 0.9; x.fillStyle = dark ? "#77aeff" : "#0b63e5"; x.font = `700 ${w * (0.07 + a * 0.06)}px Sora, sans-serif`;
