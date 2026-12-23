@@ -129,7 +129,7 @@ export type Seg = { id: string; w: number; color: string; label: string; title: 
 let nr = 0;
 
 /** Liggende Flashr-stick met een venster waarin je ziet wat erop staat. */
-export function StickView({ color, segs = [], children }: { color?: string; segs?: Seg[]; children?: React.ReactNode }) {
+export function StickView({ color, segs = [], knob, children }: { /** knopje op de rand, zoals in het logo */ knob?: boolean; color?: string; segs?: Seg[]; children?: React.ReactNode }) {
   const [id] = useState(() => "sv" + ++nr);
   const c = color ?? "#0b0e14";
   const body = "M218 200H294Q306 200 306 212V236C306 252 334 250 334 270V344C334 364 306 362 306 378V452Q306 470 288 470H224Q206 470 206 452V212Q206 200 218 200Z";
@@ -145,6 +145,7 @@ export function StickView({ color, segs = [], children }: { color?: string; segs
           <rect x="214" y="118" width="84" height="92" rx="5" fill={`url(#${id}m)`} /><path d="M214 192h84v14h-84z" fill="#000" opacity=".22" />
           <rect x="228" y="136" width="20" height="21" rx="2" fill="#0b1320" opacity=".85" /><rect x="264" y="136" width="20" height="21" rx="2" fill="#0b1320" opacity=".85" />
           </g>
+          {knob && <rect x="199.5" y="300" width="12" height="58" rx="4" fill="#232833" />}
           <path d={body} fill={c} /><path d={body} fill={`url(#${id}s)`} />
           <path d="M207.5 214V452Q207.5 468 224 468.5" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="1.6" />
         </g>

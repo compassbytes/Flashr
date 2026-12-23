@@ -271,7 +271,7 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
   }, []);
   return (
     <div className={"stick-splash" + (leaving ? " leaving" : "")} data-tauri-drag-region>
-      <StickView>
+      <StickView knob>
         <span className="sp-fill" />
         <span className="sp-word"><svg viewBox="215 258 86 144" aria-hidden><path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg><img src={word} alt="Flashr" /></span>
       </StickView>
