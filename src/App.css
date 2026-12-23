@@ -738,20 +738,12 @@ p.center { text-align: center; margin-top: 18px; }
 .rp-plan.single { grid-template-columns: 1fr; }
 
 /* Flashy */
-.flashy { flex: none; overflow: visible; }
-.flashy .fy-body { animation: fy-bob 2.4s ease-in-out infinite; transform-origin: 52px 90px; }
-.flashy .fy-eyes { animation: fy-blink 4.5s infinite; transform-box: fill-box; transform-origin: center; }
-.flashy.wave .fy-arm.r { animation: fy-wave 1.2s ease-in-out infinite; transform-origin: 66px 54px; }
-.flashy.sad .fy-body { animation: none; transform: rotate(-4deg); }
-.flashy.think .fy-body { animation-duration: 3.6s; }
-@keyframes fy-bob { 50% { transform: translateY(-3px) rotate(-1.5deg); } }
-@keyframes fy-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
-@keyframes fy-wave { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-22deg); } }
+.flashy { flex: none; position: relative; display: inline-block; }
+.flashy canvas, .flashy img { position: absolute; left: -15%; top: -17%; width: 130%; height: 130%; }
 .empty.with-fy { display: flex; align-items: center; gap: 18px; }
 .mascot-card { display: flex !important; flex-direction: row !important; align-items: center; gap: 16px; }
 .mascot-card .grow { display: flex; flex-direction: column; gap: 4px; }
 .err-note .flashy { margin-top: -6px; }
-@media (prefers-reduced-motion: reduce) { .flashy * { animation: none !important; } }
 .guide-say { display: flex; flex-direction: column; gap: 2px; position: relative; padding: 10px 14px; border-radius: 16px; background: var(--blue-soft); }
 .guide-say b { font-size: 12px; color: var(--blue); }
 .guide-say::before { content: ""; position: absolute; left: -6px; top: 50%; width: 12px; height: 12px; background: var(--blue-soft); transform: translateY(-50%) rotate(45deg); border-radius: 2px; }

@@ -1,4 +1,5 @@
 import { BootScreen, bootIcon, type BootEntry } from "./BootScreen";
+import { addFlashy, type FlashyHandle, type Mood } from "./flashy3d";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./App.css";
@@ -670,7 +671,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
               </label>
             )}
             {disks === null && <p className="muted">{t.scanning}</p>}
-            {disks?.length === 0 && <div className="empty card with-fy"><Flashy mood="think" size={70} />{t.noStick}</div>}
+            {disks?.length === 0 && <div className="empty card with-fy"><Flashy mood="sleep" size={70} />{t.noStick}</div>}
             <div className="list">
               {disks?.map((d) => (
                 <button key={d.id} className={"card disk" + ((many ? multi.some((x) => x.id === d.id) : disk?.id === d.id) ? " selected" : "")}
@@ -780,7 +781,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
           <>
             {result === "ok" ? (
               <div className="ready">
-                {mascotOn() ? <span className="ready-fy"><Flashy mood="wave" size={110} /><span className="ready-badge small"><Icon name="check" /></span></span> : <span className="ready-badge"><Icon name="check" /></span>}
+                {mascotOn() ? <span className="ready-fy"><Flashy mood="cheer" size={110} /><span className="ready-badge small"><Icon name="check" /></span></span> : <span className="ready-badge"><Icon name="check" /></span>}
                 <h2>{many ? t.doneTitleN : t.doneTitle}</h2>
                 {!many && <span className="target-chip"><Icon name="usb" />{disk?.name}</span>}
                 {many && <div className="multi-result">{targets.map((d) => {
@@ -1219,40 +1220,25 @@ function SpaceBar({ disk, mine, pending = 0, compact }: { disk: UsbDisk; mine: n
   );
 }
 
-/* ---------- Flashy, de mascotte: het Flashr-stickje met oogjes, armpjes en beentjes ---------- */
+/* ---------- Flashy, de mascotte: het Flashr-stickje met oogjes, armpjes en beentjes (tekening in flashy3d.ts) ---------- */
 const mascotOn = () => { try { return localStorage.getItem("flashr-mascot") !== "0"; } catch { return true; } };
-function Flashy({ mood = "happy", size = 120 }: { mood?: "happy" | "sad" | "think" | "wave"; size?: number }) {
-  if (!mascotOn()) return null;
-  // Het echte Flashr-logo als lijf, met oogjes, mondje, armpjes en beentjes erbij
-  const ex = mood === "think" ? 1.2 : 0, ey = mood === "think" ? -1.2 : 0.6;
+const FY_STILL = import.meta.glob("./assets/flashy/*.webp", { eager: true, import: "default" }) as Record<string, string>;
+function Flashy({ mood = "happy", size = 120 }: { mood?: Mood; size?: number }) {
+  const cv = useRef<HTMLCanvasElement>(null), fy = useRef<FlashyHandle | null>(null);
+  const [still, setStill] = useState(false);
+  const on = mascotOn();
+  useEffect(() => {
+    if (!cv.current) return;
+    fy.current = addFlashy(cv.current, Math.round(size * 1.3), mood, () => setStill(true));
+    if (!fy.current) setStill(true);
+    return () => { fy.current?.dispose(); fy.current = null; };
+  }, [size, on]);
+  useEffect(() => fy.current?.mood(mood), [mood]);
+  if (!on) return null;
   return (
-    <svg className={"flashy " + mood} width={size} height={size * 1.02} viewBox="2 -2 100 122" aria-hidden>
-      <ellipse className="fy-shadow" cx="52" cy="116" rx="24" ry="3.5" fill="#0b1020" opacity=".12" />
-      <g stroke="#0b1020" strokeWidth="3.6" strokeLinecap="round" fill="none">
-        <path d="M45 88 L43 110" /><path d="M59 88 L61 110" />
-      </g>
-      <g fill="#0b63e5"><rect x="33" y="108" width="13" height="6" rx="3" /><rect x="58" y="108" width="13" height="6" rx="3" /></g>
-      <g className="fy-body">
-        <path d={mood === "sad" ? "M38 58 Q26 66 24 80" : "M38 56 Q24 62 18 74"} stroke="#0b1020" strokeWidth="3.6" strokeLinecap="round" fill="none" />
-        <circle cx={mood === "sad" ? 24 : 17} cy={mood === "sad" ? 81 : 75} r="4" fill="#22c7f5" />
-        <g className="fy-arm r">
-          <path d={mood === "wave" ? "M66 54 Q82 48 86 32" : "M66 56 Q80 62 86 74"} stroke="#0b1020" strokeWidth="3.6" strokeLinecap="round" fill="none" />
-          <circle cx={86} cy={mood === "wave" ? 31 : 75} r="4" fill="#22c7f5" />
-        </g>
-        <g transform="rotate(-27 52 50)">
-          <image href={mark} x="0" y="0" width="100" height="100" />
-        </g>
-        <g className="fy-eyes">
-          <ellipse cx="44" cy="33" rx="4.3" ry="5" fill="#fff" /><ellipse cx="55" cy="33" rx="4.3" ry="5" fill="#fff" />
-          <circle cx={44.4 + ex} cy={34 + ey} r="2.2" fill="#0b1020" /><circle cx={55.4 + ex} cy={34 + ey} r="2.2" fill="#0b1020" />
-        </g>
-        {mood === "sad"
-          ? <path d="M46 42 Q49.5 39.5 53 42" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" fill="none" />
-          : mood === "think" ? <path d="M46.5 41 L52.5 41" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
-          : <path d="M45.5 39.5 Q49.5 43.5 53.5 39.5" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" fill="none" />}
-        {mood === "sad" && <path d="M40 26.5 L46 28 M59 26.5 L53 28" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" />}
-      </g>
-    </svg>
+    <span className={"flashy " + mood} style={{ width: size, height: size }} onClick={() => fy.current?.jump()} aria-hidden>
+      {still ? <img src={FY_STILL[`./assets/flashy/${mood}.webp`]} alt="" draggable={false} /> : <canvas ref={cv} />}
+    </span>
   );
 }
 
@@ -2387,7 +2373,7 @@ function NbSticks() {
     <div className="panel-head wide"><div className="grow"><strong>{n.tSticks}</strong><span className="muted small">{n.sticksSub}</span></div>
       <button className="round-btn" title={t.rescan} onClick={load}><Icon name="refresh" /></button></div>
     {sticks === null && <p className="muted small">…</p>}
-    {sticks?.length === 0 && <div className="empty with-fy"><Flashy mood="think" size={64} /><span className="muted">{n.noSticks}</span></div>}
+    {sticks?.length === 0 && <div className="empty with-fy"><Flashy mood="sleep" size={64} /><span className="muted">{n.noSticks}</span></div>}
     {sticks?.map((d) => { const s = st[d.id]; return <div key={d.id} className={"nb-stick" + (s?.on ? " on" : "")}>
       <StickIcon disk={d} size={64} />
       <div className="grow"><strong>{d.name}</strong>
