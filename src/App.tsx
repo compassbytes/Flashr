@@ -806,12 +806,12 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 {dnOpen && <DonatePopup onClose={() => setDnOpen(false)} />}
               </div>
             ) : <Header
-              title={result === "ok" ? t.doneTitle : result === "busy" ? t.busyTitle : t.errTitle}
+              title={result === "ok" ? t.doneTitle : result === "busy" ? t.busyTitle : result?.includes("Stopped by you") ? t.hStopped : t.errTitle}
               sub={result === "ok" ? t.doneSub : result === "busy" ? t.busySub : ""}
             />}
             {result !== "ok" && <div className="card build">
               {BUILD_STEPS.map((id) => {
-                const p = progress[id];
+                const q = progress[id], p = q?.state === "running" && result !== "busy" ? undefined : q; // gestopt: niets draait nog
                 return (
                   <div key={id} className={"build-row " + (p?.state ?? "waiting")}>
                     <span className="state">{p?.state === "done" ? <Icon name="check" /> : p?.state === "error" ? "!" : p?.state === "skipped" ? "–" : ""}</span>
