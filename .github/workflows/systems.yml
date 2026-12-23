@@ -1,0 +1,110 @@
+name: Systems
+
+# Starts the real app on Windows and installs the real package on Fedora.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/systems.yml, tools/try_app.mjs]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - name: Test the app
+        working-directory: src-tauri
+        run: cargo test --locked
+      - name: Build the app
+        run: npx tauri build --ci --debug --no-bundle -- --locked
+      - name: Start the app and open every page
+        shell: pwsh
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222
+        run: |
+          (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber | Out-String).Trim()
+          npm install --no-save playwright-core | Out-Null
+          $app = Start-Process src-tauri/target/debug/flashr-app.exe -PassThru
+          node tools/try_app.mjs; $code = $LASTEXITCODE
+          if ($app.HasExited) { "FAIL app closed: $($app.ExitCode)"; $code = 1 } else { "ok   app still runs"; Stop-Process $app -Force }
+          exit $code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: screen-${{ matrix.os }}
+          path: screen.png
+
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm file xdg-utils
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          npm ci
+          python3 tools/build_metainfo.py
+          npx tauri build --ci --bundles rpm,deb -- --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages
+          path: |
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/deb/*.deb
+
+  fedora:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [44, latest]
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:${{ matrix.version }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: packages
+      - name: Install the package and start the app
+        run: |
+          grep PRETTY /etc/os-release
+          dnf install -y ./rpm/*.rpm xorg-x11-server-Xvfb ImageMagick xdotool dbus-daemon >dnf.log 2>&1 || { tail -30 dnf.log; exit 1; }
+          rpm -q flashr
+          BIN=$(rpm -ql flashr | grep '/usr/bin/' | head -1)
+          ldd "$BIN" | grep "not found" && exit 1
+          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=:9
+          Xvfb :9 -screen 0 1400x950x24 >/dev/null 2>&1 &
+          sleep 2
+          dbus-run-session -- "$BIN" >app.log 2>&1 &
+          sleep 30
+          import -window root screen.png
+          cat app.log | head -20
+          pgrep -f "$BIN" >/dev/null && echo "ok   app still runs" || { echo "FAIL app closed"; exit 1; }
+          echo "colours in the picture: $(identify -format %k screen.png)"
+          dnf remove -y flashr >/dev/null && ! test -e "$BIN" && echo "ok   removed cleanly"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: screen-fedora-${{ matrix.version }}
+          path: screen.png
