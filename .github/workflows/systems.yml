@@ -6,6 +6,10 @@ on:
   push:
     paths: [.github/workflows/systems.yml, tools/try_app.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
 
+concurrency:
+  group: systems-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -89,7 +93,7 @@ jobs:
       - name: Install the package and start the app
         run: |
           grep PRETTY /etc/os-release
-          dnf install -y ./rpm/*.rpm xorg-x11-server-Xvfb ImageMagick xdotool dbus-daemon >dnf.log 2>&1 || { tail -30 dnf.log; exit 1; }
+          dnf install -y ./rpm/*.rpm xorg-x11-server-Xvfb ImageMagick procps-ng dbus-daemon >dnf.log 2>&1 || { tail -30 dnf.log; exit 1; }
           rpm -q flashr
           BIN=$(rpm -ql flashr | grep '/usr/bin/' | head -1)
           ldd "$BIN" | grep "not found" && exit 1
