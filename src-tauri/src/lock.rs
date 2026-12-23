@@ -19,6 +19,8 @@ pub const FILE: &str = ".flashr-lock.json";
 /// De geheime sleutel, zelf versleuteld met het wachtwoord.
 pub const KEY: &str = ".flashr-key.age";
 pub const LOCKED: &str = "This backup is locked. Unlock it with the password first.";
+/// Het venster herkent deze tekst en toont hem in de eigen taal.
+pub const WRONG: &str = "That password is not right.";
 const MIN: usize = 10;
 /// Rekenwerk per poging (2^18 = 256 MB geheugen, ongeveer een seconde): maakt raden duur.
 const WORK: u8 = if cfg!(test) { 2 } else { 18 };
@@ -140,13 +142,22 @@ pub fn unlock(root: &Path, secret: &str, is_key: bool) -> Result<bool, String> {
     l.remember(id);
     Ok(true)
 }
-pub fn password(root: &Path, new: &str) -> Result<(), String> {
+/// Ontgrendeld zijn is niet genoeg om het slot te wijzigen of weg te halen: dan opnieuw het wachtwoord of de herstelsleutel.
+fn prove(root: &Path, secret: &str, is_key: bool) -> Result<(), String> { if unlock(root, secret, is_key)? { Ok(()) } else { Err(WRONG.into()) } }
+pub fn password(root: &Path, secret: &str, is_key: bool, new: &str) -> Result<(), String> {
+    prove(root, secret, is_key)?;
     let mut l = active(root).ok_or("There is no password on this backup.")?;
     let id = l.identity().ok_or(LOCKED)?;
     keep(root, &mut l, &id, new)
 }
-pub fn secret(root: &Path) -> Result<String, String> { Ok(load(root).and_then(|l| l.identity()).ok_or(LOCKED)?.to_string().expose_secret().to_string()) }
+/// De herstelsleutel, alleen zolang het wachtwoord nog wordt ingesteld: daarna geeft een ontgrendelde stick hem niet meer af.
+pub fn secret(root: &Path) -> Result<String, String> { Ok(load(root).filter(|l| !l.on).and_then(|l| l.identity()).ok_or(LOCKED)?.to_string().expose_secret().to_string()) }
 
+/// Versleuteling eraf, alleen met het wachtwoord.
+pub fn remove(job: &Job, root: &Path, password: &str, free: Option<u64>, step: impl FnMut(&str, f64, &str)) -> Result<(), String> {
+    prove(root, password, false)?;
+    run(job, root, false, free, step)
+}
 /// Alles versleutelen, of de versleuteling eraf. Onderbroken? Dan gaat het de volgende keer verder.
 pub fn run(job: &Job, root: &Path, on: bool, free: Option<u64>, step: impl FnMut(&str, f64, &str)) -> Result<(), String> {
     let mut l = load(root).ok_or("There is no password on this backup.")?;

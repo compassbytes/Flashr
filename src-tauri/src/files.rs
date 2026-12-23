@@ -546,7 +546,7 @@ async fn locked<T: Send + 'static>(disk_id: String, f: impl FnOnce(&Path) -> Res
 #[tauri::command]
 pub async fn backup_lock_key(disk_id: String, password: String) -> Result<String, String> { locked(disk_id, move |r| lock::create(r, &password)).await }
 #[tauri::command]
-pub async fn backup_lock_password(disk_id: String, password: String) -> Result<(), String> { locked(disk_id, move |r| lock::password(r, &password)).await }
+pub async fn backup_lock_password(disk_id: String, secret: String, is_key: bool, password: String) -> Result<(), String> { locked(disk_id, move |r| lock::password(r, &secret, is_key, &password)).await }
 #[tauri::command]
 pub async fn backup_unlock(disk_id: String, secret: String, is_key: bool) -> Result<bool, String> { locked(disk_id, move |r| lock::unlock(r, &secret, is_key)).await }
 #[tauri::command]
@@ -555,12 +555,15 @@ pub async fn backup_shut(app: AppHandle, disk_id: String) -> Result<(), String> 
     locked(disk_id, move |r| { if let Some(l) = lock::load(r) { l.forget(); } lock::clear(&dir); Ok(()) }).await
 }
 #[tauri::command]
-pub async fn backup_lock_run(app: AppHandle, disk_id: String, on: bool) -> Result<(), String> {
+pub async fn backup_lock_run(app: AppHandle, disk_id: String, on: bool, password: Option<String>) -> Result<(), String> {
     job::run("backup", async move {
         let _busy = BusyGuard::take(&disk_id)?;
         let root = builder::stick_root(&disk_id).await?;
         let (free, job) = (crate::util::free_bytes(&root).await, job::current());
-        off(move || lock::run(&job, &root, on, free, calm(teller(app)))).await
+        off(move || {
+            let step = calm(teller(app));
+            if on { lock::run(&job, &root, true, free, step) } else { lock::remove(&job, &root, &password.unwrap_or_default(), free, step) }
+        }).await
     }).await
 }
 /// Herstelsleutel als tekstbestand op het bureaublad.
@@ -692,7 +695,7 @@ mod tests {
 
         // Op slot: niet te bekijken, wel een back-up te maken
         lock::active(&stick).unwrap().forget();
-        assert!(lock::open(&base.join("a.txt")).is_err() && picture(&base.join("foto.png"), 40).is_err() && run(false).is_err() && lock::password(&stick, "nieuw wachtwoord").is_err());
+        assert!(lock::open(&base.join("a.txt")).is_err() && picture(&base.join("foto.png"), 40).is_err() && run(false).is_err() && lock::password(&stick, "vier andere woorden", false, "nieuw wachtwoord").is_err());
         let r = go(&stick, &[item()]);
         assert_eq!((r.copied, r.same, r.failed.len()), (0, 5, 0));
         put(&pc.join("Werk/a.txt"), b"veranderd");
@@ -720,7 +723,13 @@ mod tests {
         // Wachtwoord vergeten: met de herstelsleutel een nieuw kiezen
         lock::active(&stick).unwrap().forget();
         assert!(lock::unlock(&stick, &key.to_lowercase(), true).unwrap());
-        lock::password(&stick, "nieuw wachtwoord").unwrap();
+        // Ontgrendeld, maar zonder het wachtwoord gaat het slot er niet af en verandert het niet
+        for wrong in ["", "vier andere woorden"] {
+            assert_eq!(lock::remove(&Job::default(), &stick, wrong, None, |_, _, _| {}).unwrap_err(), lock::WRONG);
+            assert_eq!(lock::password(&stick, wrong, false, "nieuw wachtwoord").unwrap_err(), lock::WRONG);
+        }
+        assert!(lock::secret(&stick).is_err() && lock::active(&stick).is_some_and(|l| !l.half));
+        lock::password(&stick, &key, true, "nieuw wachtwoord").unwrap();
         lock::active(&stick).unwrap().forget();
         assert!(!lock::unlock(&stick, "vier losse woorden", false).unwrap() && lock::unlock(&stick, "nieuw wachtwoord", false).unwrap());
 

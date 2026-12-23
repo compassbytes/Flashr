@@ -16,7 +16,7 @@ const en = {
   ready: "Done", unlock: "Unlock", unTitle: "Backup is locked", unSub: "Type the password to view files or put them back.", wrong: "That password is not right.",
   forgot: "Forgot your password?", unKey: "Use your recovery key", unKeySub: "Type or paste the key you saved. After that, pick a new password.", keyPh: "AGE-SECRET-KEY-PQ-1…", wrongKey: "That key does not belong to this backup.", usePw: "Use the password instead",
   noPrev: "Locked. Unlock to view this file.", manage: "Password", manageSub: "Unlocked until you close Flashr or lock it yourself.",
-  shutNow: "Lock now", change: "Change password", off: "Remove password", offAsk: "Remove the encryption? After that anyone with the stick can open the files.", offGo: "Remove encryption", newPw: "Choose a new password", changed: "Your password has been changed. The recovery key stays the same.", save: "Save", cancel: "Cancel",
+  shutNow: "Lock now", change: "Change password", off: "Remove password", offAsk: "Remove the encryption? After that anyone with the stick can open the files.", offGo: "Remove encryption", nowPw: "Current password", newPw: "Choose a new password", changed: "Your password has been changed. The recovery key stays the same.", save: "Save", cancel: "Cancel",
   hint: "Encrypted. Only the password or recovery key opens these files.",
   half: "Not finished yet", halfTitle: "Finish encrypting", halfSub: "This was interrupted, so some files on the stick are not encrypted yet. Flashr continues where it stopped.",
 };
@@ -36,7 +36,7 @@ const nl: LockStrings = {
   ready: "Klaar", unlock: "Ontgrendelen", unTitle: "Backup is op slot", unSub: "Typ het wachtwoord om bestanden te bekijken of terug te zetten.", wrong: "Dat wachtwoord klopt niet.",
   forgot: "Wachtwoord vergeten?", unKey: "Gebruik je herstelsleutel", unKeySub: "Typ of plak de sleutel die je hebt bewaard. Daarna kies je een nieuw wachtwoord.", keyPh: "AGE-SECRET-KEY-PQ-1…", wrongKey: "Die sleutel hoort niet bij deze backup.", usePw: "Toch het wachtwoord gebruiken",
   noPrev: "Op slot. Ontgrendel om dit bestand te bekijken.", manage: "Wachtwoord", manageSub: "Ontgrendeld tot je Flashr sluit of hem zelf op slot zet.",
-  shutNow: "Nu op slot", change: "Wachtwoord wijzigen", off: "Wachtwoord verwijderen", offAsk: "Versleuteling eraf halen? Daarna kan iedereen met de stick de bestanden openen.", offGo: "Versleuteling eraf", newPw: "Kies een nieuw wachtwoord", changed: "Je wachtwoord is gewijzigd. De herstelsleutel blijft dezelfde.", save: "Opslaan", cancel: "Annuleren",
+  shutNow: "Nu op slot", change: "Wachtwoord wijzigen", off: "Wachtwoord verwijderen", offAsk: "Versleuteling eraf halen? Daarna kan iedereen met de stick de bestanden openen.", offGo: "Versleuteling eraf", nowPw: "Huidig wachtwoord", newPw: "Kies een nieuw wachtwoord", changed: "Je wachtwoord is gewijzigd. De herstelsleutel blijft dezelfde.", save: "Opslaan", cancel: "Annuleren",
   hint: "Versleuteld. Alleen het wachtwoord of de herstelsleutel opent deze bestanden.",
   half: "Nog niet klaar", halfTitle: "Versleutelen afmaken", halfSub: "Dit werd onderbroken, dus een deel van de bestanden op de stick is nog niet versleuteld. Flashr gaat verder waar het stopte.",
 };
@@ -55,7 +55,7 @@ const de: LockStrings = {
   ready: "Fertig", unlock: "Entsperren", unTitle: "Backup ist gesperrt", unSub: "Gib das Passwort ein, um Dateien anzusehen oder zurückzuholen.", wrong: "Das Passwort stimmt nicht.",
   forgot: "Passwort vergessen?", unKey: "Wiederherstellungsschlüssel verwenden", unKeySub: "Tippe oder füge den gespeicherten Schlüssel ein. Danach wählst du ein neues Passwort.", keyPh: "AGE-SECRET-KEY-PQ-1…", wrongKey: "Dieser Schlüssel gehört nicht zu diesem Backup.", usePw: "Doch das Passwort verwenden",
   noPrev: "Gesperrt. Entsperre, um diese Datei anzusehen.", manage: "Passwort", manageSub: "Entsperrt, bis du Flashr schließt oder selbst sperrst.",
-  shutNow: "Jetzt sperren", change: "Passwort ändern", off: "Passwort entfernen", offAsk: "Verschlüsselung entfernen? Danach kann jeder mit dem Stick die Dateien öffnen.", offGo: "Verschlüsselung entfernen", newPw: "Neues Passwort wählen", changed: "Dein Passwort wurde geändert. Der Wiederherstellungsschlüssel bleibt gleich.", save: "Speichern", cancel: "Abbrechen",
+  shutNow: "Jetzt sperren", change: "Passwort ändern", off: "Passwort entfernen", offAsk: "Verschlüsselung entfernen? Danach kann jeder mit dem Stick die Dateien öffnen.", offGo: "Verschlüsselung entfernen", nowPw: "Aktuelles Passwort", newPw: "Neues Passwort wählen", changed: "Dein Passwort wurde geändert. Der Wiederherstellungsschlüssel bleibt gleich.", save: "Speichern", cancel: "Abbrechen",
   hint: "Verschlüsselt. Nur Passwort oder Wiederherstellungsschlüssel öffnen diese Dateien.",
   half: "Noch nicht fertig", halfTitle: "Verschlüsselung abschließen", halfSub: "Der Vorgang wurde unterbrochen, einige Dateien auf dem Stick sind noch nicht verschlüsselt. Flashr macht dort weiter.",
 };
@@ -74,7 +74,7 @@ const fr: LockStrings = {
   ready: "Terminé", unlock: "Déverrouiller", unTitle: "La sauvegarde est verrouillée", unSub: "Saisissez le mot de passe pour voir ou restaurer des fichiers.", wrong: "Ce mot de passe n'est pas le bon.",
   forgot: "Mot de passe oublié ?", unKey: "Utilisez votre clé de récupération", unKeySub: "Saisissez ou collez la clé que vous avez gardée. Ensuite, choisissez un nouveau mot de passe.", keyPh: "AGE-SECRET-KEY-PQ-1…", wrongKey: "Cette clé ne correspond pas à cette sauvegarde.", usePw: "Utiliser plutôt le mot de passe",
   noPrev: "Verrouillé. Déverrouillez pour voir ce fichier.", manage: "Mot de passe", manageSub: "Déverrouillé jusqu'à la fermeture de Flashr ou un verrouillage manuel.",
-  shutNow: "Verrouiller maintenant", change: "Changer le mot de passe", off: "Supprimer le mot de passe", offAsk: "Supprimer le chiffrement ? Toute personne ayant la clé USB pourra alors ouvrir les fichiers.", offGo: "Supprimer le chiffrement", newPw: "Choisissez un nouveau mot de passe", changed: "Votre mot de passe a été changé. La clé de récupération reste la même.", save: "Enregistrer", cancel: "Annuler",
+  shutNow: "Verrouiller maintenant", change: "Changer le mot de passe", off: "Supprimer le mot de passe", offAsk: "Supprimer le chiffrement ? Toute personne ayant la clé USB pourra alors ouvrir les fichiers.", offGo: "Supprimer le chiffrement", nowPw: "Mot de passe actuel", newPw: "Choisissez un nouveau mot de passe", changed: "Votre mot de passe a été changé. La clé de récupération reste la même.", save: "Enregistrer", cancel: "Annuler",
   hint: "Chiffré. Seul le mot de passe ou la clé de récupération ouvre ces fichiers.",
   half: "Pas encore terminé", halfTitle: "Terminer le chiffrement", halfSub: "L'opération a été interrompue : certains fichiers de la clé USB ne sont pas encore chiffrés. Flashr reprend là où il s'est arrêté.",
 };
@@ -93,7 +93,7 @@ const es: LockStrings = {
   ready: "Listo", unlock: "Desbloquear", unTitle: "La copia está bloqueada", unSub: "Escribe la contraseña para ver archivos o restaurarlos.", wrong: "Esa contraseña no es correcta.",
   forgot: "¿Olvidaste la contraseña?", unKey: "Usa tu clave de recuperación", unKeySub: "Escribe o pega la clave que guardaste. Después eliges una contraseña nueva.", keyPh: "AGE-SECRET-KEY-PQ-1…", wrongKey: "Esa clave no pertenece a esta copia.", usePw: "Usar la contraseña",
   noPrev: "Bloqueado. Desbloquea para ver este archivo.", manage: "Contraseña", manageSub: "Desbloqueada hasta que cierres Flashr o la bloquees tú.",
-  shutNow: "Bloquear ahora", change: "Cambiar contraseña", off: "Quitar contraseña", offAsk: "¿Quitar el cifrado? Después cualquiera con el USB podrá abrir los archivos.", offGo: "Quitar cifrado", newPw: "Elige una contraseña nueva", changed: "Tu contraseña ha cambiado. La clave de recuperación sigue siendo la misma.", save: "Guardar", cancel: "Cancelar",
+  shutNow: "Bloquear ahora", change: "Cambiar contraseña", off: "Quitar contraseña", offAsk: "¿Quitar el cifrado? Después cualquiera con el USB podrá abrir los archivos.", offGo: "Quitar cifrado", nowPw: "Contraseña actual", newPw: "Elige una contraseña nueva", changed: "Tu contraseña ha cambiado. La clave de recuperación sigue siendo la misma.", save: "Guardar", cancel: "Cancelar",
   hint: "Cifrado. Solo la contraseña o la clave de recuperación abre estos archivos.",
   half: "Sin terminar", halfTitle: "Terminar de cifrar", halfSub: "Se interrumpió, así que algunos archivos del USB aún no están cifrados. Flashr sigue donde se quedó.",
 };
@@ -112,7 +112,7 @@ const it: LockStrings = {
   ready: "Fatto", unlock: "Sblocca", unTitle: "Il backup è bloccato", unSub: "Scrivi la password per vedere i file o ripristinarli.", wrong: "La password non è corretta.",
   forgot: "Password dimenticata?", unKey: "Usa la chiave di recupero", unKeySub: "Scrivi o incolla la chiave che hai conservato. Poi scegli una nuova password.", keyPh: "AGE-SECRET-KEY-PQ-1…", wrongKey: "Questa chiave non appartiene a questo backup.", usePw: "Usa la password",
   noPrev: "Bloccato. Sblocca per vedere questo file.", manage: "Password", manageSub: "Sbloccato finché non chiudi Flashr o lo blocchi tu.",
-  shutNow: "Blocca ora", change: "Cambia password", off: "Rimuovi password", offAsk: "Rimuovere la cifratura? Dopo chiunque abbia la chiavetta potrà aprire i file.", offGo: "Rimuovi cifratura", newPw: "Scegli una nuova password", changed: "La password è stata cambiata. La chiave di recupero resta la stessa.", save: "Salva", cancel: "Annulla",
+  shutNow: "Blocca ora", change: "Cambia password", off: "Rimuovi password", offAsk: "Rimuovere la cifratura? Dopo chiunque abbia la chiavetta potrà aprire i file.", offGo: "Rimuovi cifratura", nowPw: "Password attuale", newPw: "Scegli una nuova password", changed: "La password è stata cambiata. La chiave di recupero resta la stessa.", save: "Salva", cancel: "Annulla",
   hint: "Cifrato. Solo la password o la chiave di recupero apre questi file.",
   half: "Non ancora finito", halfTitle: "Completa la cifratura", halfSub: "È stata interrotta, quindi alcuni file sulla chiavetta non sono ancora cifrati. Flashr riprende da dove si era fermato.",
 };

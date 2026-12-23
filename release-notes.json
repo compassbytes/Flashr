@@ -1,32 +1,20 @@
 {
   "en": [
-    "Put a password on your Backup: files are encrypted, with a recovery key in case you forget it.",
-    "Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.",
-    "Arrange Backup folders by dragging, with smarter suggestions. Lists match the app, every stick has its button."
+    "Removing or changing the Backup password now asks for the current password first, even when Backup is unlocked."
   ],
   "nl": [
-    "Zet een wachtwoord op je Backup: bestanden worden versleuteld, met een herstelsleutel als je het vergeet.",
-    "Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.",
-    "Deel Backup-mappen in door te slepen, met slimmere voorstellen. Keuzelijsten passen bij de app, elke stick heeft zijn knopje."
+    "Het Backup-wachtwoord verwijderen of wijzigen vraagt nu eerst om het huidige wachtwoord, ook als Backup ontgrendeld is."
   ],
   "de": [
-    "Schütze dein Backup mit einem Passwort: Dateien werden verschlüsselt, mit Schlüssel für den Notfall.",
-    "Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.",
-    "Ordne Backup-Ordner durch Ziehen, mit besseren Vorschlägen. Auswahllisten passen zur App, jeder Stick hat seinen Knopf."
+    "Zum Entfernen oder Ändern des Backup-Passworts brauchst du jetzt erst das aktuelle Passwort, auch wenn Backup entsperrt ist."
   ],
   "fr": [
-    "Protégez votre Backup par mot de passe : fichiers chiffrés, avec une clé de récupération en cas d'oubli.",
-    "Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.",
-    "Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions. Listes et clés USB plus soignées."
+    "Supprimer ou changer le mot de passe de Backup demande d'abord le mot de passe actuel, même si Backup est déverrouillé."
   ],
   "es": [
-    "Protege tu Backup con contraseña: los archivos se cifran, con una clave de recuperación por si la olvidas.",
-    "Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.",
-    "Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias. Listas y memorias con mejor aspecto."
+    "Quitar o cambiar la contraseña de Backup pide primero la contraseña actual, aunque Backup esté desbloqueado."
   ],
   "it": [
-    "Proteggi il tuo Backup con una password: i file vengono cifrati, con una chiave di recupero se la dimentichi.",
-    "Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.",
-    "Organizza le cartelle di Backup trascinandole, con suggerimenti migliori. Elenchi e chiavette più curati."
+    "Rimuovere o cambiare la password di Backup richiede prima la password attuale, anche se Backup è sbloccato."
   ]
 }

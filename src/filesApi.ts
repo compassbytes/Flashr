@@ -47,12 +47,14 @@ export const remove = (diskId: string, items: string[][]): Promise<void> => isDe
 /** Na op slot of van slot opnieuw ophalen: niets van een vergrendelde stick in beeld houden. */
 const forget = <T,>(x: T): T => { pics.forEach((p) => p.then(URL.revokeObjectURL, () => {})); pics.clear(); return x; };
 /** Maakt de sleutels en geeft de herstelsleutel terug. Er is dan nog niets versleuteld. */
+/** Zelfde tekst als WRONG in lock.rs. */
+export const WRONG = "That password is not right.";
 export const lockKey = (diskId: string, password: string): Promise<string> => isDemo ? demo().then((d) => d.lockKey(diskId, password)) : invoke("backup_lock_key", { diskId, password });
 /** Alles versleutelen (on) of juist weer gewoon maken. */
-export const lockRun = (diskId: string, on: boolean, step: (s: Step) => void): Promise<void> => isDemo ? demo().then((d) => d.lockRun(diskId, on, step)) : steps(step, () => invoke("backup_lock_run", { diskId, on }));
+export const lockRun = (diskId: string, on: boolean, step: (s: Step) => void, password?: string): Promise<void> => isDemo ? demo().then((d) => d.lockRun(diskId, on, step, password)) : steps(step, () => invoke("backup_lock_run", { diskId, on, password }));
 export const unlock = (diskId: string, secret: string, isKey: boolean): Promise<boolean> => isDemo ? demo().then((d) => d.unlock(diskId, secret, isKey)) : invoke<boolean>("backup_unlock", { diskId, secret, isKey }).then(forget);
 export const shut = (diskId: string): Promise<void> => isDemo ? demo().then((d) => d.shut(diskId)) : invoke<void>("backup_shut", { diskId }).then(forget);
-export const lockPassword = (diskId: string, password: string): Promise<void> => isDemo ? demo().then((d) => d.lockPassword(diskId, password)) : invoke("backup_lock_password", { diskId, password });
+export const lockPassword = (diskId: string, secret: string, isKey: boolean, password: string): Promise<void> => isDemo ? demo().then((d) => d.lockPassword(diskId, secret, isKey, password)) : invoke("backup_lock_password", { diskId, secret, isKey, password });
 /** Herstelsleutel als tekstbestand op het bureaublad. */
 export const saveKey = (diskId: string): Promise<void> => isDemo ? Promise.resolve() : invoke("backup_lock_save", { diskId });
 export const copyText = (s: string): Promise<void> => navigator.clipboard.writeText(s);
