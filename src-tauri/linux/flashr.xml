@@ -81,47 +81,41 @@
     </provides>
     <content_rating type="oars-1.1" />
     <releases>
-      <release version="0.2.6" date="2026-12-23">
+      <release version="0.2.7" date="2026-12-23">
         <description>
           <ul>
-            <li>20 boot menu skins: Christmas, Halloween, Holland, Space, Retro game and more.</li>
-            <li>The catalog now picks the offline folder or your only stick by itself, so you can install right away.</li>
-            <li>Name and icon now show in the Fedora software store.</li>
+            <li>Safer updates: Flashr only installs an update that carries our own digital signature.</li>
+            <li>The USB plug on Home stays on the stick when animations are turned off.</li>
           </ul>
         </description>
         <description xml:lang="de">
           <ul>
-            <li>20 Skins für das Bootmenü: Weihnachten, Halloween, Holland, Weltraum, Retro-Spiel und mehr.</li>
-            <li>Der Katalog wählt den Offline-Ordner oder deinen einzigen Stick selbst, du kannst sofort loslegen.</li>
-            <li>Name und Symbol erscheinen jetzt auch in der Software-Verwaltung von Fedora.</li>
+            <li>Sicherere Updates: Flashr installiert nur Updates mit unserer eigenen digitalen Signatur.</li>
+            <li>Der USB-Stecker auf der Startseite bleibt am Stick, wenn Animationen aus sind.</li>
           </ul>
         </description>
         <description xml:lang="es">
           <ul>
-            <li>20 aspectos para el menú de arranque: Navidad, Halloween, Holanda, Espacio, juego retro y más.</li>
-            <li>El catálogo elige solo la carpeta offline o tu única memoria, así puedes instalar enseguida.</li>
-            <li>El nombre y el icono ya aparecen también en la tienda de software de Fedora.</li>
+            <li>Actualizaciones más seguras: Flashr solo instala las que llevan nuestra firma digital.</li>
+            <li>El conector USB de Inicio se queda en la memoria cuando las animaciones están desactivadas.</li>
           </ul>
         </description>
         <description xml:lang="fr">
           <ul>
-            <li>20 habillages pour le menu de démarrage : Noël, Halloween, Hollande, Espace, jeu rétro et plus.</li>
-            <li>Le catalogue choisit seul le dossier hors ligne ou votre unique clé : vous installez tout de suite.</li>
-            <li>Le nom et l'icône s'affichent aussi dans la logithèque de Fedora.</li>
+            <li>Mises à jour plus sûres : Flashr n'installe que celles qui portent notre signature numérique.</li>
+            <li>La prise USB de l'accueil reste sur la clé quand les animations sont désactivées.</li>
           </ul>
         </description>
         <description xml:lang="it">
           <ul>
-            <li>20 temi per il menu di avvio: Natale, Halloween, Olanda, Spazio, gioco retrò e altri.</li>
-            <li>Il catalogo sceglie da solo la cartella offline o la tua unica chiavetta, così installi subito.</li>
-            <li>Nome e icona ora compaiono anche nel negozio software di Fedora.</li>
+            <li>Aggiornamenti più sicuri: Flashr installa solo quelli con la nostra firma digitale.</li>
+            <li>Il connettore USB nella Home resta sulla chiavetta quando le animazioni sono disattivate.</li>
           </ul>
         </description>
         <description xml:lang="nl">
           <ul>
-            <li>20 skins voor het bootmenu: Kerst, Halloween, Holland, Ruimte, Retrogame en meer.</li>
-            <li>De catalogus kiest nu zelf de offline map of je enige stick, dus je kunt meteen installeren.</li>
-            <li>Naam en logo staan nu ook in de softwarewinkel van Fedora.</li>
+            <li>Veiligere updates: Flashr installeert alleen een update met onze eigen digitale handtekening.</li>
+            <li>De stekker op Home blijft aan de stick zitten als animaties uit staan.</li>
           </ul>
         </description>
       </release>

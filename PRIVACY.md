@@ -6,7 +6,7 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 
 | When | Where | Why |
 |---|---|---|
-| Every start, unless you turn this off | GitHub (`github.com`, `raw.githubusercontent.com`) | Download `version.json` and `catalog.json` to check for a new version or catalog |
+| Every start, unless you turn this off | GitHub (`github.com`, `raw.githubusercontent.com`) | Download `version.json` (with its signature if there is a new version) and `catalog.json` to check for a new version or catalog |
 | You install an update | `github.com` | Download the new version |
 | You make or update a stick | `github.com` | Download the official Ventoy release |
 | You choose a system, tool or driver | The official source of that item | Download it and its checksum |

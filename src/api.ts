@@ -455,10 +455,10 @@ export async function pickLibraryLocation(reset = false): Promise<string | null>
 
 // ---- App- en catalogus-updates (bij het opstartscherm) ----
 export interface AppUpdate { version: string; notes: string; url: string; sha256: string; file: string; portable: boolean; page: string; auto?: boolean; notesI18n?: Record<string, string[]> }
-export interface StartupResult { catalog: "updated" | "same" | "offline" | "off"; update: AppUpdate | null; checked: boolean }
+export interface StartupResult { catalog: "updated" | "same" | "offline" | "off"; update: AppUpdate | null; checked: boolean; blocked: string | null }
 
 export async function startupCheck(): Promise<StartupResult> {
-  if (isDemo) { await sleep(1200); return { catalog: "same", update: null, checked: true }; }
+  if (isDemo) { await sleep(1200); return { catalog: "same", update: null, checked: true, blocked: null }; }
   return invoke<StartupResult>("startup_check");
 }
 
@@ -470,7 +470,7 @@ export async function setAutoUpdate(on: boolean): Promise<void> {
   return invoke("set_auto_update", { on });
 }
 export async function checkUpdates(): Promise<StartupResult> {
-  if (isDemo) { await sleep(900); return { catalog: "same", update: null, checked: true }; }
+  if (isDemo) { await sleep(900); return { catalog: "same", update: null, checked: true, blocked: null }; }
   return invoke<StartupResult>("check_updates");
 }
 
@@ -487,7 +487,7 @@ export async function pendingUpdate(): Promise<AppUpdate | null> {
   return invoke<AppUpdate | null>("pending_update");
 }
 
-/** Downloadt de nieuwe versie (https + sha256 uit version.json) en start de installatie. */
+/** Downloadt de nieuwe versie (https + sha256 uit de ondertekende version.json) en start de installatie. */
 export async function installUpdate(onP: (f: number) => void, onNote?: (n: string) => void): Promise<string> {
   const un = await listen<number>("app-update", (e) => onP(e.payload));
   const un2 = await listen<string>("app-update-note", (e) => onNote?.(e.payload));

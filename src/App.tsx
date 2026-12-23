@@ -2102,7 +2102,7 @@ function UpdateCard() {
     setBusy(true); setNote("");
     api.checkUpdates().then((r) => {
       if (r.update) { setNote(fill(t.spNew, { v: r.update.version })); api.updateLater(r.update); }
-      else setNote(r.checked ? t.spOk : t.spNoCheck);
+      else setNote(r.blocked ? fill(t.spBlocked, { v: r.blocked }) : r.checked ? t.spOk : t.spNoCheck);
     }).catch(() => setNote(t.spNoCheck)).finally(() => setBusy(false));
   };
   return (

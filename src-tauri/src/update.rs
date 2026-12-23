@@ -1,5 +1,6 @@
 //! Updates bij het opstarten: nieuwe catalogus en nieuwe Flashr-versie.
-//! Alles via https vanaf GitHub (nieuwste release en de catalogus in de repo); de app-download wordt gecontroleerd met de SHA-256 uit version.json.
+//! Alles via https vanaf GitHub (nieuwste release en de catalogus in de repo); version.json is ondertekend met onze eigen sleutel,
+//! en de app-download wordt gecontroleerd met de SHA-256 die daarin staat. Zonder kloppende handtekening wordt er niets geïnstalleerd.
 //! Geen internet of trage server: Flashr start gewoon door (korte time-outs).
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -7,6 +8,11 @@ use tauri::{AppHandle, Emitter};
 
 /// Hoort bij de nieuwste gepubliceerde release; concepten en pre-releases tellen niet mee.
 pub const VERSION_URL: &str = "https://github.com/compassbytes/Flashr/releases/latest/download/version.json";
+/// Ed25519-handtekening (128 hex-tekens) over de letterlijke inhoud van version.json.
+const SIG_URL: &str = "https://github.com/compassbytes/Flashr/releases/latest/download/version.json.sig";
+/// Openbare sleutels waarmee een release ondertekend mag zijn: één per regel, # is commentaar.
+/// Een nieuwe sleutel eerst hier naast de oude zetten, pas een release later de oude weghalen.
+const KEYS: &str = include_str!("../update-keys.txt");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +40,17 @@ pub struct StartupResult {
     pub update: Option<UpdateInfo>,
     /// Is de versie echt nagekeken? Onwaar = geen antwoord gekregen, dus niet "alles is bijgewerkt" zeggen.
     pub checked: bool,
+    /// Er is een nieuwere versie, maar de handtekening ontbreekt of klopt niet: het versienummer.
+    pub blocked: Option<String>,
+}
+
+/// Waarom er geen antwoord op "is er een update?" is.
+#[derive(Debug, PartialEq)]
+enum NoUpdate {
+    /// Geen (goed) antwoord gekregen, later opnieuw proberen.
+    NoAnswer,
+    /// Versie gevonden, maar niet door ons ondertekend.
+    Blocked(String),
 }
 
 /// Hoe Flashr op Linux geïnstalleerd is: AppImage, .deb (Ubuntu/Mint/Debian) of .rpm (Fedora/openSUSE).
@@ -105,22 +122,33 @@ fn newer(a: &str, b: &str) -> bool {
     p(a) > p(b)
 }
 
-/// Fout = geen (goed) antwoord. Geen nieuwere versie = Ok(None).
-async fn check_app() -> Result<Option<UpdateInfo>, ()> {
-    let text = fetch_version().await.ok_or(())?;
-    parse_version(&text, env!("CARGO_PKG_VERSION"))
+/// Geen nieuwere versie = Ok(None). Een nieuwere versie telt alleen met een kloppende handtekening.
+async fn check_app() -> Result<Option<UpdateInfo>, NoUpdate> {
+    let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(8)).build().map_err(|_| NoUpdate::NoAnswer)?;
+    let text = fetch(&client, VERSION_URL).await?.ok_or(NoUpdate::NoAnswer)?;
+    let Some(info) = parse_version(&text, env!("CARGO_PKG_VERSION")).map_err(|_| NoUpdate::NoAnswer)? else { return Ok(None) };
+    let sig = fetch(&client, SIG_URL).await?.unwrap_or_default();
+    if signed(&text, &sig, KEYS) { Ok(Some(info)) } else { Err(NoUpdate::Blocked(info.version)) }
 }
 
-/// version.json ophalen; bij een haperende verbinding nog een keer proberen.
-async fn fetch_version() -> Option<String> {
-    let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(8)).build().ok()?;
+/// Klein bestand ophalen; bij een haperende verbinding opnieuw proberen. None = het bestand bestaat niet (404).
+async fn fetch(client: &reqwest::Client, url: &str) -> Result<Option<String>, NoUpdate> {
     for n in 0..3u64 {
         if n > 0 { tokio::time::sleep(std::time::Duration::from_millis(600 * n)).await; }
-        if let Ok(r) = client.get(VERSION_URL).header("Cache-Control", "no-cache").send().await.and_then(|r| r.error_for_status()) {
-            if let Ok(t) = r.text().await { return Some(t); }
-        }
+        let Ok(r) = client.get(url).header("Cache-Control", "no-cache").send().await else { continue };
+        if r.status() == reqwest::StatusCode::NOT_FOUND { return Ok(None); }
+        if !r.status().is_success() { continue; }
+        if let Ok(t) = r.text().await { return Ok(Some(t)); }
     }
-    None
+    Err(NoUpdate::NoAnswer)
+}
+
+/// Is deze tekst ondertekend met een van onze sleutels?
+fn signed(text: &str, sig: &str, keys: &str) -> bool {
+    let Ok(sig) = hex::decode(sig.trim()) else { return false };
+    keys.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).any(|k| {
+        hex::decode(k).is_ok_and(|k| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, k).verify(text.as_bytes(), &sig).is_ok())
+    })
 }
 
 fn parse_version(text: &str, own: &str) -> Result<Option<UpdateInfo>, ()> {
@@ -150,7 +178,7 @@ pub async fn startup(app: &AppHandle) -> StartupResult {
     if !crate::builder::auto_update(app) {
         // Geen verbinding maken, wel de laatst opgehaalde catalogus gebruiken
         if let Ok(d) = crate::builder::data_dir(app) { crate::catalog::set_cache(&d); }
-        return StartupResult { catalog: "off", update: None, checked: false };
+        return StartupResult { catalog: "off", update: None, checked: false, blocked: None };
     }
     check(app).await
 }
@@ -166,12 +194,13 @@ async fn check_within(app: &AppHandle, secs: u64) -> StartupResult {
     let limit = std::time::Duration::from_secs(secs);
     // Elk een eigen tijdslimiet: een trage catalogus mag de versiecontrole niet meenemen, en andersom
     let cat = async { match data { Some(d) => tokio::time::timeout(limit, crate::catalog::refresh_now(d)).await.unwrap_or("offline"), None => "offline" } };
-    let ver = async { tokio::time::timeout(limit, check_app()).await.unwrap_or(Err(())) };
+    let ver = async { tokio::time::timeout(limit, check_app()).await.unwrap_or(Err(NoUpdate::NoAnswer)) };
     let (catalog, found) = tokio::join!(cat, ver);
     let checked = found.is_ok();
-    // Zonder antwoord blijft een eerder gevonden update gewoon staan
+    let blocked = match &found { Err(NoUpdate::Blocked(v)) => Some(v.clone()), _ => None };
+    // Zonder antwoord blijft een eerder gevonden (en dus goedgekeurde) update gewoon staan
     if let Ok(u) = &found { *PENDING.lock().unwrap() = u.clone(); }
-    StartupResult { catalog, update: found.unwrap_or(None), checked }
+    StartupResult { catalog, update: found.unwrap_or(None), checked, blocked }
 }
 
 /// Zolang Flashr open staat af en toe opnieuw kijken: snel als het niet lukte, anders elke twee uur.
@@ -194,8 +223,8 @@ pub fn watch(app: AppHandle) {
                     }
                     wait = 7200;
                 }
-                Ok(None) => wait = 7200,
-                Err(()) => wait = (wait * 2).min(1800),
+                Ok(None) | Err(NoUpdate::Blocked(_)) => wait = 7200,
+                Err(NoUpdate::NoAnswer) => wait = (wait * 2).min(1800),
             }
         }
     });
@@ -280,5 +309,28 @@ mod tests {
     fn broken_answer_is_not_up_to_date() {
         assert!(parse_version("<html>", "0.2.3").is_err());
         assert!(parse_version(r#"{"version":"0.2.4"}"#, "0.2.3").is_err());
+    }
+
+    #[test]
+    fn only_our_signature_counts() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let (ours, other) = (Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap(), Ed25519KeyPair::from_seed_unchecked(&[2; 32]).unwrap());
+        let keys = format!("# sleutel\n{}\n", hex::encode(ours.public_key()));
+        let text = json("0.2.4");
+        let sig = |k: &Ed25519KeyPair| hex::encode(k.sign(text.as_bytes()));
+        assert!(signed(&text, &format!("{}\n", sig(&ours)), &keys));
+        assert!(!signed(&text, &sig(&other), &keys), "andere sleutel");
+        assert!(!signed(&text.replace("example", "examp1e"), &sig(&ours), &keys), "aangepast bestand");
+        for bad in ["", "abc", "zz", &"0".repeat(128)] { assert!(!signed(&text, bad, &keys)); }
+        assert!(!signed(&text, &sig(&ours), "# geen sleutel\n"));
+        // Gemaakt met tools/sign_version.py en een proefsleutel.
+        assert!(signed("{\"version\":\"9.9.9\"}\n", "3181b1d5085ec5d3026cab3222038e111cf410b99e4ff682907f186a319434cc58a2d27e2aedcb23223465afaba0ae0ee54526b8caddbb40fcc29df27f4d5b09", "4ebc2e6d328f6cd02d73fb6ec052c44084fe0f785c45322f71194b5164ffb62f"));
+    }
+
+    /// Zonder sleutel zou de app nooit meer een update aannemen.
+    #[test]
+    fn a_release_key_is_set() {
+        let keys: Vec<_> = KEYS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+        assert!(!keys.is_empty() && keys.iter().all(|k| hex::decode(k).is_ok_and(|k| k.len() == 32)));
     }
 }

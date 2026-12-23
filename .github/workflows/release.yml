@@ -177,12 +177,19 @@ jobs:
           pattern: files-*
           merge-multiple: true
           path: release
-      - name: Write version.json and checksums
+      - name: Write version.json
         env:
           V: ${{ needs.windows.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
           python3 tools/make_version_json.py "$V" release "https://github.com/$REPO/releases/download/v$V"
+      # Installed apps refuse an update without this signature.
+      - name: Sign version.json
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: python3 tools/sign_version.py release/version.json
+      - name: Write checksums
+        run: |
           cd release && sha256sum -- * > /tmp/SHA256SUMS.txt && mv /tmp/SHA256SUMS.txt . && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -200,7 +207,7 @@ jobs:
             printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer) or `Flashr-%s-portable.exe`\n' "$V" "$V"
             printf '**Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Mint, Debian) or `.AppImage`\n'
             printf '\n## SHA-256\n\nCompare a download with `Get-FileHash <file>` (Windows) or `sha256sum <file>` (Linux).\n\n```\n'
-            grep -v ' version.json$' release/SHA256SUMS.txt
+            grep -v ' version.json' release/SHA256SUMS.txt
             printf '```\n'
           } > /tmp/notes.md
           gh release create "v$V" release/* --draft --target "$GITHUB_SHA" --title "Flashr $V" --notes-file /tmp/notes.md

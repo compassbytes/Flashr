@@ -1,32 +1,26 @@
 {
   "en": [
-    "20 boot menu skins: Christmas, Halloween, Holland, Space, Retro game and more.",
-    "The catalog now picks the offline folder or your only stick by itself, so you can install right away.",
-    "Name and icon now show in the Fedora software store."
+    "Safer updates: Flashr only installs an update that carries our own digital signature.",
+    "The USB plug on Home stays on the stick when animations are turned off."
   ],
   "nl": [
-    "20 skins voor het bootmenu: Kerst, Halloween, Holland, Ruimte, Retrogame en meer.",
-    "De catalogus kiest nu zelf de offline map of je enige stick, dus je kunt meteen installeren.",
-    "Naam en logo staan nu ook in de softwarewinkel van Fedora."
+    "Veiligere updates: Flashr installeert alleen een update met onze eigen digitale handtekening.",
+    "De stekker op Home blijft aan de stick zitten als animaties uit staan."
   ],
   "de": [
-    "20 Skins für das Bootmenü: Weihnachten, Halloween, Holland, Weltraum, Retro-Spiel und mehr.",
-    "Der Katalog wählt den Offline-Ordner oder deinen einzigen Stick selbst, du kannst sofort loslegen.",
-    "Name und Symbol erscheinen jetzt auch in der Software-Verwaltung von Fedora."
+    "Sicherere Updates: Flashr installiert nur Updates mit unserer eigenen digitalen Signatur.",
+    "Der USB-Stecker auf der Startseite bleibt am Stick, wenn Animationen aus sind."
   ],
   "fr": [
-    "20 habillages pour le menu de démarrage : Noël, Halloween, Hollande, Espace, jeu rétro et plus.",
-    "Le catalogue choisit seul le dossier hors ligne ou votre unique clé : vous installez tout de suite.",
-    "Le nom et l'icône s'affichent aussi dans la logithèque de Fedora."
+    "Mises à jour plus sûres : Flashr n'installe que celles qui portent notre signature numérique.",
+    "La prise USB de l'accueil reste sur la clé quand les animations sont désactivées."
   ],
   "es": [
-    "20 aspectos para el menú de arranque: Navidad, Halloween, Holanda, Espacio, juego retro y más.",
-    "El catálogo elige solo la carpeta offline o tu única memoria, así puedes instalar enseguida.",
-    "El nombre y el icono ya aparecen también en la tienda de software de Fedora."
+    "Actualizaciones más seguras: Flashr solo instala las que llevan nuestra firma digital.",
+    "El conector USB de Inicio se queda en la memoria cuando las animaciones están desactivadas."
   ],
   "it": [
-    "20 temi per il menu di avvio: Natale, Halloween, Olanda, Spazio, gioco retrò e altri.",
-    "Il catalogo sceglie da solo la cartella offline o la tua unica chiavetta, così installi subito.",
-    "Nome e icona ora compaiono anche nel negozio software di Fedora."
+    "Aggiornamenti più sicuri: Flashr installa solo quelli con la nostra firma digitale.",
+    "Il connettore USB nella Home resta sulla chiavetta quando le animazioni sono disattivate."
   ]
 }
