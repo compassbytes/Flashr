@@ -279,8 +279,11 @@ pub async fn refresh_now(data_dir: std::path::PathBuf) -> &'static str {
 mod tests {
     #[test]
     fn catalog_parses() {
-        let c = super::load();
-        assert!(!c.items.is_empty());
+        let c = super::builtin();
+        assert!(super::valid(&c));
+        let raw: serde_json::Value = serde_json::from_str(super::CATALOG_JSON).unwrap();
+        let all = |k: &str| raw[k].as_array().map_or(0, |a| a.len());
+        assert_eq!(c.items.len(), all("items") + all("moreItems"), "een extra item valt weg");
         for i in &c.items {
             assert!(i.sha256.len() == 64 || i.sha256_url.is_some() || i.manual.is_some(), "{}", i.id);
         }
