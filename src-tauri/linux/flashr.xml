@@ -81,41 +81,47 @@
     </provides>
     <content_rating type="oars-1.1" />
     <releases>
-      <release version="0.2.10" date="2026-12-23">
+      <release version="0.2.11" date="2026-12-23">
         <description>
           <ul>
-            <li>Flashy is fully visible again on every screen.</li>
-            <li>The boot menu shows the familiar Flashr stick again. Update your stick to get it.</li>
+            <li>Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.</li>
+            <li>Arrange folders in Backup by dragging, with smarter suggestions and starting layouts.</li>
+            <li>Lists match the look of the app and every stick has its button on top.</li>
           </ul>
         </description>
         <description xml:lang="de">
           <ul>
-            <li>Flashy ist wieder auf jedem Bildschirm ganz zu sehen.</li>
-            <li>Das Bootmenü zeigt wieder den vertrauten Flashr-Stick. Aktualisiere dafür deinen Stick.</li>
+            <li>Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.</li>
+            <li>Ordne Ordner im Backup durch Ziehen, mit besseren Vorschlägen und Vorlagen.</li>
+            <li>Auswahllisten passen zur App und jeder Stick hat seinen Knopf oben.</li>
           </ul>
         </description>
         <description xml:lang="es">
           <ul>
-            <li>Flashy vuelve a verse entero en todas las pantallas.</li>
-            <li>El menú de arranque muestra otra vez el USB de Flashr de siempre. Actualiza tu USB.</li>
+            <li>Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.</li>
+            <li>Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias.</li>
+            <li>Las listas siguen el estilo de la app y cada memoria tiene su botón arriba.</li>
           </ul>
         </description>
         <description xml:lang="fr">
           <ul>
-            <li>Flashy est de nouveau entièrement visible sur chaque écran.</li>
-            <li>Le menu de démarrage affiche à nouveau la clé Flashr habituelle. Mettez votre clé à jour.</li>
+            <li>Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.</li>
+            <li>Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions.</li>
+            <li>Les listes suivent le style de l'application et chaque clé a son bouton sur le dessus.</li>
           </ul>
         </description>
         <description xml:lang="it">
           <ul>
-            <li>Flashy è di nuovo visibile per intero in ogni schermata.</li>
-            <li>Il menu di avvio mostra di nuovo la solita chiavetta Flashr. Aggiorna la tua chiavetta.</li>
+            <li>Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.</li>
+            <li>Organizza le cartelle di Backup trascinandole, con suggerimenti migliori.</li>
+            <li>Gli elenchi seguono lo stile dell'app e ogni chiavetta ha il suo pulsante in alto.</li>
           </ul>
         </description>
         <description xml:lang="nl">
           <ul>
-            <li>Flashy is weer op elk scherm helemaal te zien.</li>
-            <li>Het bootmenu toont weer de vertrouwde Flashr-stick. Werk je stick bij om dat te krijgen.</li>
+            <li>Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.</li>
+            <li>Deel mappen in Backup in door te slepen, met slimmere voorstellen en begin-indelingen.</li>
+            <li>Keuzelijsten passen bij de app en elke stick heeft zijn knopje bovenop.</li>
           </ul>
         </description>
       </release>

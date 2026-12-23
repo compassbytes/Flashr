@@ -4,7 +4,7 @@ name: Systems
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/systems.yml, tools/try_app.mjs]
+    paths: [.github/workflows/systems.yml, tools/try_app.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
 
 permissions:
   contents: read

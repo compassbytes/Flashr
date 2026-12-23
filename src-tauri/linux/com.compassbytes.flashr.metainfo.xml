@@ -75,21 +75,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.10" date="2026-12-23">
+    <release version="0.2.11" date="2026-12-23">
       <description>
         <ul>
-          <li>Flashy is fully visible again on every screen.</li>
-          <li xml:lang="nl">Flashy is weer op elk scherm helemaal te zien.</li>
-          <li xml:lang="de">Flashy ist wieder auf jedem Bildschirm ganz zu sehen.</li>
-          <li xml:lang="fr">Flashy est de nouveau entièrement visible sur chaque écran.</li>
-          <li xml:lang="es">Flashy vuelve a verse entero en todas las pantallas.</li>
-          <li xml:lang="it">Flashy è di nuovo visibile per intero in ogni schermata.</li>
-          <li>The boot menu shows the familiar Flashr stick again. Update your stick to get it.</li>
-          <li xml:lang="nl">Het bootmenu toont weer de vertrouwde Flashr-stick. Werk je stick bij om dat te krijgen.</li>
-          <li xml:lang="de">Das Bootmenü zeigt wieder den vertrauten Flashr-Stick. Aktualisiere dafür deinen Stick.</li>
-          <li xml:lang="fr">Le menu de démarrage affiche à nouveau la clé Flashr habituelle. Mettez votre clé à jour.</li>
-          <li xml:lang="es">El menú de arranque muestra otra vez el USB de Flashr de siempre. Actualiza tu USB.</li>
-          <li xml:lang="it">Il menu di avvio mostra di nuovo la solita chiavetta Flashr. Aggiorna la tua chiavetta.</li>
+          <li>Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.</li>
+          <li xml:lang="nl">Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.</li>
+          <li xml:lang="de">Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.</li>
+          <li xml:lang="fr">Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.</li>
+          <li xml:lang="es">Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.</li>
+          <li xml:lang="it">Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.</li>
+          <li>Arrange folders in Backup by dragging, with smarter suggestions and starting layouts.</li>
+          <li xml:lang="nl">Deel mappen in Backup in door te slepen, met slimmere voorstellen en begin-indelingen.</li>
+          <li xml:lang="de">Ordne Ordner im Backup durch Ziehen, mit besseren Vorschlägen und Vorlagen.</li>
+          <li xml:lang="fr">Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions.</li>
+          <li xml:lang="es">Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias.</li>
+          <li xml:lang="it">Organizza le cartelle di Backup trascinandole, con suggerimenti migliori.</li>
+          <li>Lists match the look of the app and every stick has its button on top.</li>
+          <li xml:lang="nl">Keuzelijsten passen bij de app en elke stick heeft zijn knopje bovenop.</li>
+          <li xml:lang="de">Auswahllisten passen zur App und jeder Stick hat seinen Knopf oben.</li>
+          <li xml:lang="fr">Les listes suivent le style de l'application et chaque clé a son bouton sur le dessus.</li>
+          <li xml:lang="es">Las listas siguen el estilo de la app y cada memoria tiene su botón arriba.</li>
+          <li xml:lang="it">Gli elenchi seguono lo stile dell'app e ogni chiavetta ha il suo pulsante in alto.</li>
         </ul>
       </description>
     </release>

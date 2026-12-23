@@ -3,7 +3,7 @@
 //! en defecte geheugencellen. Alles staat in één map op de stick en wordt daarna weer gewist.
 
 use serde::Serialize;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter};
@@ -12,6 +12,7 @@ use crate::builder::CHECK_CANCEL;
 
 const MB: usize = 1 << 20;
 const BLOCK: usize = 4 * MB;
+const ALIGN: usize = 4096;
 const FILE_BLOCKS: u64 = 256; // 1 GB per testbestand
 
 /// Buffer op 4096 bytes uitgelijnd: nodig om buiten de cache om te lezen (O_DIRECT / NO_BUFFERING).
@@ -19,7 +20,7 @@ pub struct Aligned { ptr: *mut u8, len: usize }
 unsafe impl Send for Aligned {}
 impl Aligned {
     pub fn new(len: usize) -> Self {
-        let l = std::alloc::Layout::from_size_align(len, 4096).unwrap();
+        let l = std::alloc::Layout::from_size_align(len, ALIGN).unwrap();
         let ptr = unsafe { std::alloc::alloc_zeroed(l) };
         assert!(!ptr.is_null());
         Aligned { ptr, len }
@@ -27,7 +28,7 @@ impl Aligned {
     pub fn buf(&mut self) -> &mut [u8] { unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) } }
 }
 impl Drop for Aligned {
-    fn drop(&mut self) { unsafe { std::alloc::dealloc(self.ptr, std::alloc::Layout::from_size_align(self.len, 4096).unwrap()) } }
+    fn drop(&mut self) { unsafe { std::alloc::dealloc(self.ptr, std::alloc::Layout::from_size_align(self.len, ALIGN).unwrap()) } }
 }
 
 /// Bestand openen om te lezen zonder de cache van het besturingssysteem (val terug op gewoon lezen).
@@ -42,9 +43,12 @@ pub fn open_direct(p: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// Uitgelijnd lezen tot de buffer vol is of het bestand op.
+/// Windows weigert buiten de cache om verder te lezen vanaf een scheve plek. Zo'n plek is altijd het einde
+/// van een bestand dat geen heel aantal blokken groot is, dus dan stoppen in plaats van nog eens vragen.
 pub fn read_full(f: &mut std::fs::File, b: &mut [u8]) -> std::io::Result<usize> {
+    if f.stream_position()? % ALIGN as u64 != 0 { return Ok(0); }
     let mut n = 0;
-    while n < b.len() {
+    while n < b.len() && n % ALIGN == 0 {
         let r = f.read(&mut b[n..])?;
         if r == 0 { break; }
         n += r;
@@ -160,4 +164,22 @@ pub fn sha256_direct_now(p: &Path, job: &crate::job::Job, on_p: &mut impl FnMut(
         if (done >> 20) % 16 == 0 { on_p(done as f64 / total as f64); }
     }
     Ok(hex::encode(h.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_back_files_of_any_size() {
+        use sha2::{Digest, Sha256};
+        let p = std::env::temp_dir().join(format!("flashr-size-{}.bin", std::process::id()));
+        for len in [0, 1, 511, 512, 513, 4096, 4097, 2 * 4096 + 512, BLOCK - 1, BLOCK, BLOCK + 3] {
+            let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+            std::fs::write(&p, &data).unwrap();
+            let got = sha256_direct_now(&p, &crate::job::Job::default(), &mut |_| {}).unwrap();
+            assert_eq!(got, hex::encode(Sha256::digest(&data)), "{len} bytes");
+        }
+        std::fs::remove_file(&p).unwrap();
+    }
 }

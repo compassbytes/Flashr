@@ -1,26 +1,32 @@
 {
   "en": [
-    "Flashy is fully visible again on every screen.",
-    "The boot menu shows the familiar Flashr stick again. Update your stick to get it."
+    "Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.",
+    "Arrange folders in Backup by dragging, with smarter suggestions and starting layouts.",
+    "Lists match the look of the app and every stick has its button on top."
   ],
   "nl": [
-    "Flashy is weer op elk scherm helemaal te zien.",
-    "Het bootmenu toont weer de vertrouwde Flashr-stick. Werk je stick bij om dat te krijgen."
+    "Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.",
+    "Deel mappen in Backup in door te slepen, met slimmere voorstellen en begin-indelingen.",
+    "Keuzelijsten passen bij de app en elke stick heeft zijn knopje bovenop."
   ],
   "de": [
-    "Flashy ist wieder auf jedem Bildschirm ganz zu sehen.",
-    "Das Bootmenü zeigt wieder den vertrauten Flashr-Stick. Aktualisiere dafür deinen Stick."
+    "Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.",
+    "Ordne Ordner im Backup durch Ziehen, mit besseren Vorschlägen und Vorlagen.",
+    "Auswahllisten passen zur App und jeder Stick hat seinen Knopf oben."
   ],
   "fr": [
-    "Flashy est de nouveau entièrement visible sur chaque écran.",
-    "Le menu de démarrage affiche à nouveau la clé Flashr habituelle. Mettez votre clé à jour."
+    "Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.",
+    "Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions.",
+    "Les listes suivent le style de l'application et chaque clé a son bouton sur le dessus."
   ],
   "es": [
-    "Flashy vuelve a verse entero en todas las pantallas.",
-    "El menú de arranque muestra otra vez el USB de Flashr de siempre. Actualiza tu USB."
+    "Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.",
+    "Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias.",
+    "Las listas siguen el estilo de la app y cada memoria tiene su botón arriba."
   ],
   "it": [
-    "Flashy è di nuovo visibile per intero in ogni schermata.",
-    "Il menu di avvio mostra di nuovo la solita chiavetta Flashr. Aggiorna la tua chiavetta."
+    "Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.",
+    "Organizza le cartelle di Backup trascinandole, con suggerimenti migliori.",
+    "Gli elenchi seguono lo stile dell'app e ogni chiavetta ha il suo pulsante in alto."
   ]
 }
