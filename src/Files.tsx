@@ -405,7 +405,7 @@ export function BackupPage() {
   const [store, setStore] = useState<{ id: string; s: Ready | null } | null>(null), [used, setUsed] = useState(0), [tick, setTick] = useState(0);
   const [setup, setSetup] = useState(false), [ask, setAsk] = useState<Node[] | "move" | null>(null), [edit, setEdit] = useState<"new" | "name" | "del" | null>(null);
   const [at, setAt] = useState<string[]>([]), [here, setHere] = useState<Entry[]>([]), [tree, setTree] = useState<string[][]>([]), [order, setOrder] = useState(false), [note, setNote] = useState(""), [err, setErr] = useState("");
-  const lx = lockText(lang), [lock, setLock] = useState<{ at: "pw" | "open" | "manage"; done?: (ok: boolean) => void } | null>(null), [count, setCount] = useState(0);
+  const lx = lockText(lang), [lock, setLock] = useState<{ at: "pw" | "open" | "manage" | "half"; done?: (ok: boolean) => void } | null>(null), [count, setCount] = useState(0);
   const load = useCallback(() => api.listDisks().then((l) => { const f = l.filter((s) => s.hasEngine); setSticks(f); setTarget((o) => f.some((s) => s.id === o) ? o : f[0]?.id ?? ""); }, () => setSticks([])), []);
   useEffect(() => { fs.places().then(setPc, (e) => setErr(String(e))); load(); }, []);
   const read = useCallback(async () => {
@@ -479,7 +479,7 @@ export function BackupPage() {
             <StickView segs={segs} color={brandOf(stick)?.color} />
             {sticks!.length > 1 ? <div className="seg fx-sticks">{sticks!.map((s) => <button key={s.id} className={s.id === target ? "on" : ""} disabled={!!run} title={s.name} onClick={() => { clear(); setTarget(s.id); setOn(new Map()); setDest({}); setEdit(null); }}>{s.name.split(" ")[0]}</button>)}</div> : <strong>{stick.name}</strong>}
             <div className="fx-state">{state ? <span className="pill ok-pill"><Icon name="save" />Backup Ready</span> : state === null && <span className="pill fx-not">{tx.notReady}</span>}{stick.freeBytes != null && <span className="muted small">{gb(stick.freeBytes)} {tx.free}</span>}</div>
-            {state && fs.canLock && <button className={"lk-btn" + (state.lock ? " " + state.lock : "")} disabled={!!run} onClick={() => setLock({ at: !state.lock ? "pw" : state.lock === "open" ? "manage" : "open" })}><Icon name="lock" /><span className="grow">{!state.lock ? lx.add : lx.on}</span>{state.lock && <small>{state.lock === "open" ? lx.open : lx.shut}</small>}<Icon name="chevron" /></button>}
+            {state && <button className={"lk-btn" + (state.lock ? " " + state.lock : "")} disabled={!!run} onClick={() => setLock({ at: !state.lock ? "pw" : state.half ? "half" : state.lock === "open" ? "manage" : "open" })}><Icon name="lock" /><span className="grow">{!state.lock ? lx.add : lx.on}</span>{state.lock && <small>{state.half ? lx.half : state.lock === "open" ? lx.open : lx.shut}</small>}<Icon name="chevron" /></button>}
             {tab === "pc" ? <>
               <div className="fx-picked">
                 {!nodes.length ? !end && <div className="fx-hint">{state?.made ? <><span className="muted small">{tx.last}</span><strong>{day(state.made, true)}</strong></> : <><strong>{tx.nothing}</strong><span className="muted small">{tx.nothingSub}</span></>}</div>

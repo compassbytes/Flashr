@@ -12,6 +12,7 @@ These files are included in the repository:
 | wimboot 2.9.0 | `src-tauri/netboot/wimboot` | GPL-2.0-or-later | https://github.com/ipxe/wimboot |
 | GNU GRUB | `src-tauri/netboot/grubx64.efi`, `core.0` | GPL-3.0-or-later | https://www.gnu.org/software/grub/, start scripts `src-tauri/netboot/early-*.cfg` |
 | webview2-com-sys, modified to load an embedded loader | `src-tauri/vendor/webview2-com-sys/` | MIT (`licenses/webview2-rs-MIT.txt`) | https://github.com/wravery/webview2-rs |
+| age, encrypts the Backup folder when you set a password | Rust crate | MIT or Apache-2.0 | https://github.com/str4d/rage |
 | Microsoft WebView2 loader 1.0.3800.47 | `src-tauri/vendor/webview2-com-sys/x64/WebView2Loader.dll` | BSD-style license (`licenses/WebView2-BSD.txt`); binary from the WebView2 SDK, signed by Microsoft | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
 | Sora font | `src/assets/brand/Sora.ttf` | SIL OFL 1.1 (`licenses/Sora-OFL.txt`) | https://github.com/sora-xor/sora-font |
 | Inter font, also converted for GRUB | `src/assets/bootmenu/inter-*.woff2`, `src-tauri/theme/*/inter-*.pf2` | SIL OFL 1.1 (`licenses/Inter-OFL.txt`) | https://github.com/rsms/inter |

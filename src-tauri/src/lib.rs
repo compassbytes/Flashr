@@ -9,6 +9,7 @@ mod tools;
 mod util;
 mod files;
 mod job;
+mod lock;
 mod windl;
 mod update;
 mod health;
@@ -313,6 +314,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            let _ = files::view_dir(app.handle()).map(|d| lock::clear(&d));
             if let Ok(d) = builder::data_dir(app.handle()) { catalog::set_cache(&d); }
             update::cleanup_old();
             update::watch(app.handle().clone());
@@ -330,9 +332,11 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![files::fs_places, files::fs_list, files::fs_info, files::fs_image, files::fs_text, files::fs_open, files::backup_state, files::backup_setup, files::backup_mkdir, files::backup_rename, files::backup_move, files::backup_delete, files::backup_run, files::backup_restore,
+        .invoke_handler(tauri::generate_handler![files::fs_places, files::fs_list, files::fs_info, files::fs_image, files::fs_text, files::fs_open, files::backup_state, files::backup_setup, files::backup_mkdir, files::backup_rename, files::backup_move, files::backup_delete, files::backup_run, files::backup_restore, files::backup_lock_key, files::backup_lock_run, files::backup_lock_password, files::backup_lock_save, files::backup_unlock, files::backup_shut,
             check_updates, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
             cancel_check, stick_status, update_stick, get_catalog, list_disks, platform, start_build, installed_items, remove_item, remove_own])
-        .run(tauri::generate_context!())
-        .expect("Flashr could not start");
+        .build(tauri::generate_context!())
+        .expect("Flashr could not start")
+        // Ontsleutelde kopieën om te bekijken blijven niet op de pc staan
+        .run(|app, e| if let tauri::RunEvent::Exit = e { let _ = files::view_dir(app).map(|d| lock::clear(&d)); });
 }

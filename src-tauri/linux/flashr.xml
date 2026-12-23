@@ -84,44 +84,44 @@
       <release version="0.2.11" date="2026-12-23">
         <description>
           <ul>
+            <li>Put a password on your Backup: files are encrypted, with a recovery key in case you forget it.</li>
             <li>Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.</li>
-            <li>Arrange folders in Backup by dragging, with smarter suggestions and starting layouts.</li>
-            <li>Lists match the look of the app and every stick has its button on top.</li>
+            <li>Arrange Backup folders by dragging, with smarter suggestions. Lists match the app, every stick has its button.</li>
           </ul>
         </description>
         <description xml:lang="de">
           <ul>
+            <li>Schütze dein Backup mit einem Passwort: Dateien werden verschlüsselt, mit Schlüssel für den Notfall.</li>
             <li>Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.</li>
-            <li>Ordne Ordner im Backup durch Ziehen, mit besseren Vorschlägen und Vorlagen.</li>
-            <li>Auswahllisten passen zur App und jeder Stick hat seinen Knopf oben.</li>
+            <li>Ordne Backup-Ordner durch Ziehen, mit besseren Vorschlägen. Auswahllisten passen zur App, jeder Stick hat seinen Knopf.</li>
           </ul>
         </description>
         <description xml:lang="es">
           <ul>
+            <li>Protege tu Backup con contraseña: los archivos se cifran, con una clave de recuperación por si la olvidas.</li>
             <li>Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.</li>
-            <li>Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias.</li>
-            <li>Las listas siguen el estilo de la app y cada memoria tiene su botón arriba.</li>
+            <li>Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias. Listas y memorias con mejor aspecto.</li>
           </ul>
         </description>
         <description xml:lang="fr">
           <ul>
+            <li>Protégez votre Backup par mot de passe : fichiers chiffrés, avec une clé de récupération en cas d'oubli.</li>
             <li>Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.</li>
-            <li>Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions.</li>
-            <li>Les listes suivent le style de l'application et chaque clé a son bouton sur le dessus.</li>
+            <li>Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions. Listes et clés USB plus soignées.</li>
           </ul>
         </description>
         <description xml:lang="it">
           <ul>
+            <li>Proteggi il tuo Backup con una password: i file vengono cifrati, con una chiave di recupero se la dimentichi.</li>
             <li>Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.</li>
-            <li>Organizza le cartelle di Backup trascinandole, con suggerimenti migliori.</li>
-            <li>Gli elenchi seguono lo stile dell'app e ogni chiavetta ha il suo pulsante in alto.</li>
+            <li>Organizza le cartelle di Backup trascinandole, con suggerimenti migliori. Elenchi e chiavette più curati.</li>
           </ul>
         </description>
         <description xml:lang="nl">
           <ul>
+            <li>Zet een wachtwoord op je Backup: bestanden worden versleuteld, met een herstelsleutel als je het vergeet.</li>
             <li>Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.</li>
-            <li>Deel mappen in Backup in door te slepen, met slimmere voorstellen en begin-indelingen.</li>
-            <li>Keuzelijsten passen bij de app en elke stick heeft zijn knopje bovenop.</li>
+            <li>Deel Backup-mappen in door te slepen, met slimmere voorstellen. Keuzelijsten passen bij de app, elke stick heeft zijn knopje.</li>
           </ul>
         </description>
       </release>

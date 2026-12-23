@@ -65,7 +65,7 @@ export async function image(path: string) {
 }
 export async function state(id: string): Promise<Ready | null> { seed(); return states[id] ? { ...states[id], from: { ...states[id].from }, path: rootOf(id), lock: locks[id]?.on ? locks[id].open ? "open" : "shut" : undefined } : null; }
 export async function setup(id: string, layout: string, dirs: string[][]) { await wait(1300); roots[rootOf(id)] ??= d("2026-12-23", {}); dirs.forEach((x) => make(id, x)); states[id] = { made: states[id]?.made ?? 0, from: states[id]?.from ?? {}, layout }; }
-export async function lockKey(id: string, pw: string) { await wait(500); const key = "AGE-SECRET-KEY-1" + Array.from(crypto.getRandomValues(new Uint8Array(58)), (b) => KEY[b % 32]).join("").toUpperCase(); locks[id] = { pw, key, on: false, open: true }; return key; }
+export async function lockKey(id: string, pw: string) { await wait(500); const key = "AGE-SECRET-KEY-PQ-1" + Array.from(crypto.getRandomValues(new Uint8Array(58)), (b) => KEY[b % 32]).join("").toUpperCase(); locks[id] = { pw, key, on: false, open: true }; return key; }
 export async function lockRun(id: string, on: boolean, step: (s: Step) => void) { for (let i = 1; i <= 30; i++) { await wait(60); step({ step: "copy", progress: i / 30, name: "" }); } if (on) locks[id].on = true; else delete locks[id]; }
 export async function unlock(id: string, secret: string, isKey: boolean) { await wait(500); const l = locks[id], ok = isKey ? secret.toUpperCase() === l.key : secret === l.pw; if (ok) l.open = true; return ok; }
 export async function shut(id: string) { locks[id].open = false; }
