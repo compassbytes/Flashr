@@ -27,6 +27,9 @@ static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!
 static GRUB_PXE: &[u8] = include_bytes!("../netboot/core.0");
 static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
 
+/// Stap: GRUB is verstuurd, maar vroeg zelf nog niets op.
+const GRUB_SENT: &str = "GRUB downloaded";
+
 /// Na zoveel stilte (geen verzoeken, geen lopende overdracht) meldt de server een item als "ongebruikt".
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
@@ -96,6 +99,10 @@ struct Srv {
     gstage: Mutex<HashMap<String, &'static str>>,
     /// Aantal keer dat het grafische menu op een pc mislukte (1e keer: opnieuw met veilige schermstand).
     gfail: Mutex<HashMap<String, u8>>,
+    /// Pc's die één keer herstartten terwijl het menu op het scherm leek te staan; een tweede keer telt als mislukt.
+    gshown: Mutex<std::collections::HashSet<String>>,
+    /// Pc's waarop GRUB na een minuut nog geen menu ophaalde (zie diag_watch).
+    gslow: Mutex<std::collections::HashSet<String>>,
     /// Diagnose: aanbod per MAC (tijd), opstartbestand per IP (tijd, UEFI) en laatste TFTP-verzoek.
     offered: Mutex<HashMap<String, Instant>>,
     bootfile: Mutex<HashMap<String, (Instant, bool)>>,
@@ -126,7 +133,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
     });
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
@@ -318,6 +325,12 @@ fn dhcp_opts(mut b: &[u8]) -> HashMap<u8, Vec<u8>> {
 
 // ---------- TFTP ----------
 
+/// iPXE draait: deze pc hangt niet op het opstartbestand. De router kan iPXE een ander adres geven dan
+/// de BIOS had; staat er precies één UEFI/BIOS-download open, dan is dat dezelfde pc.
+fn menu_loaded(b: &mut HashMap<String, (Instant, bool)>, ip: &str) {
+    if b.remove(ip).is_none() && b.len() == 1 { b.clear(); }
+}
+
 fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
     match name.trim_start_matches('/') {
         "grub/menu.cfg" => Some(grub_menu(s, peer).into_bytes()),
@@ -363,7 +376,7 @@ fn tftp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr) {
             };
             let fip = from.ip().to_string();
             *s2.last_tftp.lock().unwrap() = Some(Instant::now());
-            if name.contains("flashr.ipxe") || name.contains("flashr-sb.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); s2.bootfile.lock().unwrap().remove(&fip); }
+            if name.contains("flashr.ipxe") || name.contains("flashr-sb.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); menu_loaded(&mut s2.bootfile.lock().unwrap(), &fip); }
             else if name.ends_with(".efi") || name.ends_with(".kpxe") { if name.ends_with(".efi") { *s2.last_efi.lock().unwrap() = Some(Instant::now()); } s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
             let mut ab = [0u8; 64];
             if want_blk || want_tsize {
@@ -728,6 +741,19 @@ fn diag_watch(s: Arc<Srv>) {
         for mac in gone {
             s.log(format!("PC {mac} asked for network boot but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
         }
+        // GRUB verstuurd, maar na een minuut geen menu opgehaald: hij hangt. Volgende start krijgt het tekstmenu.
+        let mut hung = vec![];
+        { let st = s.gstage.lock().unwrap();
+          s.gtry.lock().unwrap().retain(|ip, t| { let h = t.elapsed() > Duration::from_secs(60) && st.get(ip) == Some(&GRUB_SENT); if h { hung.push(ip.clone()); } !h }); }
+        for ip in hung {
+            if s.opts.lock().unwrap().styles.get(&ip).map(|x| x == "gfx").unwrap_or(false) {
+                s.log(format!("{ip}: the graphical menu does not start on this PC. Set Menu to Text or Auto for it under PCs, then restart it."));
+                continue;
+            }
+            s.gslow.lock().unwrap().insert(ip.clone());
+            s.textonly.lock().unwrap().insert(ip.clone());
+            s.log(format!("{ip}: the graphical menu does not start on this PC. Restart it from the network: it now gets the simple text menu."));
+        }
         let mut stuck = vec![];
         s.bootfile.lock().unwrap().retain(|ip, (t, efi)| { if t.elapsed() < Duration::from_secs(30) { return true; } stuck.push((ip.clone(), *efi)); false });
         for (ip, efi) in stuck {
@@ -814,14 +840,16 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "first.ipxe" { return send_bytes(c, "text/plain", first_script(s, peer).as_bytes(), head); }
     if (p == "grub/grubx64.efi" || p == "grub/core.0") && !head { s.log(format!("{peer} is loading the graphical menu")); s.gtry.lock().unwrap().insert(peer.to_string(), Instant::now()); }
     if !head && p.starts_with("grub/") {
-        let st: Option<&'static str> = if p == "grub/grubx64.efi" || p == "grub/core.0" { Some("GRUB downloaded") } else if p == "grub/menu.cfg" { Some("menu list loaded") }
+        let st: Option<&'static str> = if p == "grub/grubx64.efi" || p == "grub/core.0" { Some(GRUB_SENT) } else if p == "grub/menu.cfg" { Some("menu list loaded") }
             else if p.ends_with(".pf2") { Some("fonts loaded") } else if p == "grub/stage/gfx" { Some("screen mode set") } else if p == "grub/theme/theme.txt" { Some("look loaded") } else if p.contains("/icons/") { Some("menu on screen") } else { None };
         if let Some(st) = st {
             let old = s.gstage.lock().unwrap().insert(peer.to_string(), st);
             if st == "menu on screen" && old != Some(st) { s.log(format!("{peer}: the graphical menu is on screen")); }
         }
     }
-    if p.starts_with("pick/") { s.gtry.lock().unwrap().remove(peer); }
+    // Toch nog op gang gekomen: dan was het alleen traag
+    if p == "grub/menu.cfg" && !head && s.gslow.lock().unwrap().remove(peer) { s.textonly.lock().unwrap().remove(peer); }
+    if p.starts_with("pick/") { s.gtry.lock().unwrap().remove(peer); s.gshown.lock().unwrap().remove(peer); }
     if p == "pick/restart" { return send_bytes(c, "text/plain", b"Restarting...\n", head); }
     if p == "grub/stage/gfx" { return send_bytes(c, "text/plain", b"", head); }
     if p == "grub/menu.cfg" && !head { s.log(format!("{peer} got the menu, loading the look")); }
@@ -1063,13 +1091,17 @@ fn first_script(s: &Srv, peer: &str) -> String {
     // Secure Boot aan: GRUB is niet ondertekend, dus meteen het tekstmenu.
     if s.sb.lock().unwrap().contains(peer) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
     // Faalde het grafische menu op deze pc (terug bij het begin zonder keuze)? Dan voortaan het tekstmenu.
+    // Stond het menu al op het scherm, dan herstartte iemand de pc waarschijnlijk zelf: dat telt de eerste keer niet
+    // als mislukt. De tweede keer wel, want GRUB kan ook na het eerste icoon nog vastlopen.
+    let back = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
     let shown = s.gstage.lock().unwrap().get(peer) == Some(&"menu on screen");
-    // Stond het menu al op het scherm, dan herstartte iemand de pc zelf: dat telt niet als mislukt.
-    let failed = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false) && !shown;
+    let failed = back && (!shown || !s.gshown.lock().unwrap().insert(peer.to_string()));
     let style = s.opts.lock().unwrap().styles.get(peer).cloned().unwrap_or_default();
     if failed {
         let stage = s.gstage.lock().unwrap().get(peer).copied().unwrap_or("GRUB not started");
         let n = { let mut g = s.gfail.lock().unwrap(); let e = g.entry(peer.to_string()).or_insert(0); *e = e.saturating_add(1); *e };
+        // GRUB haalde het menu nooit op: een andere schermstand helpt dan niet, dus meteen het tekstmenu.
+        let n = if stage == GRUB_SENT { 2 } else { n };
         let next = if style == "gfx" || n == 1 { ". Trying again with a safe screen mode" } else { ". It gets the simple text menu" };
         s.log(format!("{peer}: the graphical menu did not work on this PC (last step: {stage}){next}"));
         if style != "gfx" && n >= 2 { s.textonly.lock().unwrap().insert(peer.to_string()); }
@@ -1366,5 +1398,22 @@ mod lx {
         for mp in s.mounted.lock().unwrap().drain(..) { let _ = run("umount", &[&mp]); let _ = std::fs::remove_dir(&mp); }
         if USER.swap(false, std::sync::atomic::Ordering::SeqCst) { let _ = run("userdel", &["flashrnet"]); }
         let _ = std::fs::remove_dir_all(format!("{BASE}/smb"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn boot_file_warning_follows_address_change() {
+        let e = || (Instant::now(), true);
+        let mut m = HashMap::from([("192.168.1.88".to_string(), e())]);
+        menu_loaded(&mut m, "192.168.1.44");
+        assert!(m.is_empty());
+        let mut m = HashMap::from([("a".to_string(), e()), ("b".to_string(), e())]);
+        menu_loaded(&mut m, "c");
+        assert_eq!(m.len(), 2);
+        menu_loaded(&mut m, "a");
+        assert!(m.contains_key("b") && m.len() == 1);
     }
 }
