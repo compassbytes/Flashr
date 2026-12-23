@@ -19,18 +19,19 @@ write_grub() {
   st=$(sed -n 's/.*"style": *"\([a-z]*\)".*/\1/p' /stick/flashr.json 2>/dev/null | head -n 1)
   case "$st" in dark|navy) st=dark;; *) st=light;; esac
   cp /lib/flashr/grub/*.pf2 $W/theme/nb/
+  [ -f $GT/netbadge.png ] || cp /lib/flashr/grub/netbadge*.png $W/theme/ # thema van voor 0.2.13
   cp /lib/flashr/grub/core.0 $W/core.0; cp /lib/flashr/grub/ipxe.lkrn /srv/www/ipxe.lkrn
   sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' \
-      -e 's/left = 82% top = 88%+1/left = 56% top = 88%+1/' $GT/theme.txt > $W/theme/theme.txt
+      -e 's/left = 82% top = 88%+1/left = 82% top = 16%+4/' $GT/theme.txt > $W/theme/theme.txt
   # Kleuren uit het thema van de stick, zodat ook een skin klopt. Rechtsonder staat het adres van de server.
   mc=$(sed -n 's/.*@VTOY_HOTKEY_TIP@" color = "#\([0-9A-Fa-f]*\)".*/\1/p' $GT/theme.txt | head -n 1); [ -n "$mc" ] || case $st in dark) mc=A5ABB5;; *) mc=566176;; esac
   ic=$(sed -n 's/^ *item_color = "#\([0-9A-Fa-f]*\)".*/\1/p' $GT/theme.txt | head -n 1)
-  echo "+ label { left = 68% top = 87%+9 width = 26% height = 34 text = \"Network Boot - @SRV@\" color = \"#${ic:-$mc}\" font = \"Inter SemiBold Regular 24\" align = \"right\" }" >> $W/theme/theme.txt
   echo "+ label { left = 28%+17 top = 16% width = 50% height = 30 text = \"Everything on this stick, over the network.\" color = \"#$mc\" font = \"Inter Regular 24\" align = \"left\" }" >> $W/theme/theme.txt
   sed -e 's/Inter Regular 24/Inter Regular 16/g' -e 's/Inter SemiBold Regular 24/Inter SemiBold Regular 16/g' -e 's/Inter Regular 18/Inter Regular 13/g' \
       -e 's/item_height = 74/item_height = 44/' -e 's/item_spacing = 10/item_spacing = 6/' \
       -e 's/icon_width = 52/icon_width = 30/' -e 's/icon_height = 52/icon_height = 30/' -e 's/item_icon_space = 22/item_icon_space = 12/' \
       -e 's/height = 34/height = 22/' $W/theme/theme.txt > $W/theme/safe.txt
+  echo "${ic:-$mc}" > /run/gfx-ink
   {
     echo 'set srv=@SRV@'; echo 'export srv'; echo 'set root=http,$srv'
     echo 'insmod all_video'; echo 'insmod gfxterm'; echo 'insmod png'
@@ -63,11 +64,21 @@ write_grub() {
     -e 's/{ if \[ "$grub_platform.*; exit }/{ flashrpick local; exit }/' -e 's/{ reboot }/{ flashrpick restart; exit }/' > /run/menu-efi.body
   echo "gfx: graphical menu ready ($st)" >> /run/flashr.log
 }
+# Rechtsonder: netbadge.png (icoon en "Network Boot") met het adres ernaast, zelfde als net_badge in netd.rs.
+# $1-$3 = breedte van een 1, een punt en een ander cijfer; $4 $5 = plaatje, $6 = tussenruimte, $7 = letter, $8 = top, $9 = hoogte, $10 = bestand
+net_badge() {
+  o=$(echo "$IP" | tr -cd 1 | wc -c); p=$(echo "$IP" | tr -cd . | wc -c); a=$(printf %s "$IP" | wc -c)
+  t=$((o * $1 + p * $2 + (a - o - p) * $3))
+  echo "+ image { left = 94%-$((t + $6 + $4)) top = 87%+$8 width = $4 height = $5 file = \"${10}\" }"
+  echo "+ label { left = 94%-$t top = 87%+9 width = $((t + 4)) height = $9 text = \"$IP\" color = \"#$(cat /run/gfx-ink)\" font = \"Inter SemiBold Regular $7\" align = \"left\" }"
+}
 # Bij het starten van de diensten: serveradres invullen (ook in GRUB zelf, vaste plek van 24 tekens)
 gfx_start() {
   echo "S=$IP" > /run/srv
   [ -f /srv/www/grub/menu.cfg ] || return 0
-  sed -i "s/@SRV@/$IP/g" /srv/www/grub/menu.cfg /srv/www/grub/theme/theme.txt /srv/www/grub/theme/safe.txt
+  sed -i "s/@SRV@/$IP/g" /srv/www/grub/menu.cfg
+  net_badge 10 8 16 212 40 14 24 4 34 netbadge.png >> /srv/www/grub/theme/theme.txt
+  net_badge 7 5 11 148 28 10 16 5 22 netbadge-small.png >> /srv/www/grub/theme/safe.txt
   cp /srv/www/grub/menu.cfg /srv/tftp/grub/menu.cfg
   efi_menu theme.txt /run/menu.efi; efi_menu safe.txt /run/menu-safe.efi
 }

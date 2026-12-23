@@ -12,12 +12,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 THEME, NETBOOT, LOOKS = ROOT / "src-tauri/theme", ROOT / "src-tauri/netboot", ROOT / "src/assets/skins"
 CHROME = sys.argv[1] if len(sys.argv) > 1 else "google-chrome"
 BLUE = (11, 99, 229)
+INTER = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"  # Debian/Ubuntu: fonts-inter
 # folder, text, muted text, card, card edge, version chip, scrollbar track and thumb, accent
 STYLES = {
     "light": ("flashr", "#0A1020", "#566176", "#FFFFFF", "#E1E7EF", "#116A45", "#E8EDF4", "#B9C7DB", "#0B63E5"),
@@ -149,6 +150,24 @@ def nine_slice(out, prefix, size, radius, fill, edge=None):
             big.crop((x * s, y * s, x * s + s, y * s + s)).save(out / f"{prefix}_{name}.png")
 
 
+def badge(out, color=BLUE, shape="flow"):
+    """Netboot only: "Network Boot" with a network icon in the colour of the selected row. The address goes next to it.
+    The size is also in netd.rs (net_badge) and in netboot-image/rootfs/lib/flashr/gfx.sh."""
+    w, h, k = 212, 40, 4
+    big = Image.new("RGBA", (w * k, h * k), (*color, 0))
+    d = ImageDraw.Draw(big)
+    d.rounded_rectangle([0, 0, w * k - 1, h * k - 1], radius=(5 if shape in ("cut", "pixel") else h // 2) * k, fill=color)
+    white = (255, 255, 255, 255)
+    for x, y, x2, y2 in ((26, 15, 28, 20), (18, 19, 36, 21), (18, 19, 20, 25), (34, 19, 36, 25)):
+        d.rectangle([x * k, y * k, x2 * k - 1, y2 * k - 1], fill=white)
+    for x, y in ((22, 9), (14, 24), (30, 24)):
+        d.rounded_rectangle([x * k, y * k, (x + 10) * k - 1, (y + 8) * k - 1], radius=2 * k, fill=white)
+    d.text((52 * k, h * k / 2), "Network Boot", font=ImageFont.truetype(INTER, 22 * k), fill=white, anchor="lm")
+    big.resize((w, h), Image.LANCZOS).save(out / "netbadge.png")
+    # GRUB does not scale an image component: a small one for the safe screen mode
+    big.resize((148, 28), Image.LANCZOS).save(out / "netbadge-small.png")
+
+
 def boxes(out, card, line, track, thumb):
     nine_slice(out, "scrollbar_frame", 3, 3, rgb(track))
     nine_slice(out, "scrollbar_thumb", 3, 3, rgb(thumb))
@@ -161,6 +180,7 @@ for style, (folder, ink, mute, card, line, chip, track, thumb, accent) in STYLES
     out = THEME / folder
     shot(style, out / "background.png")
     selection(out)
+    badge(out)
     boxes(out, card, line, track, thumb)
     (out / "theme.txt").write_text(TXT.format(style=style, ink=ink, mute=mute, card=card, chip=chip, accent=accent), encoding="utf-8")
 if ONLY == [*STYLES, *SKINS]:
@@ -179,6 +199,7 @@ for name, s in SKINS.items():
     # Netboot has a wider version chip: only that piece, put in place by the app (NET_CHIP in builder.rs)
     picture(name + "-net").crop((1524, 72, 1840, 128)).save(out / "netchip.webp", lossless=True)
     selection(out, rgb(s["sel"]), s["shape"])
+    badge(out, rgb(s["sel"]), s["shape"])
     boxes(out, s["card"], s["line"], s["track"], s["thumb"])
     (out / "theme.txt").write_text(TXT.format(style=name, ink=s["ink"], mute=s["mute"], card=s["card"], chip=s["chipText"], accent=s["accent"]), encoding="utf-8")
     (out / "skin.json").write_text(json.dumps({"base": s["base"], "mute": s["mute"]}) + "\n", encoding="utf-8")

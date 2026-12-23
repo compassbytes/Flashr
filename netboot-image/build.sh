@@ -32,7 +32,7 @@ N=$S/../src-tauri/netboot
 cp $N/undionly.kpxe $N/ipxe.efi $N/snponly.efi $R/lib/flashr/ipxe/
 mkdir -p $R/lib/flashr/ipxe/sb; cp $N/sb/shimx64.efi $R/lib/flashr/ipxe/sb/snponly-shim.efi; cp $N/sb/snponly.efi $R/lib/flashr/ipxe/sb/
 mkdir -p $R/lib/flashr/grub
-cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $R/lib/flashr/grub/
+cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/netbadge*.png $R/lib/flashr/grub/
 # UEFI: GRUB zonder netwerk; roomoff = plek waar gfx.sh het hele menu (tar) in zet
 gunzip -c $N/grubmenu.efi.gz > $R/lib/flashr/grub/grubmenu.efi
 grep -obUa FLASHRMENUDISK__ $R/lib/flashr/grub/grubmenu.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/roomoff

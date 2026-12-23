@@ -886,7 +886,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some((n, old)) = p.strip_prefix("boot/").and_then(|x| { let (a, b) = x.split_once('/').unwrap_or((x, "")); Some((a.parse::<usize>().ok()?, b.parse::<u32>().ok())) }) {
         // Wachtscherm: pas antwoorden als het percentage verandert (hooguit 10 s), zo knippert en schuift er niets.
         let t = Instant::now();
-        while old.is_some() && !head && t.elapsed() < Duration::from_secs(10) && s.items.lock().unwrap().get(n).and_then(|x| wait_step(&x.st)) == old { std::thread::sleep(Duration::from_millis(250)); } return send_bytes(c, "text/plain", boot_script(s, n, peer).as_bytes(), head); }
+        while old.is_some() && !head && t.elapsed() < Duration::from_secs(10) && s.items.lock().unwrap().get(n).and_then(|x| wait_step(&x.st)) == old { std::thread::sleep(Duration::from_millis(250)); } return send_bytes(c, "text/plain", boot_script(s, n, peer, old).as_bytes(), head); }
     if let Some(rest) = p.strip_prefix("w/") {
         let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
         let n: usize = n.parse().unwrap_or(usize::MAX);
@@ -1056,12 +1056,15 @@ fn wait_step(st: &St) -> Option<u32> {
     match st { St::Down(p) => Some((p * 100.0).clamp(0.0, 100.0).round() as u32), St::Checking => Some(101), _ => None }
 }
 
-fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
+/// `old`: stand die deze pc al op het wachtscherm heeft staan.
+fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
     let srv = s.srv();
     let back = format!(":back\nchain --replace http://{srv}/menu.ipxe\n");
     let fail = format!(":failed\necho\necho Starting failed. Press a key to go back to the menu.\nprompt\n{back}");
-    // Scherm opnieuw opbouwen: anders schuift de tekst elke ronde verder over het beeld.
-    let fresh = screen(s);
+    // Eerste keer: het scherm opbouwen. Daarna alleen de tekst overschrijven (ANSI: wissen en/of naar linksboven),
+    // want opnieuw opbouwen geeft op echte pc's elke keer een zwarte flits.
+    let ansi = |code: &str| format!("set esc:hex 1b\ncpair --foreground 0 --background 9 0 ||\necho -n {code}\n");
+    let fresh = if old.is_some() { ansi("${esc:string}[2J${esc:string}[H") } else { screen(s) };
     // Losse scripts eerst uit het geheugen, die komen anders in de initrd.
     let clean_up = format!("imgfree autoexec.ipxe ||\n{fresh}");
     let mut it = s.items.lock().unwrap();
@@ -1078,7 +1081,8 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.efi || goto failed\ngo
 chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ngoto back\n{}",
             fail.replace("echo Starting failed.", &format!("echo Starting failed. This needs internet.{sb}")));
     }
-    let wait = |step: u32, msg: String| format!("#!ipxe\n{fresh}echo {msg}\necho\necho It starts by itself. Ctrl+C = back to the menu\necho\nsleep 1 || goto back\ncpair --foreground 7 --background 9 0 ||\nchain --replace http://{srv}/boot/{n}/{step} || goto back\n{back}");
+    let same = old.is_some_and(|o| o <= 100);
+    let wait = |step: u32, msg: String| format!("#!ipxe\n{}echo {msg}\necho\necho It starts by itself. Ctrl+C = back to the menu\necho\nsleep 1 || goto back\ncpair --foreground 7 --background 9 0 ||\nchain --replace http://{srv}/boot/{n}/{step} || goto back\n{back}", if same && step <= 100 { ansi("${esc:string}[H") } else { fresh.clone() });
     match &x.st {
         St::Ready(r) => {
             drop_log(s, format!("{peer} starts {}", x.c.name));
@@ -1263,15 +1267,23 @@ fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
 }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
-/// Stickthema voor het netwerk: rechtsonder "Network Boot - IP", en in de veilige schermstand kleiner.
+/// Rechtsonder: netbadge.png (icoon en "Network Boot", 212x40, veilige stand 148x28, zie tools/build_theme.py) met het adres ernaast.
+/// GRUB kan een plaatje niet naast rechts uitgelijnde tekst zetten, dus de breedte van het adres wordt hier geteld.
+fn net_badge(ip: &str, ink: &str, safe: bool) -> String {
+    let (one, dot, digit, w, h, gap, font) = if safe { (7, 5, 11, 148, 28, 10, 16) } else { (10, 8, 16, 212, 40, 14, 24) };
+    let text: i32 = ip.chars().map(|c| match c { '1' => one, '.' => dot, _ => digit }).sum();
+    let (left, top) = (text + gap + w, if safe { 5 } else { 4 });
+    format!("\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"netbadge{}.png\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n", if safe { "-small" } else { "" }, text + 4, if safe { 22 } else { 34 })
+}
+
+/// Stickthema voor het netwerk: rechtsonder "Network Boot" met het adres, en in de veilige schermstand kleiner.
 fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
     let safe = safe_gfx(s, peer);
     let ink = txt.split("item_color = \"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("#0A1020").to_string();
     let mut t = txt.replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back").replace("@VTOY_MEM_DISK@", "")
         .replace("@FLASHR_VERSION@", env!("CARGO_PKG_VERSION"))
-        // Aftellen schuift naar links, want rechtsonder staat het adres
-        .replace("left = 82% top = 88%+1", "left = 56% top = 88%+1")
-        + &format!("\n+ label {{ left = 68% top = 87%+9 width = 26% height = 34 text = \"Network Boot - {}\" color = \"{ink}\" font = \"Inter SemiBold Regular 24\" align = \"right\" }}\n", s.cfg.ip);
+        // Aftellen gaat naar rechtsboven in de kaart, want rechtsonder staat het adres
+        .replace("left = 82% top = 88%+1", "left = 82% top = 16%+4");
     if safe {
         for (a, b) in [("Inter Regular 24", "Inter Regular 16"), ("Inter SemiBold Regular 24", "Inter SemiBold Regular 16"), ("Inter Regular 18", "Inter Regular 13"),
             ("item_height = 74", "item_height = 44"), ("item_spacing = 10", "item_spacing = 6"),
@@ -1279,6 +1291,7 @@ fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
             t = t.replace(a, b);
         }
     }
+    t += &net_badge(&s.cfg.ip.to_string(), &ink, safe);
     // Het netwerkmenu heeft geen tips per regel: vaste ondertitel op die plek
     let mute = look(s).mute;
     t + &format!("\n+ label {{ left = 28%+17 top = 16% width = 50% height = 30 text = \"Everything this Flashr server offers.\" color = \"{mute}\" font = \"Inter Regular {}\" align = \"left\" }}\n", if safe { 13 } else { 24 })
