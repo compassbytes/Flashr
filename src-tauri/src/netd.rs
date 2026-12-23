@@ -20,7 +20,7 @@ static SB_IPXE: &[u8] = include_bytes!("../netboot/sb/snponly.efi");
 static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
 static BG: &[u8] = include_bytes!("../netboot/bg.png");
 static GRUB_EFI: &[u8] = include_bytes!("../netboot/grubx64.efi");
-static GRUB_BG: [&[u8]; 3] = [include_bytes!("../netboot/grub-bg-light.png"), include_bytes!("../netboot/grub-bg-dark.png"), include_bytes!("../netboot/grub-bg-navy.png")];
+static GRUB_BG: [&[u8]; 2] = [include_bytes!("../netboot/grub-bg-light.png"), include_bytes!("../netboot/grub-bg-dark.png")];
 /// Kleinere letters voor de veilige schermstand (1024x768).
 static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!("../netboot/fonts/inter-regular-16.pf2")),
     ("inter-semibold-16.pf2", include_bytes!("../netboot/fonts/inter-semibold-16.pf2")), ("inter-regular-13.pf2", include_bytes!("../netboot/fonts/inter-regular-13.pf2"))];
@@ -53,7 +53,7 @@ struct Opts {
     #[serde(default)] autos: HashMap<String, usize>,
     /// Per pc (IP) het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
     #[serde(default)] styles: HashMap<String, String>,
-    /// Uiterlijk van het grafische menu: "light", "dark" (grafiet) of "navy", zoals op een stick.
+    /// Uiterlijk van het grafische menu: "light", "dark" of een skin, zoals op een stick.
     #[serde(default)] look: String,
 }
 #[derive(Deserialize, Clone)]
@@ -1121,7 +1121,7 @@ fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
     let name = s.opts.lock().unwrap().look.clone();
     let mut last = LAST.lock().unwrap();
     if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
-    let plain = GRUB_BG[match name.as_str() { "dark" => 1, "navy" => 2, _ => 0 }];
+    let plain = GRUB_BG[usize::from(crate::builder::base_style(&name) == "dark")];
     let png = std::sync::Arc::new(crate::builder::look(&name).background(true).and_then(|r| r.ok()).unwrap_or_else(|| plain.to_vec()));
     *last = Some((name, png.clone()));
     png

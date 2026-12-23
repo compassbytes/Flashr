@@ -212,7 +212,7 @@ export async function outdatedItems(diskId: string): Promise<Outdated[]> {
 export type StickStatus = { engine: string | null; engineLatest: string; theme: string | null; themeLatest: string; style?: BootStyle };
 /** Uiterlijk van het bootmenu: de drie stijlen van Flashr zelf en de skins (tools/boot-background/skins.js). */
 export const LOOK_GROUPS = {
-  flashr: ["light", "dark", "navy"],
+  flashr: ["light", "dark"],
   season: ["christmas", "newyear", "valentine", "blossom", "summer", "holland", "autumn", "halloween"],
   nature: ["aurora", "mountains", "ocean", "space"],
   play: ["retro", "party", "synthwave", "city", "matrix", "circuit", "blueprint", "carbon"],

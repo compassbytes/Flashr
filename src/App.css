@@ -10,7 +10,7 @@ html:root:root {
   -webkit-font-smoothing: antialiased; background: transparent;
 }
 html:root:root[data-theme="dark"] {
-  /* Donker = Grafiet: neutraal donkergrijs (besluit gebruiker 18 dec), blauw alleen als accent */
+  /* Donker: neutraal donkergrijs (besluit gebruiker 18 dec), blauw alleen als accent */
   --win: #1e1f22; --bg: #151618; --fill: #2a2c30; --line: #34363b;
   --text: #eef0f3; --soft: #c6c9cf; --muted: #9a9ea6; --blue: #3d8bff; --blue-soft: #1f2a3d; --ok-soft: #17302a;
 }

@@ -22,7 +22,6 @@ BLUE = (11, 99, 229)
 STYLES = {
     "light": ("flashr", "#0A1020", "#566176", "#FFFFFF", "#E1E7EF", "#116A45", "#E8EDF4", "#B9C7DB", "#0B63E5"),
     "dark": ("flashr-dark", "#EEF0F3", "#A5ABB5", "#1E1F22", "#34363B", "#6FDCAE", "#2A2C30", "#5A5E66", "#77AEFF"),
-    "navy": ("flashr-navy", "#FFFFFF", "#A9BBD8", "#06224F", "#1C3A6B", "#7FE3C0", "#0C2D63", "#3A66A8", "#77AEFF"),
 }
 # The first object in skins.js is plain JSON
 SKINS = json.JSONDecoder().raw_decode((ROOT / "tools/boot-background/skins.js").read_text(encoding="utf-8").split("const SKINS = ", 1)[1])[0]

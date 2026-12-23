@@ -11,7 +11,6 @@ import word from "./assets/brand/word-dark.svg";
 import notes from "../release-notes.json";
 import lookLight from "./assets/bootmenu/look-light.webp";
 import lookDark from "./assets/bootmenu/look-dark.webp";
-import lookNavy from "./assets/bootmenu/look-navy.webp";
 import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
@@ -2202,9 +2201,9 @@ function StickIcon({ disk, size = 64 }: { disk: UsbDisk; size?: number }) {
 }
 
 const SKIN_IMG = import.meta.glob("./assets/skins/*.webp", { eager: true, import: "default" }) as Record<string, string>;
-const lookImg = (b: api.BootStyle) => ({ light: lookLight, dark: lookDark, navy: lookNavy } as Record<string, string>)[b] ?? SKIN_IMG[`./assets/skins/${b}.webp`];
-const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle): string => ({ light: t.bsLight, dark: t.bsDark, navy: t.bsNavy, ...t.skin })[b] ?? b;
-const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN, navy: t.bsNavyN } as Record<string, string>)[b] ?? bsName(t, b);
+const lookImg = (b: api.BootStyle) => ({ light: lookLight, dark: lookDark } as Record<string, string>)[b] ?? SKIN_IMG[`./assets/skins/${b}.webp`];
+const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle): string => ({ light: t.bsLight, dark: t.bsDark, ...t.skin })[b] ?? b;
+const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN } as Record<string, string>)[b] ?? bsName(t, b);
 
 /** Uiterlijk van het bootmenu kiezen: de gekozen stijl met voorbeeld, en een venster met alle skins. */
 function LookPicker({ value, set, tiles, disabled }: { value: api.BootStyle; set: (b: api.BootStyle) => void; tiles?: boolean; disabled?: boolean }) {
@@ -3515,6 +3514,7 @@ const nbPrefs = (): NbPrefs => {
   let v: NbPrefs; try { v = { ...NB_DEF, ...JSON.parse(localStorage.getItem("flashr-nb") ?? "{}") }; } catch { v = { ...NB_DEF }; }
   // Windows 10/11 in de taal van de app staan standaard in het menu (ook bij oude instellingen zonder Windows)
   if (!v.winSet && v.win.length === 0) { const l = NB_WIN_LANG[(localStorage.getItem("flashr-lang") ?? "en").slice(0, 2)] ?? "English International"; v.win = [{ product: "win11", lang: l }, { product: "win10", lang: l }]; }
+  if ((v.look as string) === "navy") v.look = "dark"; // navy bestond tot 0.2.5
   v.winSet = true;
   return v;
 };

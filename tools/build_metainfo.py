@@ -29,7 +29,7 @@ POINTS = [
     {"en": "Linux, Windows, server and rescue systems on one stick, plus your own ISO files", "nl": "Linux, Windows, server- en hulpsystemen op één stick, plus je eigen ISO-bestanden"},
     {"en": "Check, clone, wipe and update your sticks", "nl": "Sticks controleren, klonen, wissen en bijwerken"},
     {"en": "Start other PCs over your own network, without a stick", "nl": "Andere pc's opstarten via je eigen netwerk, zonder stick"},
-    {"en": "Boot menu in Light, Graphite or Navy", "nl": "Bootmenu in Licht, Grafiet of Navy"},
+    {"en": "Boot menu in light or dark, or with one of 20 skins", "nl": "Bootmenu in licht of donker, of met een van de 20 skins"},
 ]
 SHOTS = [
     ("home", {"en": "Your sticks at a glance", "nl": "Je sticks in één overzicht"}),

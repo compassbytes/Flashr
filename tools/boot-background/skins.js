@@ -18,7 +18,7 @@ const SKINS = {
   "synthwave": { "base": "dark", "ink": "#FFEAF5", "mute": "#C5B0CC", "card": "#120E26", "line": "#5A2458", "soft": "#241A3E", "chip": "#401238", "chipText": "#FFB38A", "dot": "#FF8A5C", "track": "#241A3E", "thumb": "#B53A7C", "accent": "#FFB38A", "sel": "#CE2A74", "shape": "cut", "font": "Orbitron", "see": 0.05 },
   "matrix": { "base": "dark", "ink": "#B9FFCF", "mute": "#68C288", "card": "#030A05", "line": "#14502A", "soft": "#0A2213", "chip": "#0B3319", "chipText": "#7DFFA8", "dot": "#2BE86B", "track": "#0A2213", "thumb": "#1E8A45", "accent": "#7DFFA8", "sel": "#0C7034", "shape": "pixel", "font": "Mono", "see": 0.15 },
   "circuit": { "base": "dark", "ink": "#F2FFF4", "mute": "#A9CDB4", "card": "#0A2A1C", "line": "#2C6B48", "soft": "#12402B", "chip": "#3B3310", "chipText": "#FFDF8A", "dot": "#F2C14E", "track": "#12402B", "thumb": "#A98A35", "accent": "#FFDF8A", "sel": "#86640F", "shape": "cut", "font": "Chakra", "see": 0.12 },
-  "blueprint": { "base": "dark", "ink": "#FFFFFF", "mute": "#B8D2EE", "card": "#1B4B80", "line": "#7FB0E0", "soft": "#28609C", "chip": "#2A6AA8", "chipText": "#FFFFFF", "dot": "#FFFFFF", "track": "#28609C", "thumb": "#9CC4EC", "accent": "#FFE08A", "sel": "#0C2F57", "shape": "pixel", "font": "Draft", "see": 0.1 },
+  "blueprint": { "base": "dark", "by": "#7CC4FF", "ink": "#FFFFFF", "mute": "#B8D2EE", "card": "#1B4B80", "line": "#7FB0E0", "soft": "#28609C", "chip": "#2A6AA8", "chipText": "#FFFFFF", "dot": "#FFFFFF", "track": "#28609C", "thumb": "#9CC4EC", "accent": "#FFE08A", "sel": "#0C2F57", "shape": "pixel", "font": "Draft", "see": 0.1 },
   "carbon": { "base": "dark", "ink": "#F4F5F7", "mute": "#A6AAB2", "card": "#16181B", "line": "#3A3E45", "soft": "#26292E", "chip": "#3B1218", "chipText": "#FF9AA5", "dot": "#FF3B4E", "track": "#26292E", "thumb": "#6A6F78", "accent": "#FF8A96", "sel": "#BC1029", "shape": "cut", "font": "Chakra", "see": 0.2 },
   "party": { "base": "light", "ink": "#22223B", "mute": "#64647C", "card": "#FFFFFF", "line": "#EFE6D8", "soft": "#FFF1DA", "chip": "#D9F5EE", "chipText": "#0B6B57", "dot": "#12B28E", "track": "#F4EEE2", "thumb": "#F5B84A", "accent": "#C93A1D", "sel": "#D4411F", "shape": "round", "font": "Fredoka", "see": 0.12 }
 };
@@ -251,6 +251,7 @@ async function skin(id) {
   await Promise.all(["Christmas", "Playfair", "Pacifico", "Fredoka", "Creepster", "Orbitron", "Chakra", "Pixel", "Mono", "Draft"].filter((f) => f === s.font || (f === "Mono" && id === "matrix")).map((f) => document.fonts.load(`40px ${f}`)));
   b.classList.add("skin", s.shape, "f-" + s.font); if (s.base === "dark") b.classList.add("dark");
   for (const k of ["ink", "mute", "card", "line", "soft", "chip", "dot", "accent"]) css.setProperty("--" + k, s[k]);
+  css.setProperty("--by", s.by ?? "#1f8bff");  // "bytes" is always blue
   css.backgroundImage = "none"; css.setProperty("--name", `"${s.font}"`);
   const layer = (f, z) => { const e = document.createElement("canvas"); e.width = W; e.height = H; e.style.cssText = `position:absolute;left:0;top:0;z-index:${z}`; b.prepend(e); if (f) { seed = 7 + id.length * 131 + id.charCodeAt(0); f(e.getContext("2d")); } };
   layer(TOP[id], 5); layer(DRAW[id], -1);

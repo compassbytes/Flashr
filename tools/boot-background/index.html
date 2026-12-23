@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Picture behind the boot menu (1920x1080). #dark or #navy changes the style, "net" makes room for a server name,
+<!-- Picture behind the boot menu (1920x1080). #dark changes the style, "net" makes room for a server name,
      "text" is the small picture for the network text menu (1024x768). GRUB draws the menu, tip and version on top. -->
 <html lang="en"><head><meta charset="utf-8"><title>Boot menu background</title><style>
 @font-face{font-family:Sora;src:url(../../src/assets/brand/Sora.ttf);font-weight:100 900}
@@ -9,17 +9,16 @@
 body{position:relative;width:1920px;height:1080px;overflow:hidden;background:url(back-light.webp) 0 0/1920px 1080px;color:var(--ink);font:400 26px/1.3 Inter;
   --ink:#0a1020;--mute:#566176;--card:#fff;--line:#e1e7ef;--soft:#eff2f7;--chip:#e3f5ec;--dot:#1ba968}
 body.dark{background-image:url(back-dark.webp);--ink:#eef0f3;--mute:#a5abb5;--card:#1e1f22;--line:#34363b;--soft:#2a2c31;--chip:#1c332a}
-body.navy{background-image:url(back-navy.webp);--ink:#fff;--mute:#a9bbd8;--card:#06224f;--line:#1c3a6b;--soft:#0d3373;--chip:#0e3f58}
 .card{position:absolute}
 #shapes{position:absolute;left:0;top:0;width:1920px;height:1080px;filter:drop-shadow(0 20px 26px rgba(22,34,60,.13)) drop-shadow(0 2px 4px rgba(22,34,60,.08))}#shapes path{fill:var(--card)}
-.dark #shapes,.navy #shapes{filter:drop-shadow(0 22px 26px rgba(0,0,0,.35))}.dark #shapes path,.navy #shapes path{stroke:var(--line);stroke-width:1.5}
+.dark #shapes{filter:drop-shadow(0 22px 26px rgba(0,0,0,.35))}.dark #shapes path{stroke:var(--line);stroke-width:1.5}
 #logo{position:absolute;left:158px;top:112px;height:56px}
 #brand{left:72px;top:64px;width:408px;height:516px;padding-top:92px;display:grid;justify-items:center;align-content:center;text-align:center;font:500 31px/1.3 Sora;letter-spacing:-.02em}
 #brand div{width:250px;height:214px;border-radius:58% 42% 38% 62%/52% 60% 40% 48%;background:var(--soft);display:grid;place-items:center;margin-bottom:22px}
 #brand img{width:228px;filter:drop-shadow(0 18px 16px rgba(5,20,60,.28))}
 #keys{left:72px;top:608px;width:408px;height:220px;font-size:26px;font-weight:600}
 #keys b{position:absolute;left:32px;top:0;width:100px;height:88px;border-radius:44px 44px 24px 24px;background:var(--soft);display:grid;place-items:center}#keys b:nth-child(2){top:100px;border-radius:24px 24px 44px 44px}
-#keys b:nth-child(3){left:192px;width:216px;height:220px;background:none;align-content:center;gap:10px}#keys b:nth-child(3) svg{width:58px;color:#0b63e5}.dark #keys b:nth-child(3) svg,.navy #keys b:nth-child(3) svg{color:#77aeff}
+#keys b:nth-child(3){left:192px;width:216px;height:220px;background:none;align-content:center;gap:10px}#keys b:nth-child(3) svg{width:58px;color:#0b63e5}.dark #keys b:nth-child(3) svg{color:#77aeff}
 #keys svg{width:32px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #by{left:72px;top:856px;width:408px;height:160px;display:flex;align-items:center;gap:18px;padding:0 36px;font-size:19px;line-height:1.35;color:var(--mute)}
 #by span{padding:9px;border-radius:18px;background:#fff}#by img{width:92px;display:block}#by b{display:block;font:600 21px Sora;letter-spacing:-.02em;color:var(--ink)}#by i{font-style:normal;color:#1f8bff}
@@ -32,7 +31,7 @@ body.navy{background-image:url(back-navy.webp);--ink:#fff;--mute:#a9bbd8;--card:
 /* Skins: colours, font and shapes come from skins.js */
 .skin #shapes path{stroke:var(--line);stroke-width:2}.skin.pixel #shapes path{stroke-width:4}
 .skin #head h1{font-family:var(--name),Sora;font-weight:400;letter-spacing:0}.skin #brand{font-family:var(--name),Sora;font-weight:400;letter-spacing:0}
-.skin #dots{background-image:radial-gradient(circle,var(--accent) 2.2px,transparent 2.7px);opacity:.4}.skin #keys b:nth-child(3) svg{color:var(--accent)}.skin #by i{color:var(--accent)}
+.skin #dots{background-image:radial-gradient(circle,var(--accent) 2.2px,transparent 2.7px);opacity:.4}.skin #keys b:nth-child(3) svg{color:var(--accent)}.skin #by i{color:var(--by)}
 .skin:not(.flow) #keys b{left:44px;top:18px;border-radius:26px}.skin:not(.flow) #keys b:nth-child(2){top:114px;border-radius:26px}.skin:not(.flow) #keys b:nth-child(3){left:176px;top:0}
 .skin.cut #keys b:nth-child(-n+2),.skin.cut #chip,.skin.cut #by span{border-radius:0;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 .skin.pixel #keys b:nth-child(-n+2),.skin.pixel #chip,.skin.pixel #by span,.skin.pixel #brand div{border-radius:0}.skin.pixel #chip::before{border-radius:0}.skin.round #brand div{border-radius:50%;width:232px;height:232px}.skin.cut #brand div{border-radius:0;clip-path:polygon(50px 0,100% 0,100% calc(100% - 50px),calc(100% - 50px) 100%,0 100%,0 50px)}
@@ -49,5 +48,5 @@ body.navy{background-image:url(back-navy.webp);--ink:#fff;--mute:#a9bbd8;--card:
 <div id="big" class="card" style="display:none"></div><div id="bar" class="card" style="display:none"><img alt=""><span>Network boot</span></div>
 <script src="skins.js"></script>
 <script>document.body.className = location.hash.slice(1).replace(/\W/g, " "); const id = location.hash.slice(1).split("-")[0]; if (SKINS[id]) skin(id).then(() => document.body.dataset.ready = "1");
-const d = /dark|navy/.test(location.hash) || SKINS[id]?.base === "dark" ? "dark" : "light"; document.querySelectorAll("#logo,#bar img").forEach(i => i.src = `word-${d}.svg`);</script>
+const d = /dark/.test(location.hash) || SKINS[id]?.base === "dark" ? "dark" : "light"; document.querySelectorAll("#logo,#bar img").forEach(i => i.src = `word-${d}.svg`);</script>
 </body></html>

@@ -17,12 +17,12 @@ write_grub() {
   W=/srv/www/grub; mkdir -p $W/theme/nb /srv/tftp/grub
   for f in $GT/*; do b=${f##*/}; case $b in theme.txt|background.png) ;; *) ln -sf $f $W/theme/$b;; esac; done
   st=$(sed -n 's/.*"style": *"\([a-z]*\)".*/\1/p' /stick/flashr.json 2>/dev/null | head -n 1)
-  case "$st" in dark|navy) ;; *) st=light;; esac
+  case "$st" in dark|navy) st=dark;; *) st=light;; esac
   cp /lib/flashr/grub/bg-$st.png $W/theme/background.png; cp /lib/flashr/grub/*.pf2 $W/theme/nb/
   cp /lib/flashr/grub/core.0 $W/core.0; cp /lib/flashr/grub/ipxe.lkrn /srv/www/ipxe.lkrn
   sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' -e 's/left = 83% top/left = 81%+14 top/' \
       -e 's/width = 134/width = 250/' -e 's/text = "Flashr [^"]*"/text = "Flashr stick  @SRV@"/' $GT/theme.txt > $W/theme/theme.txt
-  case $st in dark) mc=A5ABB5;; navy) mc=A9BBD8;; *) mc=566176;; esac
+  case $st in dark) mc=A5ABB5;; *) mc=566176;; esac
   echo "+ label { left = 28%+17 top = 16% width = 50% height = 30 text = \"Everything on this stick, over the network.\" color = \"#$mc\" font = \"Inter Regular 24\" align = \"left\" }" >> $W/theme/theme.txt
   sed -e 's/Inter Regular 24/Inter Regular 16/g' -e 's/Inter SemiBold Regular 24/Inter SemiBold Regular 16/g' -e 's/Inter Regular 18/Inter Regular 13/g' \
       -e 's/item_height = 74/item_height = 44/' -e 's/item_spacing = 10/item_spacing = 6/' \

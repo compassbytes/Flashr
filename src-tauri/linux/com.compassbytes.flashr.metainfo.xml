@@ -22,8 +22,8 @@
       <li xml:lang="nl">Sticks controleren, klonen, wissen en bijwerken</li>
       <li>Start other PCs over your own network, without a stick</li>
       <li xml:lang="nl">Andere pc's opstarten via je eigen netwerk, zonder stick</li>
-      <li>Boot menu in Light, Graphite or Navy</li>
-      <li xml:lang="nl">Bootmenu in Licht, Grafiet of Navy</li>
+      <li>Boot menu in light or dark, or with one of 20 skins</li>
+      <li xml:lang="nl">Bootmenu in licht of donker, of met een van de 20 skins</li>
     </ul>
   </description>
   <launchable type="desktop-id">Flashr.desktop</launchable>
@@ -75,7 +75,7 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.6" date="2026-12-22">
+    <release version="0.2.6" date="2026-12-23">
       <description>
         <ul>
           <li>20 boot menu skins: Christmas, Halloween, Holland, Space, Retro game and more.</li>
