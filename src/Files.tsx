@@ -1,4 +1,5 @@
 /** Pagina Backup (eigen bestanden naar de map Backup op de stick) en de eigen verkenner van Flashr. */
+import { createPortal } from "react-dom";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { brandOf, Icon, Overlay, useGb, usePwGate } from "./App";
 import { StickView } from "./shell";
@@ -213,16 +214,98 @@ function NameIn({ start = "", label, go, stop }: { start?: string; label?: strin
   return <form className="fx-new" onSubmit={(e) => { e.preventDefault(); if (ok) { go(v.trim()); setV(""); } }}><Icon name="folder" /><input autoFocus={!!stop} value={v} maxLength={100} placeholder={tx.newName} aria-label={tx.newName} onFocus={(e) => e.target.select()} onKeyDown={(e) => { if (e.key === "Escape" && stop) { e.stopPropagation(); stop(); } }} onChange={(e) => setV(e.target.value)} /><button className="btn small" type="submit" disabled={!ok}>{label ?? tx.save}</button>{stop && <button className="round-btn" type="button" aria-label={tx.cancel} onClick={stop}><Icon name="close" /></button>}</form>;
 }
 
+/* ---------- Mappenboom ---------- */
+type Move = { from: string[]; to: string[] };
+const key = (p: string[]) => p.join("/").toLowerCase(), same = (a: string[], b: string[]) => key(a) === key(b);
+const below = (a: string[], b: string[]) => a.length >= b.length && same(a.slice(0, b.length), b);
+const kidsOf = (dirs: string[][], at: string[]) => dirs.filter((d) => d.length === at.length + 1 && below(d, at)).sort((a, b) => a[at.length].localeCompare(b[at.length], undefined, { numeric: true }));
+const shift = (dirs: string[][], { from, to }: Move) => dirs.map((d) => below(d, from) ? [...to, ...d.slice(from.length - 1)] : d);
+/** Map ergens in zetten. In een map die er zelf onder zit: die komt op zijn plek, en hij gaat eronder. */
+function put(dirs: string[][], from: string[], to: string[]): { dirs: string[][]; moves: Move[]; at: string[] } | { taken: string } | null {
+  const up = from.slice(0, -1);
+  if (!from.length || same(from, to) || same(up, to)) return null;
+  const turn = below(to, from), last = to[to.length - 1];
+  const moves: Move[] = turn ? [{ from: to, to: up }, { from, to: [...up, last] }] : [{ from, to }];
+  let now = dirs;
+  for (const m of moves) {
+    const n = m.from[m.from.length - 1];
+    if (now.some((d) => same(d, [...m.to, n]))) return { taken: n };
+    now = shift(now, m);
+  }
+  const end = moves[moves.length - 1];
+  return { dirs: now, moves, at: [...end.to, from[from.length - 1]] };
+}
+/** Mappen slepen of met knoppen een niveau hoger, lager of omwisselen. */
+function Branches({ dirs, on, pick, onMove, onDel, note }: { dirs: string[][]; on: string[]; pick: (d: string[]) => void; onMove: (dirs: string[][], moves: Move[]) => void; onDel?: (d: string[]) => void; note?: string }) {
+  const tx = useTx(), box = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ d: string[]; x: number; y: number; over: string[] | null } | null>(null), [bad, setBad] = useState("");
+  const from = useRef<{ d: string[]; x: number; y: number } | null>(null), moved = useRef(false);
+  const tree = (at: string[]): string[][] => kidsOf(dirs, at).flatMap((d) => [d, ...tree(d)]);
+  const rows = [[], ...tree([])], name = (d: string[]) => d[d.length - 1] ?? "Backup";
+  const go = (d: string[], to: string[], stay?: string[]) => {
+    const r = put(dirs, d, to); setBad("");
+    if (!r) return;
+    if ("taken" in r) return setBad(fill(tx.taken, { n: r.taken }));
+    onMove(r.dirs, r.moves); pick(stay ?? r.at);
+  };
+  const up = on.slice(0, -1), mates = kidsOf(dirs, up), prev = mates[mates.findIndex((d) => same(d, on)) - 1] ?? mates.find((d) => !same(d, on));
+  const end = () => { const d = drag; from.current = null; setDrag(null); if (d?.over) go(d.d, d.over); };
+  return <>
+    <div className={"fx-branches" + (drag ? " drag" : "")} ref={box}
+      onPointerMove={(e) => {
+        const f = from.current; if (!f || !drag && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 6) return;
+        if (!drag) { moved.current = true; box.current!.setPointerCapture(e.pointerId); }
+        const r = box.current!.getBoundingClientRect(); if (e.clientY < r.top + 24) box.current!.scrollTop -= 8; else if (e.clientY > r.bottom - 24) box.current!.scrollTop += 8;
+        const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-row]"), to = hit && box.current!.contains(hit) ? rows[+hit.dataset.row!] : null;
+        setDrag({ d: f.d, x: e.clientX, y: e.clientY, over: to && !same(to, f.d) && !same(to, f.d.slice(0, -1)) ? to : null });
+      }} onPointerUp={end} onPointerCancel={() => { from.current = null; setDrag(null); }}>
+      {rows.map((d, i) => <div key={key(d)} data-row={i} className={"fx-branch" + (same(d, on) ? " on" : "") + (drag && same(d, drag.d) ? " lift" : "") + (drag?.over && same(d, drag.over) ? " over" : "")} style={{ marginLeft: Math.min(d.length, 6) * 18 }}
+        onPointerDown={(e) => { moved.current = false; if (d.length && e.button === 0 && !(e.target as Element).closest(".fx-x")) from.current = { d, x: e.clientX, y: e.clientY }; }}>
+        <button onClick={() => { if (!moved.current) { setBad(""); pick(d); } }}><Icon name="folder" />{d.length ? <span>{name(d)}</span> : <b>Backup</b>}</button>
+        {d.length > 0 && onDel && <button className="fx-x" aria-label={`${tx.del}: ${name(d)}`} onClick={() => onDel(d)}><Icon name="close" /></button>}
+      </div>)}
+      {note && <p className="muted small">{note}</p>}
+    </div>
+    {drag && createPortal(<div className="fx-ghost" style={{ left: drag.x + 12, top: drag.y + 8 }}><Icon name="folder" />{name(drag.d)}</div>, document.body)}
+    <div className="fx-lvl">{bad ? <span className="warn small" role="alert">{bad}</span> : !on.length ? <span className="muted small">{tx.dragTip}</span> : <>
+      {on.length > 1 && <button className="up" onClick={() => go(on, on.slice(0, -2))}><Icon name="arrow" /><span>{tx.lvlUp}</span></button>}
+      {on.length > 1 && <button onClick={() => go(up, on, [...on.slice(0, -2), name(on)])}><Icon name="refresh" /><span>{fill(tx.swapW, { n: name(up) })}</span></button>}
+      {prev && <button onClick={() => go(on, prev)}><Icon name="arrow" /><span>{fill(tx.into, { n: name(prev) })}</span></button>}
+    </>}</div>
+  </>;
+}
+/** Alle mappen op de stick, tot vier diep. */
+async function dirsOf(root: string): Promise<string[][]> {
+  const sep = root.includes("\\") ? "\\" : "/", all: string[][] = [];
+  let level: string[][] = [[]];
+  for (let deep = 0; deep < 4 && all.length < 300; deep++) {
+    const next: string[][] = [];
+    for (const at of level) { if (all.length >= 300) break; for (const e of await fs.list([root, ...at].join(sep)).catch(() => [])) if (e.dir) { next.push([...at, e.name]); all.push([...at, e.name]); } }
+    level = next;
+  }
+  return all;
+}
+/** Later opnieuw indelen: pas bij Opslaan gaat er iets schuiven. */
+function Arrange({ disk, start, onClose }: { disk: UsbDisk; start: string[][]; onClose: (moves: Move[]) => void }) {
+  const tx = useTx();
+  const [dirs, setDirs] = useState(start), [on, setOn] = useState<string[]>([]), [moves, setMoves] = useState<Move[]>([]);
+  return (
+    <Overlay><div className="sheet-back center" onClick={() => !moves.length && onClose([])}><div className="dialog fx-arrange" onClick={(e) => e.stopPropagation()}>
+      <div className="dialog-head"><span className="action-icon big"><Icon name="folder" /></span><div className="grow"><h2>{tx.arrange}</h2><span className="muted small">{disk.name}</span></div></div>
+      <div className="fx-tree"><Branches dirs={dirs} on={on} pick={setOn} onMove={(d, m) => { setDirs(d); setMoves([...moves, ...m]); }} /></div>
+      <p className="muted small">{tx.arrangeSub}</p>
+      <div className="dialog-actions"><button className="btn" onClick={() => onClose([])}>{tx.cancel}</button><button className="btn primary" disabled={!moves.length} onClick={() => onClose(moves)}>{tx.save}</button></div>
+    </div></div></Overlay>
+  );
+}
+
 /** Stick klaarmaken: indeling kiezen, mappen aanpassen, map Backup maken. */
 function Setup({ disk, pc, gate, onClose }: { disk: UsbDisk; pc: string; gate: () => Promise<boolean>; onClose: (made: boolean) => void }) {
   const tx = useTx();
   const [l, setL] = useState<Layout>("kind"), [dirs, setDirs] = useState(() => layoutDirs(tx.k, "kind", pc)), [on, setOn] = useState<string[]>([]);
   const [st, setSt] = useState<"pick" | "busy" | "done">("pick"), [err, setErr] = useState("");
-  const same = (a: string[], b: string[]) => a.join("/") === b.join("/"), below = (a: string[], b: string[]) => a.length >= b.length && b.every((x, i) => a[i] === x);
   const add = (n: string) => { const d = [...on, n]; if (!dirs.some((x) => x.join("/").toLowerCase() === d.join("/").toLowerCase())) setDirs([...dirs, d]); };
-  // Onderliggende mappen direct onder hun map tonen
-  const tree = (at: string[]): string[][] => dirs.filter((d) => d.length === at.length + 1 && below(d, at)).flatMap((d) => [d, ...tree(d)]);
-  const tips = handy(tx.k, on, dirs.filter((d) => d.length === on.length + 1 && below(d, on)).map((d) => d[on.length]), pc, 7);
+  const tips = handy(tx.k, on, kidsOf(dirs, on).map((d) => d[on.length]), pc, 7);
   const run = async () => {
     if (!(await gate())) return;
     setSt("busy"); setErr("");
@@ -234,11 +317,7 @@ function Setup({ disk, pc, gate, onClose }: { disk: UsbDisk; pc: string; gate: (
       {st === "pick" ? <div className="fx-layouts">
         <div className="fx-opts" role="radiogroup">{LAYOUTS.map((x) => <button key={x} role="radio" aria-checked={l === x} className={l === x ? "on" : ""} onClick={() => { setL(x); setDirs(layoutDirs(tx.k, x, pc)); setOn([]); }}><Glyph name={LAY_ICON[x]} /><span><strong>{tx.lay[x][0]}{x === "kind" && <em>{tx.best}</em>}</strong><span className="muted small">{tx.lay[x][1]}</span></span></button>)}</div>
         <div className="fx-tree">
-          <div className="fx-branches">
-            <div className={"fx-branch" + (on.length ? "" : " on")}><button onClick={() => setOn([])}><Icon name="folder" /><b>Backup</b></button></div>
-            {l === "date" && <p className="muted small">{tx.dateNote}</p>}
-            {tree([]).map((d) => <div key={d.join("/")} className={"fx-branch" + (same(d, on) ? " on" : "")} style={{ marginLeft: d.length * 18 }}><button onClick={() => setOn(d)}><Icon name="folder" /><span>{d[d.length - 1]}</span></button><button className="fx-x" aria-label={`${tx.del}: ${d[d.length - 1]}`} onClick={() => { setDirs(dirs.filter((x) => !below(x, d))); setOn(d.slice(0, -1)); }}><Icon name="close" /></button></div>)}
-          </div>
+          <Branches dirs={dirs} on={on} pick={setOn} onMove={(d) => setDirs(d)} note={l === "date" ? tx.dateNote : ""} onDel={(d) => { setDirs(dirs.filter((x) => !below(x, d))); setOn(d.slice(0, -1)); }} />
           <div className="fx-tips"><small>{on.length ? fill(tx.handyIn, { n: on[on.length - 1] }) : tx.handy}</small>{tips.map((x) => <button key={x} className="fx-tip" onClick={() => add(x)}><Icon name="plus" />{x}</button>)}</div>
           <NameIn key={on.join("/")} label={tx.add} go={add} />
         </div>
@@ -281,7 +360,7 @@ export function BackupPage() {
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null), [target, setTarget] = useState(run?.disk ?? "");
   const [store, setStore] = useState<{ id: string; s: Ready | null } | null>(null), [used, setUsed] = useState(0), [tick, setTick] = useState(0);
   const [setup, setSetup] = useState(false), [ask, setAsk] = useState<Node[] | "move" | null>(null), [edit, setEdit] = useState<"new" | "name" | "del" | null>(null);
-  const [at, setAt] = useState<string[]>([]), [here, setHere] = useState<Entry[]>([]), [note, setNote] = useState(""), [err, setErr] = useState("");
+  const [at, setAt] = useState<string[]>([]), [here, setHere] = useState<Entry[]>([]), [tree, setTree] = useState<string[][]>([]), [order, setOrder] = useState(false), [note, setNote] = useState(""), [err, setErr] = useState("");
   const lx = lockText(lang), [lock, setLock] = useState<{ at: "pw" | "open" | "manage"; done?: (ok: boolean) => void } | null>(null), [count, setCount] = useState(0);
   const load = useCallback(() => api.listDisks().then((l) => { const f = l.filter((s) => s.hasEngine); setSticks(f); setTarget((o) => f.some((s) => s.id === o) ? o : f[0]?.id ?? ""); }, () => setSticks([])), []);
   useEffect(() => { fs.places().then(setPc, (e) => setErr(String(e))); load(); }, []);
@@ -291,6 +370,7 @@ export function BackupPage() {
     setStore({ id: target, s }); setTick((n) => n + 1);
     const i = s && await fs.info(s.path).catch(() => null);
     setUsed(i?.bytes ?? 0); setCount(i?.files ?? 0);
+    setTree(s ? await dirsOf(s.path) : []);
   }, [target]);
   useEffect(() => { read(); }, [read]);
   // Klaar (ook als je intussen op een andere pagina was): opnieuw kijken wat er staat
@@ -300,7 +380,9 @@ export function BackupPage() {
   const name = pc?.pc ?? "PC", nodes = [...sel.values()], mine = [...on.values()];
   const known = nodes.every((n) => infos[n.path]), size = nodes.reduce((a, n) => a + (infos[n.path]?.bytes ?? n.size), 0);
   const free = stick?.freeBytes ?? Infinity, fits = size <= free || !!state && nodes.some((n) => Object.values(state.from).includes(n.path));
-  const best = (n: Node) => smart(tx.k, n, infos[n.path], layout, name), to = (n: Node) => dest[n.path] ?? best(n).to;
+  /** Staat de voorgestelde map inmiddels ergens anders in de boom? Dan daarheen. */
+  const home = (p: string[]) => { if (!p.length || tree.some((d) => same(d, p.slice(0, 1)))) return p; const d = tree.find((x) => key(x.slice(-1)) === key(p.slice(0, 1))); return d ? [...d, ...p.slice(1)] : p; };
+  const best = (n: Node, i = infos[n.path]) => { const s = smart(tx.k, n, i, layout, name); return { ...s, to: home(s.to) }; }, to = (n: Node) => dest[n.path] ?? best(n).to;
   const label = (n: Node) => n.label ?? n.name;
   const gate = async () => { if (!stick) return false; if (passed === stick.id) return true; const ok = await gateFor(stick.id, stick.name); if (ok) passed = stick.id; return ok; };
   const clear = () => { setNote(""); setErr(""); done = null; };
@@ -321,7 +403,7 @@ export function BackupPage() {
   const change = async (f: () => Promise<void>, ok = "") => { clear(); setEdit(null); setAsk(null); if (!(await gate())) return; try { await f(); setNote(ok); } catch (e) { setErr(String(e)); } setOn(new Map()); read(); };
   const rel = (n: { path: string }) => n.path.slice(state!.path.length).split(/[\\/]/).filter(Boolean);
   const loose = at.length ? [] : here.filter((e) => !e.dir);
-  const tidy = () => change(async () => { const by = new Map<string, Entry[]>(); for (const e of loose) { const k = JSON.stringify(smart(tx.k, e, undefined, layout, name).to); by.set(k, [...(by.get(k) ?? []), e]); } for (const [k, l] of by) await fs.move(target, l.map(rel), JSON.parse(k)); }, tx.moved);
+  const tidy = () => change(async () => { const by = new Map<string, Entry[]>(); for (const e of loose) { const k = JSON.stringify(best(e).to); by.set(k, [...(by.get(k) ?? []), e]); } for (const [k, l] of by) await fs.move(target, l.map(rel), JSON.parse(k)); }, tx.moved);
   const tips = handy(tx.k, at, here.map((e) => e.name), name);
 
   const mineRun = run?.disk === target ? run : null, end = over?.disk === target ? over : null;
@@ -342,7 +424,7 @@ export function BackupPage() {
           : !state || !stick ? <div className="fx"><section className="fx-main fx-mid">{stick && state === null && <div className="fx-nope"><Icon name="save" /><strong>{tx.setNeed}</strong><p className="muted">{tx.setNeedSub}</p><button className="btn primary" onClick={() => setSetup(true)}>{tx.setGo}</button></div>}</section></div>
           : <Explorer key={"st" + target} shut={state.lock === "shut" ? () => setLock({ at: "open" }) : undefined} places={[{ name: "Backup", path: state.path, dir: true, size: 0, date: 0, kind: "dir" }]} drives={[]} tick={tick} pick={{ sel: on, toggle: (n) => { clear(); setEdit(null); setOn((o) => flip(o, n)); } }}
               onPath={(p, l) => { setAt(p.slice(1).map((n) => n.name)); setHere(l); setEdit((e) => e === "new" ? null : e); }}
-              tools={<button className="btn small" disabled={!!mineRun} onClick={() => setEdit("new")}><Icon name="plus" /> {tx.newDir}</button>}
+              tools={<>{tree.length > 1 && <button className="btn small" disabled={!!mineRun} onClick={() => setOrder(true)}><Glyph name="tree" /> {tx.arrange}</button>}<button className="btn small" disabled={!!mineRun} onClick={() => setEdit("new")}><Icon name="plus" /> {tx.newDir}</button></>}
               top={<>
                 {edit === "new" && <NameIn go={(n) => change(() => fs.mkdir(target, at, n))} stop={() => setEdit(null)} />}
                 {loose.length > 0 && !mineRun && <div className="fx-advice"><Icon name="sparkle" /><span className="grow">{fill(tx.loose, { n: loose.length })}</span><button className="btn small" onClick={tidy}>{tx.tidy}</button></div>}
@@ -384,8 +466,9 @@ export function BackupPage() {
         </aside>
       </div>
       {setup && stick && <Setup disk={stick} pc={name} gate={gate} onClose={(made) => { setSetup(false); if (made) read(); }} />}
-      {ask && state && <Where root={state.path} pc={name} what={(ask === "move" ? mine : ask).map(label).join(", ")} skip={new Set(ask === "move" ? on.keys() : [])} best={ask === "move" ? smart(tx.k, mine[0], undefined, layout, name).to : ask.length === 1 ? best(ask[0]).to : [today()]} onClose={() => setAsk(null)}
+      {ask && state && <Where root={state.path} pc={name} what={(ask === "move" ? mine : ask).map(label).join(", ")} skip={new Set(ask === "move" ? on.keys() : [])} best={ask === "move" ? best(mine[0]).to : ask.length === 1 ? best(ask[0]).to : [today()]} onClose={() => setAsk(null)}
         onPick={(x) => { if (ask === "move") change(() => fs.move(target, mine.map(rel), x), tx.moved); else { setDest((o) => ({ ...o, ...Object.fromEntries(ask.map((n) => [n.path, x])) })); setAsk(null); } }} />}
+      {order && stick && <Arrange disk={stick} start={tree} onClose={(moves) => { setOrder(false); if (moves.length) change(async () => { for (const m of moves) await fs.move(target, [m.from], m.to); }, tx.arranged); }} />}
       {lock && stick && <LockDialog disk={stick.id} name={stick.name} lang={lang} start={lock.at} files={count} gate={gate} onClose={(ok) => { lock.done?.(ok); setLock(null); read(); }} />}
       {gateUi}
     </div>
@@ -421,6 +504,7 @@ export function PickHost() {
 }
 
 const SHAPES: Record<string, string> = {
+  tree: "M4 4h7v5H4zM13 15h7v5h-7zM7 9v8.500h6",
   pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", out: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   image: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3.5 17l5-5 4 4 3-3 5 5M15.5 9.5h.01", text: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6", sheet: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6v6H9zM12 12v6M9 15h6",
   music: "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z", film: "M4 5h16v14H4zM8 5v14M16 5v14M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4", disc: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z", box: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
