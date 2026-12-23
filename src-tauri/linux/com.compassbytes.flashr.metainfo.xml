@@ -75,27 +75,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.8" date="2026-12-23">
+    <release version="0.2.9" date="2026-12-23">
       <description>
         <ul>
-          <li>A short internet outage no longer stops a job: Flashr waits and continues where it was.</li>
-          <li xml:lang="nl">Een korte internetstoring stopt niet meer alles: Flashr wacht en gaat verder waar het was.</li>
-          <li xml:lang="de">Ein kurzer Internetausfall stoppt nicht mehr alles: Flashr wartet und macht dort weiter.</li>
-          <li xml:lang="fr">Une courte coupure internet n'arrête plus tout : Flashr attend et reprend où il en était.</li>
-          <li xml:lang="es">Un corte breve de internet ya no lo detiene todo: Flashr espera y sigue donde estaba.</li>
-          <li xml:lang="it">Una breve interruzione di internet non ferma più tutto: Flashr aspetta e riprende da lì.</li>
-          <li>Cancel stops only the download you choose, the rest carries on.</li>
-          <li xml:lang="nl">Annuleren stopt alleen de download die je kiest, de rest gaat door.</li>
-          <li xml:lang="de">Abbrechen stoppt nur den gewählten Download, der Rest läuft weiter.</li>
-          <li xml:lang="fr">Annuler n'arrête que le téléchargement choisi, le reste continue.</li>
-          <li xml:lang="es">Cancelar solo detiene la descarga que eliges, el resto continúa.</li>
-          <li xml:lang="it">Annulla ferma solo il download che scegli, il resto continua.</li>
-          <li>The health check now also checks Windows and your own ISOs, and Repair uses Boot-Repair.</li>
-          <li xml:lang="nl">De gezondheidscheck controleert ook Windows en eigen ISO's, en Repareren gebruikt Boot-Repair.</li>
-          <li xml:lang="de">Die Prüfung umfasst jetzt auch Windows und eigene ISOs, und Reparieren nutzt Boot-Repair.</li>
-          <li xml:lang="fr">Le contrôle inclut aussi Windows et vos propres ISO, et Réparer utilise Boot-Repair.</li>
-          <li xml:lang="es">La revisión incluye también Windows y tus propias ISO, y Reparar usa Boot-Repair.</li>
-          <li xml:lang="it">Il controllo include anche Windows e le tue ISO, e Ripara usa Boot-Repair.</li>
+          <li>New Backup page: keep copies of your own folders on the stick, in folders you choose, and put them back later.</li>
+          <li xml:lang="nl">Nieuwe pagina Backup: bewaar kopieën van je eigen mappen op de stick, in mapjes die je zelf kiest, en zet ze later terug.</li>
+          <li xml:lang="de">Neue Seite Backup: Kopien deiner Ordner auf dem Stick, in Ordnern deiner Wahl, später einfach wiederherstellen.</li>
+          <li xml:lang="fr">Nouvelle page Backup : gardez des copies de vos dossiers sur la clé, dans les dossiers de votre choix, et restaurez-les.</li>
+          <li xml:lang="es">Nueva página Backup: guarda copias de tus carpetas en el USB, en las carpetas que elijas, y recupéralas después.</li>
+          <li xml:lang="it">Nuova pagina Backup: conserva copie delle tue cartelle sulla chiavetta, nelle cartelle che scegli, e ripristinale dopo.</li>
+          <li>Browse your files inside Flashr, also when you pick your own ISO.</li>
+          <li xml:lang="nl">Blader door je bestanden in Flashr zelf, ook als je een eigen ISO kiest.</li>
+          <li xml:lang="de">Durchsuche deine Dateien direkt in Flashr, auch bei der Wahl einer eigenen ISO.</li>
+          <li xml:lang="fr">Parcourez vos fichiers dans Flashr, aussi pour choisir votre propre ISO.</li>
+          <li xml:lang="es">Explora tus archivos dentro de Flashr, también al elegir tu propia ISO.</li>
+          <li xml:lang="it">Sfoglia i tuoi file dentro Flashr, anche quando scegli una tua ISO.</li>
+          <li>Flashy has a new 3D look, in the app and in the boot menu.</li>
+          <li xml:lang="nl">Flashy is nu in 3D, in de app en in het bootmenu.</li>
+          <li xml:lang="de">Flashy ist jetzt in 3D, in der App und im Bootmenü.</li>
+          <li xml:lang="fr">Flashy passe en 3D, dans l'application et dans le menu de démarrage.</li>
+          <li xml:lang="es">Flashy ahora es 3D, en la aplicación y en el menú de arranque.</li>
+          <li xml:lang="it">Flashy ora è in 3D, nell'app e nel menu di avvio.</li>
         </ul>
       </description>
     </release>

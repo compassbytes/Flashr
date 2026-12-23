@@ -1,32 +1,32 @@
 {
   "en": [
-    "A short internet outage no longer stops a job: Flashr waits and continues where it was.",
-    "Cancel stops only the download you choose, the rest carries on.",
-    "The health check now also checks Windows and your own ISOs, and Repair uses Boot-Repair."
+    "New Backup page: keep copies of your own folders on the stick, in folders you choose, and put them back later.",
+    "Browse your files inside Flashr, also when you pick your own ISO.",
+    "Flashy has a new 3D look, in the app and in the boot menu."
   ],
   "nl": [
-    "Een korte internetstoring stopt niet meer alles: Flashr wacht en gaat verder waar het was.",
-    "Annuleren stopt alleen de download die je kiest, de rest gaat door.",
-    "De gezondheidscheck controleert ook Windows en eigen ISO's, en Repareren gebruikt Boot-Repair."
+    "Nieuwe pagina Backup: bewaar kopieën van je eigen mappen op de stick, in mapjes die je zelf kiest, en zet ze later terug.",
+    "Blader door je bestanden in Flashr zelf, ook als je een eigen ISO kiest.",
+    "Flashy is nu in 3D, in de app en in het bootmenu."
   ],
   "de": [
-    "Ein kurzer Internetausfall stoppt nicht mehr alles: Flashr wartet und macht dort weiter.",
-    "Abbrechen stoppt nur den gewählten Download, der Rest läuft weiter.",
-    "Die Prüfung umfasst jetzt auch Windows und eigene ISOs, und Reparieren nutzt Boot-Repair."
+    "Neue Seite Backup: Kopien deiner Ordner auf dem Stick, in Ordnern deiner Wahl, später einfach wiederherstellen.",
+    "Durchsuche deine Dateien direkt in Flashr, auch bei der Wahl einer eigenen ISO.",
+    "Flashy ist jetzt in 3D, in der App und im Bootmenü."
   ],
   "fr": [
-    "Une courte coupure internet n'arrête plus tout : Flashr attend et reprend où il en était.",
-    "Annuler n'arrête que le téléchargement choisi, le reste continue.",
-    "Le contrôle inclut aussi Windows et vos propres ISO, et Réparer utilise Boot-Repair."
+    "Nouvelle page Backup : gardez des copies de vos dossiers sur la clé, dans les dossiers de votre choix, et restaurez-les.",
+    "Parcourez vos fichiers dans Flashr, aussi pour choisir votre propre ISO.",
+    "Flashy passe en 3D, dans l'application et dans le menu de démarrage."
   ],
   "es": [
-    "Un corte breve de internet ya no lo detiene todo: Flashr espera y sigue donde estaba.",
-    "Cancelar solo detiene la descarga que eliges, el resto continúa.",
-    "La revisión incluye también Windows y tus propias ISO, y Reparar usa Boot-Repair."
+    "Nueva página Backup: guarda copias de tus carpetas en el USB, en las carpetas que elijas, y recupéralas después.",
+    "Explora tus archivos dentro de Flashr, también al elegir tu propia ISO.",
+    "Flashy ahora es 3D, en la aplicación y en el menú de arranque."
   ],
   "it": [
-    "Una breve interruzione di internet non ferma più tutto: Flashr aspetta e riprende da lì.",
-    "Annulla ferma solo il download che scegli, il resto continua.",
-    "Il controllo include anche Windows e le tue ISO, e Ripara usa Boot-Repair."
+    "Nuova pagina Backup: conserva copie delle tue cartelle sulla chiavetta, nelle cartelle che scegli, e ripristinale dopo.",
+    "Sfoglia i tuoi file dentro Flashr, anche quando scegli una tua ISO.",
+    "Flashy ora è in 3D, nell'app e nel menu di avvio."
   ]
 }

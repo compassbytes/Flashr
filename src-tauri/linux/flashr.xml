@@ -81,47 +81,47 @@
     </provides>
     <content_rating type="oars-1.1" />
     <releases>
-      <release version="0.2.8" date="2026-12-23">
+      <release version="0.2.9" date="2026-12-23">
         <description>
           <ul>
-            <li>A short internet outage no longer stops a job: Flashr waits and continues where it was.</li>
-            <li>Cancel stops only the download you choose, the rest carries on.</li>
-            <li>The health check now also checks Windows and your own ISOs, and Repair uses Boot-Repair.</li>
+            <li>New Backup page: keep copies of your own folders on the stick, in folders you choose, and put them back later.</li>
+            <li>Browse your files inside Flashr, also when you pick your own ISO.</li>
+            <li>Flashy has a new 3D look, in the app and in the boot menu.</li>
           </ul>
         </description>
         <description xml:lang="de">
           <ul>
-            <li>Ein kurzer Internetausfall stoppt nicht mehr alles: Flashr wartet und macht dort weiter.</li>
-            <li>Abbrechen stoppt nur den gewählten Download, der Rest läuft weiter.</li>
-            <li>Die Prüfung umfasst jetzt auch Windows und eigene ISOs, und Reparieren nutzt Boot-Repair.</li>
+            <li>Neue Seite Backup: Kopien deiner Ordner auf dem Stick, in Ordnern deiner Wahl, später einfach wiederherstellen.</li>
+            <li>Durchsuche deine Dateien direkt in Flashr, auch bei der Wahl einer eigenen ISO.</li>
+            <li>Flashy ist jetzt in 3D, in der App und im Bootmenü.</li>
           </ul>
         </description>
         <description xml:lang="es">
           <ul>
-            <li>Un corte breve de internet ya no lo detiene todo: Flashr espera y sigue donde estaba.</li>
-            <li>Cancelar solo detiene la descarga que eliges, el resto continúa.</li>
-            <li>La revisión incluye también Windows y tus propias ISO, y Reparar usa Boot-Repair.</li>
+            <li>Nueva página Backup: guarda copias de tus carpetas en el USB, en las carpetas que elijas, y recupéralas después.</li>
+            <li>Explora tus archivos dentro de Flashr, también al elegir tu propia ISO.</li>
+            <li>Flashy ahora es 3D, en la aplicación y en el menú de arranque.</li>
           </ul>
         </description>
         <description xml:lang="fr">
           <ul>
-            <li>Une courte coupure internet n'arrête plus tout : Flashr attend et reprend où il en était.</li>
-            <li>Annuler n'arrête que le téléchargement choisi, le reste continue.</li>
-            <li>Le contrôle inclut aussi Windows et vos propres ISO, et Réparer utilise Boot-Repair.</li>
+            <li>Nouvelle page Backup : gardez des copies de vos dossiers sur la clé, dans les dossiers de votre choix, et restaurez-les.</li>
+            <li>Parcourez vos fichiers dans Flashr, aussi pour choisir votre propre ISO.</li>
+            <li>Flashy passe en 3D, dans l'application et dans le menu de démarrage.</li>
           </ul>
         </description>
         <description xml:lang="it">
           <ul>
-            <li>Una breve interruzione di internet non ferma più tutto: Flashr aspetta e riprende da lì.</li>
-            <li>Annulla ferma solo il download che scegli, il resto continua.</li>
-            <li>Il controllo include anche Windows e le tue ISO, e Ripara usa Boot-Repair.</li>
+            <li>Nuova pagina Backup: conserva copie delle tue cartelle sulla chiavetta, nelle cartelle che scegli, e ripristinale dopo.</li>
+            <li>Sfoglia i tuoi file dentro Flashr, anche quando scegli una tua ISO.</li>
+            <li>Flashy ora è in 3D, nell'app e nel menu di avvio.</li>
           </ul>
         </description>
         <description xml:lang="nl">
           <ul>
-            <li>Een korte internetstoring stopt niet meer alles: Flashr wacht en gaat verder waar het was.</li>
-            <li>Annuleren stopt alleen de download die je kiest, de rest gaat door.</li>
-            <li>De gezondheidscheck controleert ook Windows en eigen ISO's, en Repareren gebruikt Boot-Repair.</li>
+            <li>Nieuwe pagina Backup: bewaar kopieën van je eigen mappen op de stick, in mapjes die je zelf kiest, en zet ze later terug.</li>
+            <li>Blader door je bestanden in Flashr zelf, ook als je een eigen ISO kiest.</li>
+            <li>Flashy is nu in 3D, in de app en in het bootmenu.</li>
           </ul>
         </description>
       </release>
