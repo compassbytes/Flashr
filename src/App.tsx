@@ -198,6 +198,7 @@ function MainApp() {
             {page === "about" && catalog && <About waiting={waiting} onUpdate={() => setAppUpd(waiting)} catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
           </main>
           <FilesText lang={lang}><PickHost /></FilesText>
+          {catalog && <CatWatch catalog={catalog} />}
           {dragging && <div className="drop-zone"><div><Icon name="plus" /><h2>{t.dropTitle}</h2><span>{t.dropSub}</span></div></div>}
           {dropped && <DropFlow paths={dropped} sticks={allSticks} onClose={() => { setDropped(null); setHomeKey((k) => k + 1); }} />}
           {appUpd && <AppUpdateDialog u={appUpd} onClose={() => setAppUpd(null)} />}
@@ -1637,7 +1638,6 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [outdated, setOutdated] = useState<api.Outdated[]>([]);
   const [askUpd, setAskUpd] = useState<string[] | null>(null);
   const [askAdd, setAskAdd] = useState<string[] | null>(null);
-  const [watch, setWatch] = useState<string[] | null>(null);
   const [st, setSt] = useState<api.StickStatus | null>(null);
   const [updOpen, setUpdOpen] = useState(false);
   const [stBusy, setStBusy] = useState(false);
@@ -1655,7 +1655,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       // Nooit van doel wisselen terwijl er een venster open staat of iets bezig is
       if (f && (first || !hold.current)) {
         first = false;
-        setSticks(f);
+        setSticks(f); catSticks = f;
         setTarget((cur) => {
           if (chosen.current && (cur === LIB || f.some((x) => x.id === cur))) return cur;
           chosen.current = false;
@@ -1713,7 +1713,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (!(await gate(target, stickName))) return;
     setError(null);
     startInstall(catalog, target, stickName, ids, isUpdate, lib);
-    if (!isUpdate) setWatch(ids);
+    if (!isUpdate) openWatch(ids);
   }
   // Klaar terwijl je ergens anders was? Dan nu bijwerken en melden.
   useEffect(() => {
@@ -1786,7 +1786,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
           const on = fam.filter((x) => (isLib ? libIds : installed).has(x.id)).length;
           const run = busy && fam.some((x) => busy.ids.includes(x.id));
           return (
-            <div key={i.id} className="tile" title={summary(t, i)} onClick={() => setOpen(i)}>
+            <div key={i.id} className="tile" title={!many && running(i.id) ? t.watchIt : summary(t, i)} onClick={() => (!many && running(i.id) ? openWatch([i.id]) : setOpen(i))}>
               <AppIcon item={many ? { ...i, name: i.family! } : i} size={50} />
               <div className="grow">
                 <strong>{many ? i.family : i.name}</strong>
@@ -1795,7 +1795,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
               </div>
               {many
                 ? (run
-                  ? <span className="get busy"><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span>
+                  ? <button className="get busy" title={t.watchIt} onClick={(e) => { e.stopPropagation(); openWatch(busy.ids); }}><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></button>
                   : <button className={"get" + (on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
                 : action(i)}
             </div>
@@ -1828,10 +1828,10 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         <button className="round-btn sheet-x" onClick={() => setUpdOpen(false)}><Icon name="close" /></button>
         <div className="dialog-head"><span className="action-icon big"><Icon name="refresh" /></span><div className="grow"><h2>{t.tasksTitle}</h2><span className="muted small">{stickName}</span></div></div>
         {busy && job && <><h3>{t.qNow}</h3>
-          <div className="upd-row"><span className="blob-icon"><Icon name="store" /></span><div className="grow"><strong>{job.names}</strong><span className="muted small">{job.stick}</span></div><span className="get busy"><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span></div>
+          <div className="upd-row watch" title={t.watchIt} onClick={() => { setUpdOpen(false); openWatch(job.ids); }}><span className="blob-icon"><Icon name="store" /></span><div className="grow"><strong>{job.names}</strong><span className="muted small">{job.stick}</span></div><span className="get busy"><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></span></div>
         </>}
         {catQueue.length > 0 && <><h3>{t.qWait}</h3>
-          {catQueue.map((q) => <div key={q.key} className="upd-row"><span className="blob-icon"><Icon name="history" /></span><div className="grow"><strong>{q.names}</strong><span className="muted small">{q.stick}</span></div><button className="btn ghost" onClick={() => dequeue(q.key)}>{t.cancel}</button></div>)}
+          {catQueue.map((q) => <div key={q.key} className="upd-row watch" title={t.watchIt} onClick={() => { setUpdOpen(false); openWatch(q.ids); }}><span className="blob-icon"><Icon name="history" /></span><div className="grow"><strong>{q.names}</strong><span className="muted small">{q.stick}</span></div><button className="btn ghost" onClick={(e) => { e.stopPropagation(); dequeue(q.key); }}>{t.cancel}</button></div>)}
         </>}
         <h3>{t.updTitle}</h3>
         {updCount === 0 && <p className="ok-text">{t.updNone}</p>}
@@ -1852,7 +1852,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         </div>
       </div>
     </div>, document.querySelector(".body") ?? document.body);
-  const winUi = win && target && <WinDialog item={win} target={target} stick={stickName} onClose={() => { if (queuedIds().has(win.id) || (catJob?.state === "busy" && catJob.ids.includes(win.id))) setWatch([win.id]); setWin(null); }} />;
+  const winUi = win && target && <WinDialog item={win} target={target} stick={stickName} onClose={() => { if (queuedIds().has(win.id) || (catJob?.state === "busy" && catJob.ids.includes(win.id))) openWatch([win.id]); setWin(null); }} />;
   if (src === "community") return <div className="page store">{head}<div className="card prose com-later"><span className="action-icon big"><Icon name="users" /></span><h2>{t.comLater}</h2><p className="muted">{t.comLaterSub}</p></div></div>;
 
   return (
@@ -1915,7 +1915,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
             {familyOf(open).length > 1 && <div className="fam-list">
               <span className="small strong">{t.famChoose}</span>
               {familyOf(open).map((v) => (
-                <div key={v.id} className="fam-row">
+                <div key={v.id} className={"fam-row" + (running(v.id) ? " watch" : "")} title={running(v.id) ? t.watchIt : undefined} onClick={running(v.id) ? () => { setOpen(null); openWatch([v.id]); } : undefined}>
                   <AppIcon item={v} size={34} />
                   <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}</span></div>
                   {action(v)}
@@ -1994,7 +1994,6 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
           </div>
         </div>
       </Overlay>)}
-      {watch && <InstallWatch items={catalog.items.filter((i) => watch.includes(i.id))} disk={sticks?.find((s) => s.id === target)} onClose={() => setWatch(null)} />}
       {winAsk && <Overlay>
         <div className="sheet-back center" onClick={() => setWinAsk(null)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
@@ -2399,9 +2398,9 @@ function NbSticks() {
 function InstallWatch({ items, disk, onClose }: { items: Item[]; disk?: UsbDisk; onClose: () => void }) {
   const t = useT();
   const job = useCatJob();
-  const ids = items.map((i) => i.id).join();
-  const mine = job?.ids.join() === ids ? job : null;
-  const wait = catQueue.find((q) => q.ids.join() === ids);
+  const has = (ids: string[]) => items.some((i) => ids.includes(i.id));
+  const wait = catQueue.find((q) => has(q.ids));
+  const mine = !wait && job && has(job.ids) ? job : null;
   const gone = !mine && !wait;
   // Gestopt of mislukt: de catalogus zelf laat zien wat er is
   useEffect(() => { if (gone || (!wait && mine?.state === "error")) onClose(); }, [gone, wait, mine?.state]);
@@ -2429,6 +2428,14 @@ function InstallWatch({ items, disk, onClose }: { items: Item[]; disk?: UsbDisk;
       </div>
     </div>
   </Overlay>;
+}
+
+/** Het installeervenster, op elke pagina te openen: via Taken, de catalogus of het systeem zelf. */
+function CatWatch({ catalog }: { catalog: Catalog }) {
+  const job = useCatJob();
+  if (!catWatch) return null;
+  const on = catWatch, stick = catQueue.find((q) => q.ids.some((i) => on.includes(i)))?.stick ?? job?.stick;
+  return <InstallWatch key={on.join()} items={catalog.items.filter((i) => on.includes(i.id))} disk={catSticks.find((s) => s.name === stick)} onClose={() => openWatch(null)} />;
 }
 
 /** De liggende stick in een venster: loopt vol en toont het merk, of de F als het merk onbekend is. */
@@ -2816,6 +2823,15 @@ const LIB = "__library__";
 /** Windows 10/11 haalt Flashr zelf bij Microsoft op; andere items zonder vaste link openen de pagina van de maker. */
 const msWin = (i: Item) => i.id === "win10" || i.id === "win11";
 let catJob: CatJob | null = null;
+/** Van welke systemen het installeervenster open staat, en de sticks die de catalogus het laatst zag. */
+let catWatch: string[] | null = null;
+let catSticks: UsbDisk[] = [];
+/** Opent het venster voor alles wat samen met deze systemen loopt of wacht. */
+function openWatch(ids: string[] | null) {
+  catWatch = ids && (catQueue.find((q) => q.ids.some((i) => ids.includes(i)))?.ids ?? (catJob?.ids.some((i) => ids.includes(i)) ? catJob.ids : ids));
+  catPing();
+}
+const running = (id: string) => (catJob?.state === "busy" && catJob.ids.includes(id) && !catJob.out?.includes(id)) || queuedIds().has(id);
 const catSubs = new Set<() => void>();
 const catPing = () => { if (catJob) catJob = { ...catJob }; catSubs.forEach((f) => f()); };
 function useCatJob() {
@@ -3024,7 +3040,7 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
   const stopCat = () => stopCatalog();
   const pills: React.ReactNode[] = []; const pcts: number[] = [];
   if (build) { pills.push(<BuildPill key="b" s={build} onOpen={() => { setOpen(false); go("wizard"); }} />); if (build.state === "busy") pcts.push(build.pct); }
-  if (cj && (cj.state === "busy" || (!cj.seen && Date.now() - (cj.doneAt ?? 0) < 10_000))) { pills.push(<CatPill key="c" j={cj} onOpen={() => { setOpen(false); go("catalog"); }} />); if (cj.state === "busy") pcts.push(cj.p); }
+  if (cj && (cj.state === "busy" || (!cj.seen && Date.now() - (cj.doneAt ?? 0) < 10_000))) { pills.push(<CatPill key="c" j={cj} onOpen={() => { setOpen(false); if (cj.state === "busy") openWatch(cj.ids); else go("catalog"); }} />); if (cj.state === "busy") pcts.push(cj.p); }
   for (const j of health) { pills.push(<HealthPill key={"h" + j.key} j={j} onOpen={(d) => { setOpen(false); openHealth(d); }} />); pcts.push(j.pct); }
   const queue = catQueue;
   const total = pills.length + queue.length;
@@ -3051,7 +3067,7 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
         {pills.map((p, i) => line(String(i), p, building && installing && (i === 0 ? stopWizard : i === 1 && stopCat)))}
         {queue.length > 0 && <>
           <strong className="task-pop-h">{t.qWait}</strong>
-          {queue.map((q) => <div key={q.key} className="task-line"><button className="hpill wait" onClick={() => { setOpen(false); go("catalog"); }} title={`${q.names} → ${q.stick}`}><Icon name="store" /><span>{q.names} → {q.stick}</span></button>
+          {queue.map((q) => <div key={q.key} className="task-line"><button className="hpill wait" onClick={() => { setOpen(false); openWatch(q.ids); }} title={`${q.names} → ${q.stick}`}><Icon name="store" /><span>{q.names} → {q.stick}</span></button>
             <button className="hpill stop-btn" title={t.cancel} aria-label={`${t.cancel}: ${q.names}`} onClick={() => dequeue(q.key)}><Icon name="close" /></button></div>)}
         </>}
       </div>}

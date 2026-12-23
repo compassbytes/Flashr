@@ -325,3 +325,5 @@ button.card:hover:not(:disabled) { transform: none; border-color: color-mix(in s
 .nb-field .look-btn { align-self: flex-start; }
 .look-btn:focus-visible, .look:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .dialog.look-dlg { width: min(860px, 94%); max-width: none; } .look-dlg h3 { margin: 18px 0 10px; font-size: 15px; } .look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; } .look-grid .look { box-sizing: border-box; }
+/* Bezig of in de wachtrij: klikken opent het installeervenster */
+.upd-row.watch, .fam-row.watch { cursor: pointer; } .fam-row.watch:hover { background: var(--fill2); } .upd-row.watch:hover strong { color: var(--blue-ink); }
