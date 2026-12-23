@@ -7,6 +7,7 @@ mod engine;
 mod portable;
 mod tools;
 mod util;
+mod job;
 mod windl;
 mod update;
 mod health;
@@ -48,8 +49,8 @@ async fn remove_item(disk_id: String, item_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn prefetch(app: tauri::AppHandle, ids: Vec<String>, windows: Vec<builder::WinPick>, keep: bool) -> Result<builder::Prefetched, String> {
-    builder::prefetch(app, ids, windows, keep).await
+async fn prefetch(app: tauri::AppHandle, ids: Vec<String>, windows: Vec<builder::WinPick>, keep: bool, job: String) -> Result<builder::Prefetched, String> {
+    job::run(&job, builder::prefetch(app, ids, windows, keep)).await
 }
 
 #[tauri::command]
@@ -133,9 +134,7 @@ async fn update_stick(app: tauri::AppHandle, disk_id: String, style: Option<Stri
 }
 
 #[tauri::command]
-fn cancel_downloads() {
-    crate::util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
-}
+fn cancel_downloads(job: String, item: Option<String>) { job::cancel(&job, item); }
 
 #[tauri::command]
 fn cancel_check() {
@@ -216,21 +215,21 @@ async fn win_languages(product: String) -> Result<windl::WinLangs, String> {
 }
 
 #[tauri::command]
-async fn win_download(app: tauri::AppHandle, disk_id: String, product: String, session: String, sku: String, to_library: bool) -> Result<String, String> {
-    windl::download(app, &disk_id, &product, &session, &sku, to_library).await
+async fn win_download(app: tauri::AppHandle, disk_id: String, product: String, session: String, sku: String, to_library: bool, job: String) -> Result<String, String> {
+    job::run(&job, windl::download(app, &disk_id, &product, &session, &sku, to_library)).await
 }
 
 /// Eigen Windows 7/8.1-ISO in de offline map zetten.
 #[tauri::command]
-async fn library_add(app: tauri::AppHandle, product: String, path: String) -> Result<(), String> {
+async fn library_add(app: tauri::AppHandle, product: String, path: String, job: String) -> Result<(), String> {
     use tauri::Emitter;
     let a = app.clone();
-    builder::library_add(&app, &product, &path, move |d, t| { let _ = a.emit("win-progress", serde_json::json!({ "done": d, "total": t })); }).await
+    job::run(&job, builder::library_add(&app, &product, &path, move |d, t| { let _ = a.emit("win-progress", serde_json::json!({ "done": d, "total": t })); })).await
 }
 
 #[tauri::command]
-async fn library_fetch(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), String> {
-    builder::library_fetch(app, ids).await
+async fn library_fetch(app: tauri::AppHandle, ids: Vec<String>, job: String) -> Result<(), String> {
+    job::run(&job, builder::library_fetch(app, ids)).await
 }
 
 /// Eigen bestanden (map "eigen") op een stick.
@@ -265,7 +264,7 @@ fn pending_update() -> Option<update::UpdateInfo> {
 
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<String, String> {
-    update::install(app).await
+    job::run("update", update::install(app)).await
 }
 
 #[tauri::command]

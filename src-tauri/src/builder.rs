@@ -134,6 +134,9 @@ pub struct BuildRequest {
     /// Bootmenu licht of donker ("light"/"dark"); leeg = wat de stick al had (standaard licht).
     #[serde(default)]
     pub boot_style: Option<String>,
+    /// Naam van de taak voor de knop Annuleren; sticks die samen gemaakt worden hebben dezelfde.
+    #[serde(default)]
+    pub job: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -180,8 +183,8 @@ static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn run(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     let _busy = BusyGuard::take(&req.disk_id)?;
-    crate::util::STOP.store(false, Ordering::Relaxed);
-    run_inner(app.clone(), req).await
+    let job = req.job.clone();
+    crate::job::run(&job, run_inner(app, req)).await
 }
 
 async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
@@ -271,7 +274,8 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
         .unwrap_or_else(|_| Err("The download stopped unexpectedly.".into()));
     let (owned, skipped) = plan.map_err(|e| fail(&mut r, "downloads", e))?;
     // Afgekeurde of verdwenen downloads: melden en overslaan, de rest gaat gewoon door
-    let mut failed: Vec<(String, String)> = vec![];
+    let mut failed: Vec<(String, String, String)> = vec![];
+    let job = crate::job::current();
     let items: Vec<&catalog::Item> = owned.iter().collect();
     // Vooraf controleren: past het, en kan het bestandssysteem zulke grote bestanden aan?
     {
@@ -321,8 +325,10 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
             staged.push(got.unwrap_or_else(|| Err("The download stopped unexpectedly.".into())).map_err(|e| fail(&mut r, "downloads", e))?);
         }
         // Is er niets gelukt, dan is het een gewone fout met de reden erbij
-        if let Some(Staged::Failed { why, .. }) = staged.first() {
-            if req.custom_isos.is_empty() && staged.iter().all(|s| matches!(s, Staged::Failed { .. })) { let e = why.clone(); return Err(fail(&mut r, "downloads", e)); }
+        let whys: Vec<&String> = staged.iter().filter_map(|s| if let Staged::Failed { why, .. } = s { Some(why) } else { None }).collect();
+        if req.custom_isos.is_empty() && whys.len() == staged.len() {
+            let why = whys.into_iter().find(|w| *w != crate::job::SKIPPED).cloned().unwrap_or(crate::job::STOPPED.into());
+            return Err(fail(&mut r, "downloads", why));
         }
         let from: Vec<FileEntry> = src_root.as_deref().map(read_manifest_files).unwrap_or_default();
         let mut written = 0usize;
@@ -334,12 +340,18 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                     let want = std::fs::read_to_string(crate::util::sidecar(&p)).unwrap_or_default();
                     if want.trim().is_empty() { return Err(fail(&mut r, "downloads", format!("{name}: download incomplete, please try again."))); }
                     let dest = root.join(catalog::own_dir(&file)).join(&file);
-                    put_on_stick(&mut r, &p, &dest, want.trim(), &name, true, |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    let sha = put_on_stick(&mut r, &p, &dest, want.trim(), &name, true, |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    stamp_own(&root, OwnSum::of(&dest, sha));
                     if ours { st.forget(&p); }
                     written += 1;
                 }
-                Staged::Failed { item, .. } => failed.push((item.id, item.name)),
+                Staged::Failed { id, name, why } => failed.push((id, name, why)),
                 Staged::Item { item, path, ours } => {
+                    // Intussen alleen dit systeem geannuleerd
+                    match job.start(&item.id) {
+                        Err(e) if e == crate::job::SKIPPED => { if ours { st.forget(&path); } failed.push((item.id, item.name, e)); continue; }
+                        r2 => r2.map_err(|e| fail(&mut r, "downloads", e))?,
+                    }
                     let dest = item.path_on(&root);
                     let name = format!("{} {} ({} of {})", item.name, item.version, n + 1, jobs);
                     let mut entry = FileEntry::new(&item);
@@ -349,7 +361,11 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                         let fixed = cat.items.iter().any(|c| c.id == item.id && c.fixed_sha());
                         if entry.sha256.is_empty() && !entry.stale && entry.version == item.version && fixed { entry.sha256 = item.sha256.clone(); }
                     }
-                    let got = put_on_stick(&mut r, &path, &dest, &entry.sha256, &name, src_root.is_none(), |f| bar(n, f)).await.map_err(|e| fail(&mut r, "downloads", e))?;
+                    let got = put_on_stick(&mut r, &path, &dest, &entry.sha256, &name, src_root.is_none(), |f| bar(n, f)).await;
+                    let got = match got {
+                        Err(e) if e == crate::job::SKIPPED => { let _ = std::fs::remove_file(&dest); if ours { st.forget(&path); } failed.push((item.id, item.name, e)); continue; }
+                        g => g.map_err(|e| fail(&mut r, "downloads", e))?,
+                    };
                     if entry.sha256.is_empty() && got.eq_ignore_ascii_case(&item.sha256) { entry.sha256 = got; }
                     stamp_file(&root, entry);
                     // Offline modus uit: de kopie op de pc meteen weg, ruimte vrij
@@ -358,9 +374,10 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                 }
             }
         }
+        let _ = job.start("");
         r.send("downloads", "done", 1.0, format!("{written} file(s) verified with SHA-256"));
     }
-    let items: Vec<&catalog::Item> = items.into_iter().filter(|i| !failed.iter().any(|(id, _)| *id == i.id)).collect();
+    let items: Vec<&catalog::Item> = items.into_iter().filter(|i| !failed.iter().any(|(id, ..)| *id == i.id)).collect();
     drop(st);
 
     // 5. Eigen ISO's kopiëren
@@ -395,6 +412,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                 let _ = std::fs::remove_file(&dest);
                 return Err(fail(&mut r, "custom", format!("{name} did not arrive intact on the stick (read-back check failed). The stick may be faulty; try another stick or USB port.")));
             }
+            stamp_own(&root, OwnSum::of(&dest, got));
             // Windows uit de catalogus (tijdelijk op de pc): offline modus aan = naar de offline map, uit = weg
             if src.starts_with(cache.join("windows")) {
                 if req.use_library {
@@ -431,9 +449,17 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
         return Err(fail(&mut r, "finish", format!("Some files are not on the stick: {}", missing.join(", "))));
     }
     if !skipped.is_empty() { r.send("skipped", "done", 1.0, skipped.join(", ")); }
-    if !failed.is_empty() { r.send("failed", "done", 1.0, failed.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")); }
+    // Per reden melden: afgekeurd of weg bij de maker, verbinding te lang weg, of zelf geannuleerd
+    for step in ["failed", "offline", "leftout"] {
+        let names: Vec<&str> = failed.iter().filter(|(.., why)| reason(why) == step).map(|(_, n, _)| n.as_str()).collect();
+        if !names.is_empty() { r.send(step, "done", 1.0, names.join(", ")); }
+    }
     r.send("finish", "done", 1.0, "Ready to boot");
     Ok(())
+}
+
+fn reason(why: &str) -> &'static str {
+    if why == crate::job::SKIPPED { "leftout" } else if crate::util::is_net(why) { "offline" } else { "failed" }
 }
 
 /// Wat de downloader op de pc heeft klaargezet (of de bron bij klonen / meerdere sticks).
@@ -442,8 +468,8 @@ enum Staged {
     Win { label: String, path: Option<PathBuf>, ours: bool },
     /// ours = tijdelijke kopie, na de controle op de stick weghalen
     Item { item: catalog::Item, path: PathBuf, ours: bool },
-    /// Download afgekeurd of niet meer te vinden bij de maker
-    Failed { item: catalog::Item, why: String },
+    /// Download afgekeurd, niet te krijgen of geannuleerd
+    Failed { id: String, name: String, why: String },
 }
 
 type Plan = Result<(Vec<catalog::Item>, Vec<String>), String>;
@@ -490,14 +516,15 @@ impl Stager {
         // Tijdelijke map altijd opruimen
         let temp = Arc::new(Mutex::new(vec![tmp.clone()]));
         let (app, d2, t2, l2, tmp2) = (app.clone(), done.clone(), total.clone(), label.clone(), temp.clone());
-        let task = tauri::async_runtime::spawn(async move {
+        let job = crate::job::current();
+        let task = tauri::async_runtime::spawn(crate::job::within(job.clone(), async move {
             let (done, total, label, temp) = (d2, t2, l2, tmp2);
             let mut kept = vec![]; let mut skipped = vec![];
             for mut it in items {
+                // Klonen leest van de bronstick en heeft de lijst van de maker niet nodig
+                if src_root.is_some() { let _ = catalog::resolve_sha(&mut it, false).await; kept.push(it); continue; }
                 match resolve_offline(&app, &mut it).await {
                     Ok(()) => kept.push(it),
-                    // Klonen leest van de bronstick en heeft de lijst van de maker niet nodig
-                    Err(_) if src_root.is_some() => kept.push(it),
                     Err(e) if e.starts_with(catalog::SOURCE_DOWN) => skipped.push(it.name.clone()),
                     Err(e) => { let _ = plan_tx.send(Err(e)); return; }
                 }
@@ -515,53 +542,60 @@ impl Stager {
             }
             let _ = plan_tx.send(Ok((kept.clone(), skipped)));
             let mut base = 0u64;
-            for w in windows {
-                *label.lock().unwrap() = format!("{} (Microsoft)", w.label);
-                // Offline modus aan: Windows blijft ook in de offline map (de ISO blijft geldig, alleen de link verloopt)
-                let win_dir = if keep { stage.clone() } else { tmp.join("win") };
-                let d = done.clone();
-                let res = crate::windl::download_with(&app, &already, &w.product, &w.session, &w.sku, Some(&win_dir), |x, _| d.store(base + x, Ordering::Relaxed)).await;
-                base += 6_500_000_000; done.store(base, Ordering::Relaxed);
-                let msg = match res {
-                    Ok(p) => Ok(Staged::Win { label: w.label.clone(), path: Some(PathBuf::from(p)), ours: !keep }),
-                    Err(e) if e.starts_with("ALREADY:") => Ok(Staged::Win { label: w.label.clone(), path: None, ours: false }),
-                    Err(e) => Err(e),
+            enum Todo { Win(WinPick), Item(catalog::Item) }
+            // Viel de verbinding te lang weg? Dan aan het einde nog één keer, verder waar hij gebleven was.
+            let mut todo: std::collections::VecDeque<(Todo, bool)> = windows.into_iter().map(Todo::Win).chain(kept.into_iter().map(Todo::Item)).map(|t| (t, false)).collect();
+            while let Some((it, again)) = todo.pop_front() {
+                let (id, name, size) = match &it {
+                    Todo::Win(w) => (w.product.clone(), w.label.split(" · ").next().unwrap_or_default().to_string(), 6_500_000_000),
+                    Todo::Item(i) => (i.id.clone(), i.name.clone(), i.size_bytes),
                 };
-                let stop = msg.is_err();
-                if tx.send(msg).await.is_err() || stop { return; }
-            }
-            for it in kept {
-                let staged: Result<(PathBuf, bool), String> = async {
-                    if let Some(src) = &src_root { return Ok((it.path_on(src), false)); }
-                    if let Some(p) = from_dir.as_ref().map(|d| d.join(&it.file)).filter(|p| p.exists()) { return Ok((p, false)); }
+                let title = match &it { Todo::Win(w) => format!("{} (Microsoft)", w.label), Todo::Item(i) => format!("{} {}", i.name, i.version) };
+                *label.lock().unwrap() = title.clone();
+                // Lege melding = weer gewoon aan het downloaden
+                let note = |n: String| *label.lock().unwrap() = if n.is_empty() { title.clone() } else { n };
+                let on_p = |x: u64, _: u64| done.store(base + x, Ordering::Relaxed);
+                let staged: Result<Staged, String> = async {
+                    job.start(&id)?;
+                    let it = match &it {
+                        Todo::Item(it) => it,
+                        Todo::Win(w) => {
+                            // Offline modus aan: Windows blijft ook in de offline map (de ISO blijft geldig, alleen de link verloopt)
+                            let win_dir = if keep { stage.clone() } else { tmp.join("win") };
+                            return match crate::windl::download_with(&app, &already, &w.product, &w.session, &w.sku, Some(&win_dir), on_p, note).await {
+                                Ok(p) => Ok(Staged::Win { label: w.label.clone(), path: Some(PathBuf::from(p)), ours: !keep }),
+                                Err(e) if e.starts_with("ALREADY:") => Ok(Staged::Win { label: w.label.clone(), path: None, ours: false }),
+                                Err(e) => Err(e),
+                            };
+                        }
+                    };
+                    let staged = |path: PathBuf, ours: bool| Ok(Staged::Item { item: it.clone(), path, ours });
+                    if let Some(src) = &src_root { return staged(it.path_on(src), false); }
+                    if let Some(p) = from_dir.as_ref().map(|d| d.join(&it.file)).filter(|p| p.exists()) { return staged(p, false); }
                     // Staat hij al (goed) in de offline map? Dan niet opnieuw downloaden, ook als offline modus uit staat
-                    { let l = label.clone(); if library_has(&lib, &it, move |n| *l.lock().unwrap() = n).await { return Ok((lib.join(&it.file), false)); } }
+                    if library_has(&lib, it, note).await { return staged(lib.join(&it.file), false); }
                     let p = stage.join(&it.file);
                     let side = stage.join(format!("{}.sha256", it.file));
                     // Al eerder gedownload en gecontroleerd: meteen gebruiken (de kopie wordt onderweg opnieuw gecontroleerd)
                     let known = !it.sha256.is_empty() && p.exists()
                         && std::fs::read_to_string(&side).map(|h| h.trim().eq_ignore_ascii_case(&it.sha256)).unwrap_or(false);
-                    if known { return Ok((p, false)); }
+                    if known { return staged(p, false); }
                     let ours = !keep && !p.exists();
                     if ours { temp.lock().unwrap().push(p.clone()); }
-                    *label.lock().unwrap() = format!("{} {}", it.name, it.version);
-                    let d = done.clone();
-                    let l = label.clone();
-                    crate::util::download_item(&it, &p, |x, _| d.store(base + x, Ordering::Relaxed),
-                        move |n| *l.lock().unwrap() = n).await?;
+                    crate::util::download_item(it, &p, on_p, note).await?;
                     if keep && !it.sha256.is_empty() { let _ = std::fs::write(&side, &it.sha256); }
-                    Ok((p, ours))
+                    staged(p, ours)
                 }.await;
-                base += it.size_bytes; done.store(base, Ordering::Relaxed);
                 let msg = match staged {
-                    Ok((path, ours)) => Ok(Staged::Item { item: it, path, ours }),
-                    Err(why) if crate::util::only_this_file(&why) => Ok(Staged::Failed { item: it, why }),
-                    Err(e) => Err(e),
+                    Err(e) if !again && !todo.is_empty() && crate::util::is_net(&e) => { todo.push_back((it, true)); continue; }
+                    Err(why) if !crate::util::stops_all(&why) => Ok(Staged::Failed { id, name, why }),
+                    m => m,
                 };
+                base += size; done.store(base, Ordering::Relaxed);
                 let stop = msg.is_err();
                 if tx.send(msg).await.is_err() || stop { return; }
             }
-        });
+        }));
         Ok(Stager { plan: Some(plan_rx), rx, done, total, label, temp, task: Some(task) })
     }
 
@@ -822,6 +856,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         "items": cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect::<Vec<_>>(),
         "files": manifest_files(root, cat),
         // Eigen bestanden (map /eigen), zodat de app ze ook kent
+        "ownSums": own_sums(root).into_iter().filter(|o| root.join(catalog::own_dir(&o.file)).join(&o.file).exists()).collect::<Vec<_>>(),
         "own": catalog::own_files(root, cat).iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).collect::<Vec<_>>(),
     });
     std::fs::write(root.join("flashr.json"), serde_json::to_string_pretty(&manifest).unwrap())
@@ -1014,6 +1049,46 @@ impl FileEntry {
     }
 }
 
+/// Controlegetal van een eigen bestand (ook Windows), vastgelegd bij het schrijven of bij de eerste controle.
+/// Grootte en tijd erbij: is het bestand buiten Flashr om vervangen, dan geldt het controlegetal niet meer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct OwnSum { file: String, sha256: String, size: u64, time: u64 }
+
+impl OwnSum {
+    fn of(p: &Path, sha256: String) -> Self {
+        let m = std::fs::metadata(p).ok();
+        let time = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        OwnSum { file: p.file_name().unwrap_or_default().to_string_lossy().to_string(), sha256, size: m.map_or(0, |m| m.len()), time }
+    }
+    /// Hetzelfde bestand? Windows en Linux kunnen de tijd op een stick hele (halve) uren anders lezen.
+    fn same(&self, now: &OwnSum) -> bool {
+        let d = self.time.abs_diff(now.time) % 1800;
+        self.size == now.size && (d <= 2 || d >= 1798)
+    }
+}
+
+fn own_sums(root: &Path) -> Vec<OwnSum> {
+    let Ok(text) = std::fs::read_to_string(root.join("flashr.json")) else { return vec![] };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return vec![] };
+    serde_json::from_value(v["ownSums"].clone()).unwrap_or_default()
+}
+
+fn stamp_own(root: &Path, entry: OwnSum) {
+    let p = root.join("flashr.json");
+    let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let mut list = own_sums(root);
+    list.retain(|o| o.file != entry.file);
+    list.push(entry);
+    m["ownSums"] = serde_json::json!(list);
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default());
+}
+
+/// Uitslag voor een eigen bestand. None = nog niet eerder vastgelegd (of vervangen), dus nog niets om mee te vergelijken.
+fn judge_own(known: Option<&OwnSum>, now: &OwnSum) -> Option<bool> {
+    if now.sha256.is_empty() { return Some(false); }
+    known.filter(|k| k.same(now)).map(|k| k.sha256.eq_ignore_ascii_case(&now.sha256))
+}
+
 fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 /// Systemen zonder versienummer krijgen soms elke dag een nieuwe uitgave: pas na zoveel seconden een update melden.
@@ -1088,6 +1163,8 @@ pub struct FileCheck {
     pub ok: bool,
     /// Niet te beoordelen: een oudere uitgave, of de lijst van de maker was niet bereikbaar.
     pub unsure: bool,
+    /// Eigen bestand dat nu voor het eerst is gelezen: het controlegetal is vastgelegd voor de volgende keer.
+    pub first: bool,
 }
 
 /// Controleert alle catalogusbestanden op de stick opnieuw met hun SHA-256.
@@ -1099,44 +1176,52 @@ pub async fn verify(app: AppHandle, disk_id: &str) -> Result<Vec<FileCheck>, Str
     let entry = |i: &catalog::Item| known.iter().find(|e| e.file == i.file);
     for it in owned.iter_mut() {
         // Controlegetal van het schrijven bekend: dan is de lijst van de maker niet nodig
-        if entry(it).is_none_or(|e| e.sha256.is_empty()) { let _ = catalog::resolve_sha(it).await; }
+        if entry(it).is_none_or(|e| e.sha256.is_empty()) { let _ = catalog::resolve_sha(it, false).await; }
     }
     let items: Vec<&catalog::Item> = owned.iter().collect();
     let mut out = vec![];
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
     CHECK_CANCEL.store(false, Ordering::Relaxed);
-    let paths: Vec<_> = items.iter().map(|i| i.path_on(&root)).collect();
-    let total: u64 = paths.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>().max(1);
+    let own = catalog::own_files(&root, &cat);
+    let total: u64 = items.iter().map(|i| i.path_on(&root)).chain(own.iter().cloned()).map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>().max(1);
     let mut done: u64 = 0;
     let mut last = std::time::Instant::now();
-    for (i, path) in items.iter().zip(paths.iter()) {
+    // Leeg = niet te openen of niet helemaal te lezen
+    let mut hash = async |path: &Path, name: &str| -> Result<String, String> {
         let mut h = Sha256::new();
-        let got = match tokio::fs::File::open(path).await {
-            Ok(mut f) => {
-                let mut buf = vec![0u8; 4 << 20];
-                loop {
-                    cancelled()?;
-                    let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
-                    if n == 0 { break; }
-                    h.update(&buf[..n]);
-                    done += n as u64;
-                    if last.elapsed().as_millis() > 400 {
-                        last = std::time::Instant::now();
-                        let _ = app.emit("check-progress", serde_json::json!({ "step": "files", "progress": done as f64 / total as f64, "message": i.name, "done": done, "total": total }));
-                    }
-                }
-                hex::encode(h.finalize())
+        let Ok(mut f) = tokio::fs::File::open(path).await else { return Ok(String::new()) };
+        let mut buf = vec![0u8; 4 << 20];
+        loop {
+            cancelled()?;
+            let Ok(n) = f.read(&mut buf).await else { return Ok(String::new()) };
+            if n == 0 { return Ok(hex::encode(h.finalize())); }
+            h.update(&buf[..n]);
+            done += n as u64;
+            if last.elapsed().as_millis() > 400 {
+                last = std::time::Instant::now();
+                let _ = app.emit("check-progress", serde_json::json!({ "step": "files", "progress": done as f64 / total as f64, "message": name, "done": done, "total": total }));
             }
-            Err(_) => String::new(),
-        };
+        }
+    };
+    for i in &items {
+        let got = hash(&i.path_on(&root), &i.name).await?;
         let e = entry(i).cloned().unwrap_or(FileEntry { sha256: String::new(), added: 0, ..FileEntry::new(i) });
         let name = format!("{} {}", i.name, e.version);
         let (ok, unsure) = judge(&e, i, cat.items.iter().any(|c| c.id == i.id && c.fixed_sha()), &got);
         if ok && e.sha256.is_empty() { stamp_file(&root, FileEntry { version: i.version.clone(), sha256: got, stale: false, ..e }); }
         // Andere uitgave dan de nieuwste: vanaf nu als update aanbieden
         else if unsure && !i.sha256.is_empty() && !e.stale { stamp_file(&root, FileEntry { stale: true, ..e }); }
-        out.push(FileCheck { name, ok, unsure });
+        out.push(FileCheck { name, ok, unsure, first: false });
+    }
+    // Windows en eigen bestanden: vergelijken met wat er bij het schrijven op de stick kwam
+    let sums = own_sums(&root);
+    for p in &own {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let now = OwnSum::of(p, hash(p, &name).await?);
+        let res = judge_own(sums.iter().find(|o| o.file == name), &now);
+        if res.is_none() { stamp_own(&root, now); }
+        out.push(FileCheck { name, ok: res == Some(true), unsure: false, first: res.is_none() });
     }
     Ok(out)
 }
@@ -1233,7 +1318,6 @@ pub(crate) fn windows_in_library(app: &AppHandle, file: &str) -> Option<PathBuf>
 
 /// Eigen Windows-ISO (7 en 8.1 biedt Microsoft niet meer aan) naar de offline map kopiëren en nalezen.
 pub async fn library_add(app: &AppHandle, product: &str, path: &str, on_p: impl FnMut(u64, u64)) -> Result<(), String> {
-    crate::util::STOP.store(false, Ordering::Relaxed);
     let prefix = match product { "win7" => "Win7", "win81" => "Win8.1", _ => return Err("Unknown choice.".into()) };
     let src = Path::new(path);
     let name = src.file_name().unwrap_or_default().to_string_lossy().to_string();
@@ -1264,8 +1348,30 @@ pub struct Prefetched {
     pub dir: String,
     pub windows: Vec<String>,
     pub skipped: Vec<String>,
-    /// Id's van afgekeurde of verdwenen downloads
-    pub failed: Vec<String>,
+    pub failed: Vec<LeftOut>,
+}
+
+/// Niet gedownload, met de reden: "failed" (afgekeurd of verdwenen), "offline" of "leftout" (zelf geannuleerd).
+#[derive(Serialize)]
+pub struct LeftOut { pub id: String, pub reason: &'static str }
+
+/// Voortgang van één download doorgeven aan het scherm, hooguit drie keer per seconde.
+struct Line<F> { size: u64, show: F, state: std::sync::Mutex<(u64, Option<std::time::Instant>, bool)> }
+impl<F: Fn(u64, &str)> Line<F> {
+    fn new(size: u64, show: F) -> Self { Line { size, show, state: Default::default() } }
+    fn at(&self, d: u64) {
+        let mut s = self.state.lock().unwrap();
+        s.0 = d.min(self.size);
+        // Zolang de verbinding weg is, blijft die melding staan
+        if s.2 || s.1.is_some_and(|l| l.elapsed().as_millis() < 300) { return; }
+        s.1 = Some(std::time::Instant::now());
+        (self.show)(s.0, "");
+    }
+    fn note(&self, n: &str) {
+        let mut s = self.state.lock().unwrap();
+        s.2 = n == crate::util::WAITING;
+        (self.show)(s.0, n);
+    }
 }
 
 fn multi_dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(cache_dir(app)?.join("multi")) }
@@ -1273,7 +1379,6 @@ fn multi_dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(cache_dir(app)?.jo
 /// Meerdere sticks: alles één keer downloaden en controleren (offline modus: in de bibliotheek,
 /// anders in een tijdelijke map), daarna schrijft elke stick tegelijk vanaf de pc.
 pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, keep: bool) -> Result<Prefetched, String> {
-    crate::util::STOP.store(false, Ordering::Relaxed);
     let cat = catalog::load();
     let dir = if keep { library_dir(&app)? } else { multi_dir(&app)? };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1294,35 +1399,44 @@ pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, k
     crate::util::ensure_room(&dir, need).await?;
     let total: u64 = items.iter().map(|i| i.size_bytes).sum::<u64>() + win_guess;
     let mut before = 0u64;
-    let mut last = std::time::Instant::now();
     let mut win_paths = vec![];
-    let mut failed = vec![];
+    let mut failed: Vec<LeftOut> = vec![];
     let mut why = String::new();
     // Offline modus aan: Windows blijft in de offline map, anders tijdelijke map
     let win_dir = if keep { dir.clone() } else { multi_dir(&app)?.join("win") };
-    for w in &windows {
-        let p = crate::windl::download_with(&app, "", &w.product, &w.session, &w.sku, Some(&win_dir), |d, t| {
-            if last.elapsed().as_millis() > 300 { last = std::time::Instant::now(); emit((before + d.min(t.max(1))) as f64 / total.max(1) as f64, format!("{} · Microsoft → PC", w.label), before + d, total); }
-        }).await?;
-        before += 7_000_000_000;
-        win_paths.push(p);
-    }
-    for (n, it) in items.iter().enumerate() {
-        let dest = dir.join(&it.file);
-        let label = format!("{} {} ({} of {})", it.name, it.version, n + 1, items.len());
-        // Al goed in de offline map: niet opnieuw downloaden
-        if keep && library_has(&dir, it, |m| emit((before as f64) / total.max(1) as f64, m, before, total)).await { before += it.size_bytes; continue; }
-        let res = crate::util::download_item(it, &dest, |d, _| {
-            if last.elapsed().as_millis() > 300 { last = std::time::Instant::now(); emit((before + d) as f64 / total.max(1) as f64, label.clone(), before + d, total); }
-        }, |_| {}).await;
+    let job = crate::job::current();
+    let jobs = windows.len() + items.len();
+    enum Todo<'a> { Win(&'a WinPick), Item(&'a catalog::Item, usize) }
+    // Viel de verbinding te lang weg? Dan aan het einde nog één keer, verder waar hij gebleven was.
+    let mut todo: std::collections::VecDeque<(Todo, bool)> = windows.iter().map(Todo::Win).chain(items.iter().enumerate().map(|(n, i)| Todo::Item(i, n + 1))).map(|t| (t, false)).collect();
+    while let Some((it, again)) = todo.pop_front() {
+        let (id, size, label) = match &it {
+            Todo::Win(w) => (&w.product, 7_000_000_000, format!("{} · Microsoft → PC", w.label)),
+            Todo::Item(i, n) => (&i.id, i.size_bytes, format!("{} {} ({n} of {})", i.name, i.version, items.len())),
+        };
+        let line = Line::new(size, |at, m| emit((before + at) as f64 / total.max(1) as f64, if m.is_empty() { label.clone() } else { m.into() }, before + at, total));
+        let (on_p, note) = (|d, _| line.at(d), |n: String| line.note(&n));
+        let res = async {
+            job.start(id)?;
+            match &it {
+                Todo::Win(w) => win_paths.push(crate::windl::download_with(&app, "", &w.product, &w.session, &w.sku, Some(&win_dir), on_p, note).await?),
+                Todo::Item(it, _) => {
+                    // Al goed in de offline map: niet opnieuw downloaden
+                    if keep && library_has(&dir, it, note).await { return Ok(()); }
+                    crate::util::download_item(it, &dir.join(&it.file), on_p, note).await?;
+                    if keep { let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256); }
+                }
+            }
+            Ok::<(), String>(())
+        }.await;
         match res {
-            Err(e) if crate::util::only_this_file(&e) => { failed.push(it.id.clone()); why = e; before += it.size_bytes; continue; }
+            Err(e) if !again && !todo.is_empty() && crate::util::is_net(&e) => { todo.push_back((it, true)); continue; }
+            Err(e) if !crate::util::stops_all(&e) => { failed.push(LeftOut { id: id.clone(), reason: reason(&e) }); if why.is_empty() || why == crate::job::SKIPPED { why = e; } }
             r => r?,
         }
-        if keep { let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256); }
-        before += it.size_bytes;
+        before += size;
     }
-    if !failed.is_empty() && failed.len() == items.len() && windows.is_empty() { return Err(why); }
+    if !failed.is_empty() && failed.len() == jobs { return Err(if why == crate::job::SKIPPED { crate::job::STOPPED.into() } else { why }); }
     emit(1.0, "Downloaded and checked".into(), total, total);
     Ok(Prefetched { dir: dir.to_string_lossy().to_string(), windows: win_paths, skipped, failed })
 }
@@ -1335,36 +1449,47 @@ pub fn prefetch_clean(app: &AppHandle) -> Result<(), String> {
 }
 
 pub async fn library_fetch(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
-    crate::util::STOP.store(false, Ordering::Relaxed);
     let cat = catalog::load();
     let dir = library_dir(&app)?;
-    let mut items: Vec<catalog::Item> = cat.items.iter().filter(|i| ids.contains(&i.id) && i.manual.is_none()).cloned().collect();
-    for it in items.iter_mut() { catalog::resolve_sha(it).await?; }
+    let mut failed: Vec<String> = vec![];
+    let mut items: Vec<catalog::Item> = vec![];
+    for mut it in cat.items.iter().filter(|i| ids.contains(&i.id) && i.manual.is_none()).cloned() {
+        match resolve_offline(&app, &mut it).await {
+            Ok(()) => items.push(it),
+            Err(e) if e.starts_with(catalog::SOURCE_DOWN) => failed.push(e),
+            Err(e) => return Err(e),
+        }
+    }
     let total: u64 = items.iter().map(|i| i.size_bytes).sum::<u64>().max(1);
     // Ruimtecheck vooraf (bestanden die er al staan tellen niet mee)
     let need: u64 = items.iter().filter(|i| !dir.join(&i.file).is_file()).map(|i| i.size_bytes).sum();
     crate::util::ensure_room(&dir, need).await?;
+    let job = crate::job::current();
     let mut before = 0u64;
-    let mut last = std::time::Instant::now();
-    let mut failed = vec![];
-    for it in &items {
-        // Al (goed) in de offline map: overslaan
-        let a2 = app.clone(); let nm = it.name.clone();
-        if library_has(&dir, it, move |n| { let _ = a2.emit("lib-progress", serde_json::json!({ "progress": 0.0, "message": n })); let _ = &nm; }).await { before += it.size_bytes; continue; }
-        let res = crate::util::download_item(it, &dir.join(&it.file), |d, _| {
-            if last.elapsed().as_millis() > 400 {
-                last = std::time::Instant::now();
-                let _ = app.emit("lib-progress", serde_json::json!({ "progress": (before + d) as f64 / total as f64, "message": it.name }));
-            }
-        }, |_| {}).await;
+    let mut left_out = 0;
+    // Viel de verbinding te lang weg? Dan aan het einde nog één keer, verder waar hij gebleven was.
+    let mut todo: std::collections::VecDeque<(&catalog::Item, bool)> = items.iter().map(|i| (i, false)).collect();
+    while let Some((it, again)) = todo.pop_front() {
+        let line = Line::new(it.size_bytes, |at, m| { let _ = app.emit("lib-progress", serde_json::json!({ "progress": (before + at) as f64 / total as f64, "message": if m.is_empty() { &it.name } else { m } })); });
+        let note = |n: String| line.note(&n);
+        let res = async {
+            job.start(&it.id)?;
+            // Al (goed) in de offline map: overslaan
+            if library_has(&dir, it, note).await { return Ok(()); }
+            crate::util::download_item(it, &dir.join(&it.file), |d, _| line.at(d), note).await?;
+            // Checksum ernaast bewaren, zodat de controle later ook zonder internet werkt
+            let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256);
+            Ok::<(), String>(())
+        }.await;
         match res {
-            Err(e) if crate::util::only_this_file(&e) => { failed.push(e); before += it.size_bytes; continue; }
+            Err(e) if !again && !todo.is_empty() && crate::util::is_net(&e) => { todo.push_back((it, true)); continue; }
+            Err(e) if e == crate::job::SKIPPED => left_out += 1,
+            Err(e) if !crate::util::stops_all(&e) => failed.push(format!("{}: {e}", it.name)),
             r => r?,
         }
-        // Checksum ernaast bewaren, zodat de controle later ook zonder internet werkt
-        let _ = std::fs::write(dir.join(format!("{}.sha256", it.file)), &it.sha256);
         before += it.size_bytes;
     }
+    if left_out > 0 && left_out == items.len() { return Err(crate::job::STOPPED.into()); }
     if failed.is_empty() { Ok(()) } else { Err(failed.join(" ")) }
 }
 
@@ -1389,10 +1514,11 @@ pub(crate) async fn library_has(dir: &Path, it: &catalog::Item, mut note: impl F
 
 /// Checksum van een item: vast, uit de officiële lijst, of (offline) uit de map naast de download.
 pub(crate) async fn resolve_offline(app: &AppHandle, it: &mut catalog::Item) -> Result<(), String> {
-    match catalog::resolve_sha(it).await {
+    let side = library_dir(app)?.join(format!("{}.sha256", it.file));
+    // Al in de offline map: dan niet lang op de lijst wachten, het controlegetal staat ernaast
+    match catalog::resolve_sha(it, !side.exists()).await {
         Ok(()) => Ok(()),
         Err(e) => {
-            let side = library_dir(app)?.join(format!("{}.sha256", it.file));
             match std::fs::read_to_string(side) {
                 Ok(h) if h.trim().len() == 64 => { it.sha256 = h.trim().to_lowercase(); Ok(()) }
                 _ => Err(e),
@@ -1639,10 +1765,27 @@ mod update_tests {
 
     #[test]
     fn skip_only_bad_files() {
-        assert!(crate::util::only_this_file("Verification failed for x"));
-        assert!(crate::util::only_this_file("Download failed: HTTP status client error (404 Not Found) for url (https://x)"));
-        assert!(!crate::util::only_this_file("Connection lost: x"));
-        assert!(!crate::util::only_this_file("Not enough space on this PC"));
+        use crate::util::{is_net, stops_all};
+        for (e, all, net) in [
+            ("Verification failed for x", false, false),
+            ("Download failed: HTTP status client error (404 Not Found) for url (https://x)", false, false),
+            ("Download failed: HTTP status server error (503 Service Unavailable) for url (https://x)", false, true),
+            ("Connection lost: x", false, true),
+            (crate::job::SKIPPED, false, false),
+            (crate::job::STOPPED, true, false),
+            ("Not enough space on this PC", true, false),
+        ] { assert_eq!((stops_all(e), is_net(e)), (all, net), "{e}"); }
+    }
+
+    #[test]
+    fn own_files_are_judged() {
+        let a = OwnSum { file: "Win11.iso".into(), sha256: A.into(), size: 5, time: 10_000 };
+        let read = |sha: &str, size, time| OwnSum { sha256: sha.into(), size, time, ..a.clone() };
+        assert_eq!(judge_own(None, &a), None);
+        assert_eq!(judge_own(Some(&a), &read(A, 5, 10_000 + 7201)), Some(true));
+        assert_eq!(judge_own(Some(&a), &read(B, 5, 10_000)), Some(false));
+        assert_eq!(judge_own(Some(&a), &read(B, 6, 10_000)), None, "vervangen");
+        assert_eq!(judge_own(Some(&a), &read("", 5, 10_000)), Some(false), "onleesbaar");
     }
 }
 

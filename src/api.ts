@@ -15,14 +15,17 @@ export type UsbDisk = {
 };
 export type Outdated = { id: string; oldVersion: string; newVersion: string };
 /** unsure = niet te beoordelen (oudere uitgave, of de lijst van de maker was niet bereikbaar) */
-export type FileCheck = { name: string; ok: boolean; unsure?: boolean };
-export const isDamaged = (f: FileCheck) => !f.ok && !f.unsure;
+export type FileCheck = { name: string; ok: boolean; unsure?: boolean; /** eigen bestand, nu voor het eerst vastgelegd */ first?: boolean };
+export const isDamaged = (f: FileCheck) => !f.ok && !f.unsure && !f.first;
 export type SpeedResult = { writeMbps: number; readMbps: number; dataOk: boolean };
 export type Progress = { disk?: string; step: string; state: "running" | "done" | "skipped" | "error"; progress: number; message: string };
 export type BuildRequest = {
   diskId: string; itemIds: string[]; customIsos: string[]; mode: "fresh" | "keep" | "update"; gpt: boolean; secureBoot: boolean;
   filesystem: "exfat" | "ntfs" | "fat32"; reserveMb: number; cloneFrom?: string; useLibrary?: boolean; windows?: { product: string; session: string; sku: string; label: string }[]; fromDir?: string; extraDir?: string; bootStyle?: BootStyle;
+  /** Naam van de taak, voor de knop Annuleren. */
+  job: Job;
 };
+export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files";
 
 export const isDemo = !("__TAURI_INTERNALS__" in window);
 
@@ -110,13 +113,13 @@ export async function openLink(url: string) {
   await openUrl(url);
 }
 
-export type Prefetched = { dir: string; windows: string[]; skipped: string[]; failed: string[] };
+export type Prefetched = { dir: string; windows: string[]; skipped: string[]; failed: { id: string; reason: "failed" | "offline" | "leftout" }[] };
 export type PrefetchP = { progress: number; message: string; done: number; total: number };
 /** Meerdere sticks: alles één keer downloaden en controleren op de pc. */
 export async function prefetch(ids: string[], windows: NonNullable<BuildRequest["windows"]>, keep: boolean, onP: (p: PrefetchP) => void): Promise<Prefetched> {
   if (isDemo) { const total = 6e9; for (let i = 1; i <= 30; i++) { await sleep(130); onP({ progress: i / 30, message: "Ubuntu 26.04.1 (1 of 1)", done: total * i / 30, total }); } return { dir: "demo", windows: windows.map((w) => w.label + ".iso"), skipped: [], failed: [] }; }
   const un = await listen<PrefetchP>("prefetch-progress", (e) => onP(e.payload));
-  try { return await invoke("prefetch", { ids, windows, keep }); } finally { un(); }
+  try { return await invoke("prefetch", { ids, windows, keep, job: "wizard" }); } finally { un(); }
 }
 export async function prefetchClean(): Promise<void> {
   if (isDemo) return;
@@ -146,23 +149,24 @@ export async function ownFiles(diskId: string): Promise<string[]> {
   return invoke("own_files", { diskId });
 }
 export async function winDownload(diskId: string, product: string, session: string, sku: string, onP: (p: number) => void, toLibrary = false): Promise<string> {
-  if (isDemo) { demoStop = false; for (let i = 1; i <= 20; i++) { await sleep(250); if (demoStop) throw new Error("Cancelled"); onP(i / 20); }
+  if (isDemo) { demoStop.delete("catalog"); for (let i = 1; i <= 20; i++) { await sleep(250); if (demoStop.has("catalog")) throw new Error("Stopped by you."); onP(i / 20); }
     if (toLibrary) { const file = product === "win11" ? "Win11_26H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; demoLibrary.push({ id: product, file, path: file, sizeBytes: 7_800_000_000 }); }
     return product === "win11" ? "Win11_25H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; }
   const un = await listen<{ done: number; total: number }>("win-progress", (e) => onP(e.payload.done / Math.max(1, e.payload.total)));
-  try { return await invoke("win_download", { diskId, product, session, sku, toLibrary }); } finally { un(); }
+  try { return await invoke("win_download", { diskId, product, session, sku, toLibrary, job: "catalog" }); } finally { un(); }
 }
 
-let demoStop = false;
+/** Geannuleerd in de demo: een taak ("catalog") of één systeem daaruit ("catalog/mint"). */
+const demoStop = new Set<string>();
 async function demoBuild(req: BuildRequest, on: (p: Progress) => void) {
-  demoStop = false; const before = new Set(demoInstalled[req.diskId] ?? []);
+  [...demoStop].filter((k) => k.split("/")[0] === req.job).forEach((k) => demoStop.delete(k)); const before = new Set(demoInstalled[req.diskId] ?? []);
   (demoInstalled[req.diskId] ??= new Set());
   if (req.cloneFrom) demoInstalled[req.cloneFrom]?.forEach((id) => demoInstalled[req.diskId].add(id));
   if (req.mode !== "update") demoInstalled[req.diskId] = new Set([...(req.cloneFrom ? demoInstalled[req.cloneFrom] ?? [] : []), ...req.itemIds]);
   req.itemIds.forEach((id) => demoInstalled[req.diskId].add(id));
   const run = async (step: string, msg: string, ms: number) => {
     for (let i = 0; i <= 20; i++) {
-      if (demoStop) { demoInstalled[req.diskId] = before; throw new Error("Stopped by you"); }
+      if (demoStop.has(req.job)) { demoInstalled[req.diskId] = before; throw new Error("Stopped by you"); }
       on({ step, state: "running", progress: i / 20, message: msg });
       await sleep(ms / 20);
     }
@@ -180,6 +184,9 @@ async function demoBuild(req: BuildRequest, on: (p: Progress) => void) {
   else on({ step: "downloads", state: "skipped", progress: 1, message: "Niets gekozen" });
   if (req.customIsos.length) await run("custom", "Copying Win11.iso", 1500);
   else on({ step: "custom", state: "skipped", progress: 1, message: "Geen eigen bestanden" });
+  const out = req.itemIds.filter((id) => demoStop.has(`${req.job}/${id}`));
+  out.forEach((id) => demoInstalled[req.diskId].delete(id));
+  if (out.length) on({ step: "leftout", state: "done", progress: 1, message: lastCatalog?.items.filter((i) => out.includes(i.id)).map((i) => i.name).join(", ") ?? "" });
   await run("finish", "Menu bijwerken", 500);
 }
 
@@ -247,12 +254,12 @@ export async function speedTest(diskId: string, onP: (p: number) => void = () =>
   try { return await invoke("speed_test", { diskId }); } finally { un(); }
 }
 
-/** Stopt een lopende snelheidstest of bestandscontrole. */
-/** Annuleren: lopende downloads en kopieën netjes stoppen (halve bestanden worden opgeruimd). */
-export async function cancelDownloads() {
-  if (isDemo) { demoStop = true; return; }
-  return invoke("cancel_downloads");
+/** Annuleren: deze taak netjes stoppen, of met `item` alleen dat systeem (halve bestanden worden opgeruimd). */
+export async function cancelDownloads(job: Job, item?: string) {
+  if (isDemo) { demoStop.add(item ? `${job}/${item}` : job); return; }
+  return invoke("cancel_downloads", { job, item: item ?? null });
 }
+/** Stopt een lopende snelheidstest of bestandscontrole. */
 export async function cancelCheck() {
   if (isDemo) { demoCancel = true; return; }
   return invoke("cancel_check");
@@ -322,16 +329,16 @@ export async function libraryList(): Promise<LibraryFile[]> {
   return invoke("library_list");
 }
 /** Vooruit downloaden naar de offline map. */
-export async function libraryFetch(ids: string[], onP: (p: number) => void): Promise<void> {
+export async function libraryFetch(ids: string[], onP: (p: number, msg?: string) => void, job: Job = "catalog"): Promise<void> {
   if (isDemo) { for (let i = 1; i <= 16; i++) { await sleep(200); onP(i / 16); } ids.forEach((id) => demoLibrary.push({ id, file: id + ".iso", path: id + ".iso", sizeBytes: 2_000_000_000 })); return; }
-  const un = await listen<{ progress: number }>("lib-progress", (e) => onP(e.payload.progress));
-  try { await invoke("library_fetch", { ids }); } finally { un(); }
+  const un = await listen<{ progress: number; message: string }>("lib-progress", (e) => onP(e.payload.progress, e.payload.message));
+  try { await invoke("library_fetch", { ids, job }); } finally { un(); }
 }
 /** Eigen Windows-ISO (7 of 8.1) in de offline map zetten. */
 export async function libraryAdd(product: string, path: string, onP: (p: number) => void): Promise<void> {
-  if (isDemo) { demoStop = false; for (let i = 1; i <= 16; i++) { await sleep(200); if (demoStop) throw new Error("Cancelled"); onP(i / 16); } const file = product + "_own.iso"; demoLibrary.push({ id: product, file, path: file, sizeBytes: 3_200_000_000 }); return; }
+  if (isDemo) { demoStop.delete("catalog"); for (let i = 1; i <= 16; i++) { await sleep(200); if (demoStop.has("catalog")) throw new Error("Stopped by you."); onP(i / 16); } const file = product + "_own.iso"; demoLibrary.push({ id: product, file, path: file, sizeBytes: 3_200_000_000 }); return; }
   const un = await listen<{ done: number; total: number }>("win-progress", (e) => onP(e.payload.done / Math.max(1, e.payload.total)));
-  try { await invoke("library_add", { product, path }); } finally { un(); }
+  try { await invoke("library_add", { product, path, job: "catalog" }); } finally { un(); }
 }
 export async function libraryRemove(file: string): Promise<void> {
   if (isDemo) { const i = demoLibrary.findIndex((f) => f.file === file); if (i >= 0) demoLibrary.splice(i, 1); return; }

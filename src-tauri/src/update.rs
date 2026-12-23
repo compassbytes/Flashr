@@ -244,7 +244,6 @@ pub async fn install(app: AppHandle) -> Result<String, String> {
     UPDATING.store(true, std::sync::atomic::Ordering::SeqCst);
     struct Done; impl Drop for Done { fn drop(&mut self) { UPDATING.store(false, std::sync::atomic::Ordering::SeqCst); } }
     let _done = Done;
-    crate::util::STOP.store(false, std::sync::atomic::Ordering::Relaxed);
     let dest = crate::builder::cache_dir(&app)?.join("updates").join(&info.file);
     let mut last = std::time::Instant::now();
     let a2 = app.clone();
