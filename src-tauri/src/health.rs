@@ -3,7 +3,7 @@
 //! en defecte geheugencellen. Alles staat in één map op de stick en wordt daarna weer gewist.
 
 use serde::Serialize;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter};
@@ -43,10 +43,9 @@ pub fn open_direct(p: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// Uitgelijnd lezen tot de buffer vol is of het bestand op.
-/// Windows weigert buiten de cache om verder te lezen vanaf een scheve plek. Zo'n plek is altijd het einde
-/// van een bestand dat geen heel aantal blokken groot is, dus dan stoppen in plaats van nog eens vragen.
+/// Minder dan een volle buffer = einde. Daarna niet verder lezen: Windows weigert buiten de cache om
+/// alles vanaf een scheve plek, en zo eindigt elk bestand dat geen heel aantal blokken groot is.
 pub fn read_full(f: &mut std::fs::File, b: &mut [u8]) -> std::io::Result<usize> {
-    if f.stream_position()? % ALIGN as u64 != 0 { return Ok(0); }
     let mut n = 0;
     while n < b.len() && n % ALIGN == 0 {
         let r = f.read(&mut b[n..])?;
@@ -162,6 +161,7 @@ pub fn sha256_direct_now(p: &Path, job: &crate::job::Job, on_p: &mut impl FnMut(
         h.update(&buf.buf()[..n]);
         done += n as u64;
         if (done >> 20) % 16 == 0 { on_p(done as f64 / total as f64); }
+        if n < BLOCK { break; }
     }
     Ok(hex::encode(h.finalize()))
 }
