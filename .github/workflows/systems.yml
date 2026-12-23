@@ -33,12 +33,14 @@ jobs:
       - name: Test the app
         working-directory: src-tauri
         run: cargo test --locked
+      # Newer WebView2 only opens the test port when the app itself asks for it, so this test build does
       - name: Build the app
-        run: npx tauri build --ci --debug --no-bundle -- --locked
+        shell: bash
+        run: |
+          node -e 'const fs = require("fs"), f = "src-tauri/tauri.conf.json", c = JSON.parse(fs.readFileSync(f)); for (const w of c.app.windows) w.additionalBrowserArgs = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222"; fs.writeFileSync(f, JSON.stringify(c, null, 2));'
+          npx tauri build --ci --debug --no-bundle -- --locked
       - name: Start the app and open every page
         shell: pwsh
-        env:
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222
         run: |
           (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber | Out-String).Trim()
           npm install --no-save playwright-core | Out-Null
