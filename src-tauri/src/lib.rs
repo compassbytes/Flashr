@@ -1,5 +1,6 @@
 mod builder;
 mod persist;
+mod unattend;
 mod clean;
 mod catalog;
 mod disks;
@@ -80,6 +81,16 @@ async fn persist_list(disk_id: String) -> Result<Vec<persist::PersistInfo>, Stri
 #[tauri::command]
 async fn persist_set(disk_id: String, id: String, gb: u32) -> Result<(), String> {
     builder::persist_set(&disk_id, &id, gb).await
+}
+
+#[tauri::command]
+async fn winsetup_get(disk_id: String) -> Result<builder::WinSetup, String> {
+    builder::winsetup_get(&disk_id).await
+}
+
+#[tauri::command]
+async fn winsetup_set(disk_id: String, settings: unattend::Settings) -> Result<(), String> {
+    builder::winsetup_set(&disk_id, &settings).await
 }
 
 #[tauri::command]
@@ -330,7 +341,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![check_updates, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
+        .invoke_handler(tauri::generate_handler![winsetup_get, winsetup_set, check_updates, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
             cancel_check, stick_status, update_stick, get_catalog, list_disks, platform, start_build, installed_items, remove_item, remove_own])
         .run(tauri::generate_context!())
         .expect("Flashr could not start");

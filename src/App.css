@@ -936,6 +936,9 @@ html:root:root[data-theme="dark"] { color-scheme: dark; }
 
 .ps-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line, #e6eaf2); }
 .ps-row:first-of-type { border-top: 0; }
+.ws-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-self: stretch; }
+.ws-grid label { display: flex; flex-direction: column; gap: 5px; }
+.ws-grid .text-in { width: 100%; min-width: 0; }
 
 .donate-qr { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .donate-qr img { width: 96px; height: 96px; display: block; }

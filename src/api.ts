@@ -69,6 +69,20 @@ export async function persistSet(diskId: string, id: string, gb: number): Promis
   if (isDemo) { await sleep(gb ? 1400 : 300); const p = demoPersist.find((x) => x.id === id); if (p) p.gb = gb; return; }
   return invoke("persist_set", { diskId, id, gb });
 }
+/** Windows op maat: antwoorden die de Windows-installatie vooraf krijgt. */
+export type WinSettings = { user: string; pc: string; region: string; privacy: boolean; noEncryption: boolean };
+export type WinSetup = { settings: WinSettings; isos: string[] };
+export const WIN_EMPTY: WinSettings = { user: "", pc: "", region: "", privacy: false, noEncryption: false };
+export const WIN_REGIONS = ["nl-NL", "nl-BE", "fr-BE", "de-DE", "de-AT", "de-CH", "fr-FR", "es-ES", "it-IT", "en-GB", "en-IE", "en-US"];
+const demoSetup: Record<string, WinSettings> = {};
+export async function winsetupGet(diskId: string): Promise<WinSetup> {
+  if (isDemo) { await sleep(150); return { settings: { ...(demoSetup[diskId] ?? WIN_EMPTY) }, isos: ["Win11_25H2_Dutch_x64.iso"] }; }
+  return invoke("winsetup_get", { diskId });
+}
+export async function winsetupSet(diskId: string, settings: WinSettings): Promise<void> {
+  if (isDemo) { await sleep(500); demoSetup[diskId] = { ...settings }; return; }
+  return invoke("winsetup_set", { diskId, settings });
+}
 export type NetStatus = { ready: boolean; on: boolean; version: string | null; latest: string | null; sizeBytes: number };
 const demoNet: Record<string, { ready: boolean; on: boolean }> = {};
 export async function netserverStatus(diskId: string): Promise<NetStatus> {
@@ -387,7 +401,7 @@ export async function checkPassword(diskId: string, password: string): Promise<b
 }
 
 /* Logboek: wat er op welke stick is gezet, bewaard op deze pc. */
-export type LogEntry = { at: number; stick: string; action: "make" | "add" | "remove" | "update" | "clone" | "wipe" | "files" | "check" | "password" | "persistence" | "netserver"; detail: string; bytes?: number; health?: unknown };
+export type LogEntry = { at: number; stick: string; action: "make" | "add" | "remove" | "update" | "clone" | "wipe" | "files" | "check" | "password" | "persistence" | "netserver" | "winsetup"; detail: string; bytes?: number; health?: unknown };
 export function readLog(): LogEntry[] {
   try {
     const raw = localStorage.getItem("flashr-log");

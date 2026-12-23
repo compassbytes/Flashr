@@ -2350,6 +2350,55 @@ function Persistence({ disk, done }: { disk: UsbDisk; done: (msg: string) => voi
   </>;
 }
 
+/** Windows op maat: account, regio en privacy vooraf kiezen voor de Windows-ISO's op de stick. */
+function WindowsSetup({ disk, done }: { disk: UsbDisk; done: (msg: string) => void }) {
+  const t = useT();
+  const [isos, setIsos] = useState<string[] | null>(null);
+  const [saved, setSaved] = useState<api.WinSettings>(api.WIN_EMPTY);
+  const [s, setS] = useState<api.WinSettings>(api.WIN_EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.winsetupGet(disk.id).then((r) => { setIsos(r.isos); setSaved(r.settings); setS(r.settings); }).catch((e) => { setIsos([]); setErr(String(e)); }); }, [disk.id]);
+  const same = (a: api.WinSettings, b: api.WinSettings) => JSON.stringify(a) === JSON.stringify(b);
+  const on = !same(saved, api.WIN_EMPTY);
+  const set = (p: Partial<api.WinSettings>) => { setErr(null); setS((o) => ({ ...o, ...p })); };
+  async function save(next: api.WinSettings) {
+    setBusy(true); setErr(null);
+    try {
+      await api.winsetupSet(disk.id, next);
+      const off = same(next, api.WIN_EMPTY);
+      api.addLog({ stick: disk.name, action: "winsetup", detail: off ? "off" : "on" });
+      setSaved(next); setS(next); done(off ? t.wsOff : t.wsOn);
+    } catch (e) { const m = String(e); setErr(({ WIN_USER: t.wsErrUser, WIN_PC: t.wsErrPc, WIN_SAME: t.wsErrSame } as Record<string, string>)[m] ?? m); }
+    setBusy(false);
+  }
+  const clean = { ...s, user: s.user.trim(), pc: s.pc.trim() };
+  const regions = new Intl.DisplayNames([t.locale], { type: "region" });
+  const langs = new Intl.DisplayNames([t.locale], { type: "language" });
+  if (!isos) return <p className="muted small">…</p>;
+  return <>
+    <p className="muted small">{t.wsNote}</p>
+    <p className="small">{isos.length ? <><strong>{t.wsFor}</strong> {isos.join(", ")}</> : t.wsNone}</p>
+    <div className="ws-grid">
+      <label><span className="small strong">{t.wsUser}</span><input className="text-in" value={s.user} maxLength={20} placeholder={t.wsAsk} disabled={busy} onChange={(e) => set({ user: e.target.value })} /></label>
+      <label><span className="small strong">{t.wsPc}</span><input className="text-in" value={s.pc} maxLength={15} placeholder={t.wsAuto} disabled={busy} onChange={(e) => set({ pc: e.target.value })} /></label>
+      <label><span className="small strong">{t.wsRegion}</span><select className="text-in" value={s.region} disabled={busy} onChange={(e) => set({ region: e.target.value })}>
+        <option value="">{t.wsAsk}</option>
+        {api.WIN_REGIONS.map((r) => <option key={r} value={r}>{regions.of(r.slice(3))} ({langs.of(r.slice(0, 2))})</option>)}
+      </select></label>
+    </div>
+    <label className="check"><input type="checkbox" checked={s.privacy} disabled={busy} onChange={(e) => set({ privacy: e.target.checked })} /><span>{t.wsPrivacy}</span></label>
+    <label className="check"><input type="checkbox" checked={s.noEncryption} disabled={busy} onChange={(e) => set({ noEncryption: e.target.checked })} /><span>{t.wsCrypt}</span></label>
+    {s.user.trim() && <p className="muted small">{t.wsPw}</p>}
+    <div className="choice-row">
+      <button className="btn primary" disabled={busy || same(clean, saved)} onClick={() => save(clean)}>{busy ? t.wsBusy : t.wsSave}</button>
+      {on && <button className="btn ghost" disabled={busy} onClick={() => save(api.WIN_EMPTY)}>{t.wsStop}</button>}
+    </div>
+    {err && <ErrorNote err={err} />}
+    <p className="muted small">{t.wsTip}</p>
+  </>;
+}
+
 /** Netboot-pagina: Flashr-sticks instellen als netwerkserver en per stick aan/uit zetten. */
 function NbSticks() {
   const t = useT(); const n = t.nb; const gb = useGb();
@@ -3085,7 +3134,7 @@ function HealthPill({ j, onOpen }: { j: HealthJob; onOpen: (d: UsbDisk) => void 
 
 function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbDisk[]; hasPw: boolean | null; setPw: (v: boolean) => void; done: (msg: string) => void }) {
   const t = useT(); const gb = useGb();
-  const [open, setOpen] = useState<"clone" | "wipe" | "pw" | "vm" | "clean" | "persist" | "net" | null>(null);
+  const [open, setOpen] = useState<"clone" | "wipe" | "pw" | "vm" | "clean" | "persist" | "net" | "win" | null>(null);
   const others = all.filter((d) => d.id !== disk.id);
   const [dst, setDst] = useState<string>(others[0]?.id ?? "");
   const [ok, setOk] = useState(false);
@@ -3200,6 +3249,8 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
         </div>}
         <Tool k="persist" icon="disk" title={t.psTitle} sub={t.psSub} help={t.hPs} />
         {open === "persist" && <div className="tool-body"><Persistence disk={disk} done={done} /></div>}
+        <Tool k="win" icon="windows" title={t.wsTitle} sub={t.wsSub} help={t.hWs} />
+        {open === "win" && <div className="tool-body"><WindowsSetup disk={disk} done={done} /></div>}
       </>}
       <Tool k="wipe" icon="eraser" title={t.wipeTitle} sub={t.wipeSub} danger />
       {open === "wipe" && <div className="tool-body">
@@ -3368,7 +3419,7 @@ function LogPage() {
   const [sure, setSure] = useState(false);
   const [openRes, setOpenRes] = useState<HealthRes | null>(null);
   useEffect(() => { if (!sure) return; const id = setTimeout(() => setSure(false), 4000); return () => clearTimeout(id); }, [sure]);
-  const icon: Record<string, string> = { make: "usb", add: "plus", remove: "eraser", update: "refresh", clone: "copy", wipe: "eraser", files: "plus", check: "shield", password: "lock", persistence: "save", netserver: "share" };
+  const icon: Record<string, string> = { make: "usb", add: "plus", remove: "eraser", update: "refresh", clone: "copy", wipe: "eraser", files: "plus", check: "shield", password: "lock", persistence: "save", netserver: "share", winsetup: "windows" };
   // Filteren op dag, soort, stick en tekst
   const [day, setDay] = useState<number | null>(null);
   const [kind, setKind] = useState("all");
@@ -3377,7 +3428,7 @@ function LogPage() {
   const [openAt, setOpenAt] = useState<number | null>(null);
   const [note, setNote] = useState("");
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(""), 5000); return () => clearTimeout(id); }, [note]);
-  const KINDS: Record<string, string[]> = { sticks: ["make", "clone", "wipe"], apps: ["add", "remove", "update", "files"], tools: ["check", "password", "persistence", "netserver"] };
+  const KINDS: Record<string, string[]> = { sticks: ["make", "clone", "wipe"], apps: ["add", "remove", "update", "files"], tools: ["check", "password", "persistence", "netserver", "winsetup"] };
   const act = (e: api.LogEntry) => (t.logAct as Record<string, string>)[e.action] ?? e.action;
   const when = (e: api.LogEntry) => new Date(e.at).toLocaleString(t.locale, { dateStyle: "medium", timeStyle: "short" });
   const needle = q.trim().toLowerCase();

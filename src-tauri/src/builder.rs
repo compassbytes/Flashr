@@ -804,6 +804,9 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     // Linux-persistentie: bewaarbestanden in /persistence horen bij hun systeem.
     let pers = crate::persist::config_entries(root, cat);
     if !pers.is_empty() { config["persistence"] = serde_json::Value::Array(pers); }
+    // Windows op maat: antwoordbestanden voor de Windows-ISO's.
+    let auto = crate::unattend::config_entries(root)?;
+    if !auto.is_empty() { config["auto_install"] = serde_json::Value::Array(auto); }
     let dir = root.join("ventoy");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
@@ -956,6 +959,20 @@ pub async fn persist_set(disk_id: &str, id: &str, gb: u32) -> Result<(), String>
     let r2 = root.clone();
     tokio::task::spawn_blocking(move || crate::persist::set(&r2, &item, gb)).await.map_err(|e| e.to_string())??;
     write_config(&root, &cat)
+}
+
+#[derive(serde::Serialize)]
+pub struct WinSetup { pub settings: crate::unattend::Settings, pub isos: Vec<String> }
+
+pub async fn winsetup_get(disk_id: &str) -> Result<WinSetup, String> {
+    let root = stick_root(disk_id).await?;
+    Ok(WinSetup { settings: crate::unattend::load(&root), isos: crate::unattend::isos(&root) })
+}
+
+pub async fn winsetup_set(disk_id: &str, settings: &crate::unattend::Settings) -> Result<(), String> {
+    let root = stick_root(disk_id).await?;
+    crate::unattend::save(&root, settings)?;
+    write_config(&root, &catalog::load())
 }
 
 /// Bestanden op de stick met hun versie. Oude versies blijven bekend zolang het bestand er staat,
