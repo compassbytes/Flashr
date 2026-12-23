@@ -77,7 +77,8 @@ enum St { Missing, Down(f64), Failed(String), Checking, Ready(Box<Ready>) }
 struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64 }
 struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
 
-struct EfiTry { signed: bool, at: Instant, ok: bool }
+/// `plain`: onze eigen, niet ondertekende iPXE startte al eens, dus Secure Boot staat uit.
+struct EfiTry { signed: bool, at: Instant, ok: bool, plain: bool }
 
 struct Client { n: usize, bytes: u64, last_emit: Instant }
 
@@ -285,11 +286,11 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
 /// dan staat waarschijnlijk Secure Boot aan: volgende keer de ondertekende versie (en omgekeerd).
 fn efi_file(s: &Srv, mac: &str, ipxe: bool, discover: bool) -> &'static str {
     let mut m = s.efi_try.lock().unwrap();
-    let t = m.entry(mac.to_string()).or_insert(EfiTry { signed: false, at: Instant::now(), ok: true });
-    if ipxe { t.ok = true; }
+    let t = m.entry(mac.to_string()).or_insert(EfiTry { signed: false, at: Instant::now(), ok: true, plain: false });
+    if ipxe { t.ok = true; if !t.signed { t.plain = true; } }
     else if discover {
         let fetched = s.last_efi.lock().unwrap().map(|l| l > t.at).unwrap_or(false);
-        if !t.ok && fetched {
+        if !t.ok && fetched && !t.plain {
             t.signed = !t.signed;
             if t.signed { s.log(format!("PC {mac} did not start the boot file last time. Secure Boot is probably on: it now gets the signed version.")); }
         }
@@ -298,6 +299,9 @@ fn efi_file(s: &Srv, mac: &str, ipxe: bool, discover: bool) -> &'static str {
     }
     if t.signed { "sb/snponly-shim.efi" } else { "snponly.efi" }
 }
+
+/// Bestaat de ISO uit niet meer dan één UEFI-programma?
+fn one_efi(r: &Ready) -> bool { r.idx.as_ref().map(|i| i.files.len() < 8 && i.has("EFI/BOOT/BOOTX64.EFI")).unwrap_or(false) }
 
 /// Heeft de ISO een ondertekende UEFI-lader (shim)? Zonder kan de kernel niet starten met Secure Boot aan.
 fn sb_signed(r: &Ready) -> bool {
@@ -344,7 +348,9 @@ fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
         "snponly.efi" => Some(SNP_EFI.to_vec()),
         "sb/snponly-shim.efi" => Some(SB_SHIM.to_vec()),
         "sb/snponly.efi" => Some(SB_IPXE.to_vec()),
-        "sb/autoexec.ipxe" | "autoexec.ipxe" => Some(sb_script(&s.cfg.ip).into_bytes()),
+        // Alleen onder sb/: onze eigen iPXE zoekt "autoexec.ipxe" ook in de hoofdmap. Kreeg hij hem, dan bleef het
+        // script geladen en kwam het vóór de initrd terecht (kernel panic: unable to mount root fs).
+        "sb/autoexec.ipxe" => Some(sb_script(&s.cfg.ip).into_bytes()),
         "flashr-sb.ipxe" => {
             if s.sb.lock().unwrap().insert(peer.to_string()) { s.log(format!("{peer} runs with Secure Boot on: simple text menu, only signed systems start")); }
             Some(first_script(s, peer).into_bytes())
@@ -941,6 +947,12 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     touch(s, n, -1);
     served(s, peer, n, 0, &name, "");
     // Verbinding weg midden in het laden: de app meldt dit als "vastgelopen"
+    // Kernel en initrd: grootte en status in het logboek, zo zie je of alles is aangekomen.
+    if let Some(i) = inner.as_deref() {
+        let boot = matches!(s.items.lock().unwrap().get(n).map(|x| &x.st), Some(St::Ready(r))
+            if matches!(&r.boot, Boot::Linux { kernel, initrds, .. } if std::iter::once(kernel).chain(initrds).any(|f| IsoIdx::key(f) == IsoIdx::key(i))));
+        if boot { s.log(format!("{peer}: {i} {} ({len} of {total} bytes, HTTP {})", if res.is_ok() { "sent" } else { "broke off halfway" }, if range.is_some() { 206 } else { 200 })); }
+    }
     if res.is_err() { s.ev(serde_json::json!({"ev":"broken","ip":peer,"n":n,"name":name,"file":inner.as_deref().unwrap_or("ISO")})); }
     res
 }
@@ -985,8 +997,9 @@ fn menu(s: &Srv, peer: &str) -> String {
     let sb = s.sb.lock().unwrap().contains(peer);
     let label = |i: usize, x: &Item| -> String {
         let n = clean(&x.c.name);
+        if is_nbxyz(&x.c) { return format!("{n}  (needs internet{})", if sb { " and Secure Boot off" } else { "" }); }
         match &x.st {
-            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"),
+            St::Ready(r) => match &r.boot { Boot::San if one_efi(r) => n, Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"),
                 Boot::Linux { .. } if sb && !sb_signed(r) => format!("{n}  (needs Secure Boot off)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (server is downloading it: {:.0}%)", p * 100.0),
             _ if x.c.path.is_none() => format!("{n}  (server downloads it first, {})", gb(x.c.size)),
@@ -1024,6 +1037,13 @@ fn menu(s: &Srv, peer: &str) -> String {
     o
 }
 
+/// Opruimen vlak voor het starten: losse scripts uit het geheugen (die komen anders in de initrd) en
+/// het scherm terug naar de gewone stand (memtest tekende anders op een te klein stuk scherm).
+const CLEAN: &str = "imgfree autoexec.ipxe ||\nconsole ||\n";
+
+/// netboot.xyz is zelf een iPXE: die start rechtstreeks van hun site, een hele ISO via het netwerk blijft hangen.
+fn is_nbxyz(c: &CItem) -> bool { c.icon.as_deref() == Some("netbootxyz") || c.name.to_lowercase().starts_with("netboot.xyz") }
+
 fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
     let srv = s.srv();
     let back = format!(":back\nchain --replace http://{srv}/menu.ipxe\n");
@@ -1032,16 +1052,29 @@ fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
     let Some(x) = it.get_mut(n) else { return format!("#!ipxe\n{back}") };
     x.last = Instant::now();
     let name = clean(&x.c.name);
+    if is_nbxyz(&x.c) {
+        let sb = if s.sb.lock().unwrap().contains(peer) { " Secure Boot must be off for this one." } else { "" };
+        drop(it);
+        s.log(format!("{peer} starts {name} straight from the internet"));
+        seen(s, peer, &name);
+        return format!("#!ipxe\n{CLEAN}echo Starting {name} from the internet...\niseq ${{platform}} efi || goto bios\n\
+chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.efi || goto failed\ngoto back\n:bios\n\
+chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ngoto back\n{}",
+            fail.replace("echo Starting failed.", &format!("echo Starting failed. This needs internet.{sb}")));
+    }
     let wait = |msg: String| format!("#!ipxe\necho\necho {msg}\necho (Ctrl+C = back to the menu)\nsleep 3 || goto back\nchain --replace http://{srv}/boot/{n}\n{back}");
     match &x.st {
         St::Ready(r) => {
             drop_log(s, format!("{peer} starts {}", x.c.name));
             s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
             match &r.boot {
-                Boot::San => format!("#!ipxe\necho Starting {name} as a whole ISO...\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
+                // Memtest86+ en dergelijke: de ISO is niet meer dan één UEFI-programma, dat start rechtstreeks.
+                Boot::San if one_efi(r) => format!("#!ipxe\n{CLEAN}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n\
+chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto back\n:bios\nkernel http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto san\nboot ||\n:san\nimgfree ||\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
+                Boot::San => format!("#!ipxe\n{CLEAN}echo Starting {name} as a whole ISO...\nsanboot --no-describe http://{srv}/f/{n}.iso || goto failed\n{fail}"),
                 Boot::Linux { kernel, initrds, args, .. } => {
                     let il: String = (1..=initrds.len()).map(|j| format!(" initrd=i{j}")).collect();
-                    let mut o = format!("#!ipxe\necho Starting {name}...\nkernel http://{srv}/m/{n}{kernel}{il} {args} || goto failed\n");
+                    let mut o = format!("#!ipxe\n{CLEAN}echo Starting {name}...\nkernel http://{srv}/m/{n}{kernel}{il} {args} || goto failed\n");
                     for (j, x) in initrds.iter().enumerate() { o += &format!("initrd --name i{} http://{srv}/m/{n}{x} || goto failed\n", j + 1); }
                     // Secure Boot: de kernel start alleen via de ondertekende shim uit de ISO zelf.
                     let sb = s.sb.lock().unwrap().contains(peer);
@@ -1049,9 +1082,9 @@ fn boot_script(s: &Srv, n: usize, peer: &str) -> String {
                     let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
                     o + "boot || goto failed\n" + &fail
                 }
-                Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\necho Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
+                Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\n{CLEAN}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\nboot || goto failed\n{fail}"),
-                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\necho Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
+                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{CLEAN}echo Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\nboot || goto failed\n{fail}"),
             }
@@ -1288,8 +1321,9 @@ fn grub_menu(s: &Srv, peer: &str, efi: bool) -> String {
     let go = |i: usize| if efi { format!("    flashrpick {i}\n    exit\n") } else { format!("    cat (http,$srv)/pick/{i}\n    linux16 (http,$srv)/ipxe.lkrn\n    boot\n") };
     let label = |x: &Item| -> String {
         let n = gq(&x.c.name);
+        if is_nbxyz(&x.c) { return format!("{n}  (needs internet)"); }
         match &x.st {
-            St::Ready(r) => match &r.boot { Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs)"), _ => format!("{n}   ({})", need(x)) },
+            St::Ready(r) => match &r.boot { Boot::San if one_efi(r) => n, Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (downloading {:.0}%)", p * 100.0),
             _ if x.c.path.is_none() => format!("{n}  (downloads first, {})", gb(x.c.size)),
             _ => n,
