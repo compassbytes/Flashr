@@ -8,7 +8,7 @@ export type Entry = { name: string; path: string; dir: boolean; size: number; da
 export type Place = { id: string; name: string; path: string };
 export type Places = { pc: string; places: Place[]; drives: Place[] };
 export type Info = { files: number; bytes: number; image: number; media: number; doc: number; boot: number; date: number };
-export type Ready = { layout: string; made: number; from: Record<string, string>; path: string };
+export type Ready = { layout: string; made: number; from: Record<string, string>; path: string; /** wachtwoord op de map: ontgrendeld of op slot */ lock?: "open" | "shut" };
 export type Pick = { from: string; to: string[]; name?: string };
 export type Copied = { copied: number; same: number; bytes: number; failed: string[]; folder: string };
 export type Step = { step: "copy" | "check"; progress: number; name: string };
@@ -43,6 +43,19 @@ export const mkdir = (diskId: string, at: string[], name: string): Promise<void>
 export const rename = (diskId: string, at: string[], name: string): Promise<void> => isDemo ? demo().then((d) => d.rename(diskId, at, name)) : invoke("backup_rename", { diskId, at, name });
 export const move = (diskId: string, items: string[][], to: string[]): Promise<void> => isDemo ? demo().then((d) => d.move(diskId, items, to)) : invoke("backup_move", { diskId, items, to });
 export const remove = (diskId: string, items: string[][]): Promise<void> => isDemo ? demo().then((d) => d.remove(diskId, items)) : invoke("backup_delete", { diskId, items });
+
+/** Wachtwoord op de map Backup. Eerst alleen in de demo; in de app verschijnt het pas als files.rs het kan. */
+export const canLock = isDemo;
+/** Maakt de sleutels en geeft de herstelsleutel terug. Er is dan nog niets versleuteld. */
+export const lockKey = (diskId: string, password: string): Promise<string> => isDemo ? demo().then((d) => d.lockKey(diskId, password)) : invoke("backup_lock_key", { diskId, password });
+/** Alles versleutelen (on) of juist weer gewoon maken. */
+export const lockRun = (diskId: string, on: boolean, step: (s: Step) => void): Promise<void> => isDemo ? demo().then((d) => d.lockRun(diskId, on, step)) : steps(step, () => invoke("backup_lock_run", { diskId, on }));
+export const unlock = (diskId: string, secret: string, isKey: boolean): Promise<boolean> => isDemo ? demo().then((d) => d.unlock(diskId, secret, isKey)) : invoke("backup_unlock", { diskId, secret, isKey });
+export const shut = (diskId: string): Promise<void> => isDemo ? demo().then((d) => d.shut(diskId)) : invoke("backup_shut", { diskId });
+export const lockPassword = (diskId: string, password: string): Promise<void> => isDemo ? demo().then((d) => d.lockPassword(diskId, password)) : invoke("backup_lock_password", { diskId, password });
+/** Herstelsleutel als tekstbestand op het bureaublad. */
+export const saveKey = (diskId: string): Promise<void> => isDemo ? Promise.resolve() : invoke("backup_lock_save", { diskId });
+export const copyText = (s: string): Promise<void> => navigator.clipboard.writeText(s);
 
 async function steps<T>(on: (s: Step) => void, run: () => Promise<T>): Promise<T> {
   const un = await listen<Step>("backup-progress", (e) => on(e.payload));

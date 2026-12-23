@@ -8,6 +8,7 @@ import * as fs from "./filesApi";
 import type { Entry, Info, Place, Places, Ready } from "./filesApi";
 import { fill, type Lang } from "./i18n";
 import { FILES_TEXT, type FilesStrings } from "./filesText";
+import { LockDialog, lockText } from "./Lock";
 import "./files.css";
 
 const Tx = createContext<{ tx: FilesStrings; lang: Lang }>({ tx: FILES_TEXT.en, lang: "en" });
@@ -28,20 +29,20 @@ const asNode = (tx: FilesStrings, p: Place): Node => ({ ...p, label: placeName(t
 /** Aan of uit; wat er al onder een gekozen map viel gaat eruit. */
 const flip = (sel: Sel, n: Node): Sel => { const s = new Map(sel); if (!s.delete(n.path)) { for (const p of s.keys()) if (fs.under(p, n.path)) s.delete(p); s.set(n.path, n); } return s; };
 
-function Thumb({ e }: { e: Entry }) {
+function Thumb({ e, tick }: { e: Entry; tick: number }) {
   const box = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState("");
   useEffect(() => {
     if (!PREVIEW.test(e.name) || !box.current) return;
     let live = true;
-    const io = new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { io.disconnect(); fs.image(e.path, 260, e.date).then((u) => live && setSrc(u), () => {}); } }, { rootMargin: "120px" });
+    const io = new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { io.disconnect(); fs.image(e.path, 260, e.date).then((u) => live && setSrc(u), () => live && setSrc("")); } }, { rootMargin: "120px" });
     io.observe(box.current);
     return () => { live = false; io.disconnect(); };
-  }, [e.path, e.date]);
+  }, [e.path, e.date, tick]);
   return <span ref={box} className={"fx-pic " + e.kind}>{src ? <img src={src} alt="" /> : <Glyph name={iconOf(e)} />}</span>;
 }
 
-function Explorer({ places, drives, pick, start, tools, blank, top, onPath, tick = 0 }: { places: Node[]; drives: Node[]; pick: Pick; start?: string; top?: React.ReactNode; onPath?: (p: Node[], kids: Entry[]) => void; tools?: React.ReactNode; blank?: React.ReactNode; /** verhoog om opnieuw te lezen */ tick?: number }) {
+function Explorer({ places, drives, pick, start, tools, blank, top, onPath, tick = 0, shut }: { /** op slot: geen voorbeelden, wel deze knop */ shut?: () => void;  places: Node[]; drives: Node[]; pick: Pick; start?: string; top?: React.ReactNode; onPath?: (p: Node[], kids: Entry[]) => void; tools?: React.ReactNode; blank?: React.ReactNode; /** verhoog om opnieuw te lezen */ tick?: number }) {
   const tx = useTx(); const gb = useGb(); const day = useDay();
   const [path, setPath] = useState<Node[]>(() => [places.find((p) => p.id === start) ?? places[0] ?? drives[0]].filter(Boolean));
   const [all, setAll] = useState<{ at: string; list: Entry[]; err?: boolean } | null>(null);
@@ -80,7 +81,7 @@ function Explorer({ places, drives, pick, start, tools, blank, top, onPath, tick
             return (
               <div key={n.path} className={"fx-item" + (on ? " on" : "") + (off ? " off" : "")}>
                 <button className="fx-open" disabled={off} onClick={() => n.dir ? enter([...path, n]) : pick.can ? pick.toggle(n) : setLook(n)}>
-                  <Thumb e={n} />
+                  <Thumb e={n} tick={tick} />
                   <span className="fx-name" title={n.name}>{n.name}</span>
                   <span className="fx-date">{day(n.date)}</span>
                   <span className="fx-size">{!n.dir ? gb(n.size) : n.count != null ? fill(tx.items, { n: n.count }) : ""}</span>
@@ -92,13 +93,13 @@ function Explorer({ places, drives, pick, start, tools, blank, top, onPath, tick
           {kids.length > max && <button className="btn fx-more" onClick={() => setMax(max + 400)}>{tx.more} ({kids.length - max})</button>}
         </div>
       </section>
-      {look && <Look e={look} all={views} pick={covered ? undefined : pick} go={setLook} onClose={() => setLook(null)} />}
+      {look && <Look e={look} all={views} pick={covered ? undefined : pick} go={setLook} onClose={() => setLook(null)} shut={shut} tick={tick} />}
     </div>
   );
 }
 
-function Look({ e, all, pick, go, onClose }: { e: Entry; all: Entry[]; pick?: Pick; go: (n: Entry) => void; onClose: () => void }) {
-  const tx = useTx(); const gb = useGb(); const day = useDay();
+function Look({ e, all, pick, go, onClose, shut, tick }: { shut?: () => void; tick: number;  e: Entry; all: Entry[]; pick?: Pick; go: (n: Entry) => void; onClose: () => void }) {
+  const tx = useTx(), lx = lockText(useContext(Tx).lang); const gb = useGb(); const day = useDay();
   const i = all.findIndex((x) => x.path === e.path), move = (s: number) => go(all[(i + s + all.length) % all.length]);
   const [show, setShow] = useState<{ at: string; img?: string; text?: string } | null>(null);
   useEffect(() => {
@@ -108,7 +109,7 @@ function Look({ e, all, pick, go, onClose }: { e: Entry; all: Entry[]; pick?: Pi
     else if (TEXT.test(e.name)) fs.text(e.path).then((text) => set({ text }), () => set({}));
     else set({});
     return () => { live = false; };
-  }, [e.path]);
+  }, [e.path, tick]);
   useEffect(() => {
     const key = (k: KeyboardEvent) => { if (k.key === "Escape") onClose(); if (all.length > 1 && k.key === "ArrowRight") move(1); if (all.length > 1 && k.key === "ArrowLeft") move(-1); };
     addEventListener("keydown", key); return () => removeEventListener("keydown", key);
@@ -120,7 +121,7 @@ function Look({ e, all, pick, go, onClose }: { e: Entry; all: Entry[]; pick?: Pi
         <div className="dialog fx-look" onClick={(x) => x.stopPropagation()}>
           <div className="dialog-head"><div className="grow"><h2>{e.name}</h2><span className="muted small">{gb(e.size)} · {day(e.date)}</span></div><button className="round-btn" aria-label={tx.close} onClick={onClose}><Icon name="close" /></button></div>
           <div className="fx-stage">
-            {!s ? null : s.img ? <img key={e.path} src={s.img} alt={e.name} /> : s.text != null ? <div key={e.path} className="fx-paper">{s.text}</div> : <div className="fx-nope"><Glyph name={iconOf(e)} /><p className="muted">{tx.noPrev}</p></div>}
+            {shut ? <div className="fx-nope"><Icon name="lock" /><p className="muted">{lx.noPrev}</p><button className="btn primary" onClick={shut}>{lx.unlock}</button></div> : !s ? null : s.img ? <img key={e.path} src={s.img} alt={e.name} /> : s.text != null ? <div key={e.path} className="fx-paper">{s.text}</div> : <div className="fx-nope"><Glyph name={iconOf(e)} /><p className="muted">{tx.noPrev}</p></div>}
             {all.length > 1 && <><button className="round-btn fx-prev" aria-label={tx.prev} onClick={() => move(-1)}><Icon name="chevron" /></button><button className="round-btn fx-next" aria-label={tx.next} onClick={() => move(1)}><Icon name="chevron" /></button></>}
           </div>
           <div className="dialog-actions"><span className="muted small grow">{i + 1} / {all.length}</span>
@@ -281,13 +282,15 @@ export function BackupPage() {
   const [store, setStore] = useState<{ id: string; s: Ready | null } | null>(null), [used, setUsed] = useState(0), [tick, setTick] = useState(0);
   const [setup, setSetup] = useState(false), [ask, setAsk] = useState<Node[] | "move" | null>(null), [edit, setEdit] = useState<"new" | "name" | "del" | null>(null);
   const [at, setAt] = useState<string[]>([]), [here, setHere] = useState<Entry[]>([]), [note, setNote] = useState(""), [err, setErr] = useState("");
+  const lx = lockText(lang), [lock, setLock] = useState<{ at: "pw" | "open" | "manage"; done?: (ok: boolean) => void } | null>(null), [count, setCount] = useState(0);
   const load = useCallback(() => api.listDisks().then((l) => { const f = l.filter((s) => s.hasEngine); setSticks(f); setTarget((o) => f.some((s) => s.id === o) ? o : f[0]?.id ?? ""); }, () => setSticks([])), []);
   useEffect(() => { fs.places().then(setPc, (e) => setErr(String(e))); load(); }, []);
   const read = useCallback(async () => {
     if (!target) return;
     const s = await fs.state(target).catch(() => null);
     setStore({ id: target, s }); setTick((n) => n + 1);
-    setUsed(s ? (await fs.info(s.path).catch(() => null))?.bytes ?? 0 : 0);
+    const i = s && await fs.info(s.path).catch(() => null);
+    setUsed(i?.bytes ?? 0); setCount(i?.files ?? 0);
   }, [target]);
   useEffect(() => { read(); }, [read]);
   // Klaar (ook als je intussen op een andere pagina was): opnieuw kijken wat er staat
@@ -311,7 +314,9 @@ export function BackupPage() {
   };
   const again = Object.entries(state?.from ?? {});
   const redo = () => go(again.map(([rel, from]) => { const p = rel.split("/"), n = p.pop()!; if (/^\d{4}-\d\d-\d\d$/.test(p[0] ?? "")) p[0] = today(); return { from, to: p, name: n }; }), again.map(([r]) => r.split("/").pop()).join(", "));
-  const back = async () => { clear(); if (stick) await work(stick.id, true, (x) => fs.restore(stick.id, mine.map(rel), tx.backName, x), () => {}); setOn(new Map()); };
+  /** Zo nodig eerst het wachtwoord vragen. */
+  const opened = () => state?.lock !== "shut" ? Promise.resolve(true) : new Promise<boolean>((done) => setLock({ at: "open", done }));
+  const back = async () => { clear(); if (!(await opened())) return; if (stick) await work(stick.id, true, (x) => fs.restore(stick.id, mine.map(rel), tx.backName, x), () => {}); setOn(new Map()); };
   /** Wijziging op de stick, met fout in beeld. */
   const change = async (f: () => Promise<void>, ok = "") => { clear(); setEdit(null); setAsk(null); if (!(await gate())) return; try { await f(); setNote(ok); } catch (e) { setErr(String(e)); } setOn(new Map()); read(); };
   const rel = (n: { path: string }) => n.path.slice(state!.path.length).split(/[\\/]/).filter(Boolean);
@@ -335,7 +340,7 @@ export function BackupPage() {
       <div className="fx-cols">
         {tab === "pc" ? pc ? <Explorer key={"pc" + lang} places={pc.places.map((p) => asNode(tx, p))} drives={pc.drives.map((p) => asNode(tx, p))} start="pics" pick={{ sel, toggle: pickPc }} /> : <div className="fx" />
           : !state || !stick ? <div className="fx"><section className="fx-main fx-mid">{stick && state === null && <div className="fx-nope"><Icon name="save" /><strong>{tx.setNeed}</strong><p className="muted">{tx.setNeedSub}</p><button className="btn primary" onClick={() => setSetup(true)}>{tx.setGo}</button></div>}</section></div>
-          : <Explorer key={"st" + target} places={[{ name: "Backup", path: state.path, dir: true, size: 0, date: 0, kind: "dir" }]} drives={[]} tick={tick} pick={{ sel: on, toggle: (n) => { clear(); setEdit(null); setOn((o) => flip(o, n)); } }}
+          : <Explorer key={"st" + target} shut={state.lock === "shut" ? () => setLock({ at: "open" }) : undefined} places={[{ name: "Backup", path: state.path, dir: true, size: 0, date: 0, kind: "dir" }]} drives={[]} tick={tick} pick={{ sel: on, toggle: (n) => { clear(); setEdit(null); setOn((o) => flip(o, n)); } }}
               onPath={(p, l) => { setAt(p.slice(1).map((n) => n.name)); setHere(l); setEdit((e) => e === "new" ? null : e); }}
               tools={<button className="btn small" disabled={!!mineRun} onClick={() => setEdit("new")}><Icon name="plus" /> {tx.newDir}</button>}
               top={<>
@@ -348,6 +353,7 @@ export function BackupPage() {
             <StickView segs={segs} color={brandOf(stick)?.color} />
             {sticks!.length > 1 ? <div className="seg fx-sticks">{sticks!.map((s) => <button key={s.id} className={s.id === target ? "on" : ""} disabled={!!run} title={s.name} onClick={() => { clear(); setTarget(s.id); setOn(new Map()); setDest({}); setEdit(null); }}>{s.name.split(" ")[0]}</button>)}</div> : <strong>{stick.name}</strong>}
             <div className="fx-state">{state ? <span className="pill ok-pill"><Icon name="save" />Backup Ready</span> : state === null && <span className="pill fx-not">{tx.notReady}</span>}{stick.freeBytes != null && <span className="muted small">{gb(stick.freeBytes)} {tx.free}</span>}</div>
+            {state && fs.canLock && <button className={"lk-btn" + (state.lock ? " " + state.lock : "")} disabled={!!run} onClick={() => setLock({ at: !state.lock ? "pw" : state.lock === "open" ? "manage" : "open" })}><Icon name="lock" /><span className="grow">{!state.lock ? lx.add : lx.on}</span>{state.lock && <small>{state.lock === "open" ? lx.open : lx.shut}</small>}<Icon name="chevron" /></button>}
             {tab === "pc" ? <>
               <div className="fx-picked">
                 {!nodes.length ? !end && <div className="fx-hint">{state?.made ? <><span className="muted small">{tx.last}</span><strong>{day(state.made, true)}</strong></> : <><strong>{tx.nothing}</strong><span className="muted small">{tx.nothingSub}</span></>}</div>
@@ -371,7 +377,7 @@ export function BackupPage() {
                 {edit === "del" ? <div className="fx-del"><span className="small">{tx.delAsk}</span><button className="btn small" onClick={() => setEdit(null)}>{tx.cancel}</button><button className="btn small danger" onClick={() => change(() => fs.remove(target, mine.map(rel)))}>{tx.del}</button></div>
                   : mine.length > 0 && <div className="fx-acts"><button onClick={() => setAsk("move")}><Icon name="arrow" />{tx.move}</button><button disabled={mine.length !== 1} onClick={() => setEdit("name")}><Glyph name="pen" />{tx.rename}</button><button onClick={() => setEdit("del")}><Icon name="eraser" />{tx.del}</button></div>}
                 <button className="btn primary" disabled={!used || !!run} onClick={back}><Icon name="refresh" /> {mine.length ? `${tx.back} (${mine.length})` : tx.backAll}</button>
-                <span className="muted small">{tx.backSub} {tx.warn}</span></>}
+                <span className="muted small">{tx.backSub} {state.lock ? lx.hint : tx.warn}</span></>}
             </>}
             {err && <p className="warn small">{err.replace(/^Error: /, "")}</p>}
           </>}
@@ -380,6 +386,7 @@ export function BackupPage() {
       {setup && stick && <Setup disk={stick} pc={name} gate={gate} onClose={(made) => { setSetup(false); if (made) read(); }} />}
       {ask && state && <Where root={state.path} pc={name} what={(ask === "move" ? mine : ask).map(label).join(", ")} skip={new Set(ask === "move" ? on.keys() : [])} best={ask === "move" ? smart(tx.k, mine[0], undefined, layout, name).to : ask.length === 1 ? best(ask[0]).to : [today()]} onClose={() => setAsk(null)}
         onPick={(x) => { if (ask === "move") change(() => fs.move(target, mine.map(rel), x), tx.moved); else { setDest((o) => ({ ...o, ...Object.fromEntries(ask.map((n) => [n.path, x])) })); setAsk(null); } }} />}
+      {lock && stick && <LockDialog disk={stick.id} name={stick.name} lang={lang} start={lock.at} files={count} gate={gate} onClose={(ok) => { lock.done?.(ok); setLock(null); read(); }} />}
       {gateUi}
     </div>
   );
