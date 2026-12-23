@@ -58,7 +58,7 @@ void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,
     const w = Math.round(cv.offsetWidth * Math.min(2, devicePixelRatio)) || 2, h = Math.round(w * cv.offsetHeight / (cv.offsetWidth || 1)) || 2; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const k = still ? 1 : Math.min(1, t / 1.3), en = 1 - Math.pow(1 - k, 4), Y = -.38 + Math.sin(t * .62) * .34 * en + ex * .55 - (1 - en) * 5.6 + sp, X = .13 + Math.sin(t * .47 + 1) * .07 + ey * .35, Z = -.5236 + Math.sin(t * .4) * .03;
     /* the metal plug slides out with a small bounce, and slips in and out again during a spin */
-    const o = still ? 1 : Math.max(0, Math.min(1, (t - out0) / .6)) - 1, pl = (1 + 2.4 * o * o * o + 1.4 * o * o) * Math.pow(Math.cos(sp / 2), 2);
+    const o = (still ? 1 : Math.max(0, Math.min(1, (t - out0) / .6))) - 1, pl = (1 + 2.4 * o * o * o + 1.4 * o * o) * Math.pow(Math.cos(sp / 2), 2);
     const cy = Math.cos(Y), sy = Math.sin(Y), cx = Math.cos(X), sx = Math.sin(X), cz = Math.cos(Z), sz = Math.sin(Z), s = .55 + .45 * en;
     /* turn round its own length first, then lean like the logo, then tip towards you */
     const a = [cz * cy, sz * cy, -sy], b = [-sz, cz, 0], c = [cz * sy, sz * sy, cy], q = (v: P2) => [v[0] * s, (v[1] * cx - v[2] * sx) * s, (v[1] * sx + v[2] * cx) * s];
