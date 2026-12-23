@@ -15,15 +15,16 @@ import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
 import * as api from "./api";
+import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
 
-type Page = "home" | "wizard" | "catalog" | "repair" | "netboot" | "about" | "log";
+type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "about" | "log";
 const BUILD_STEPS = ["engine", "prepare", "theme", "downloads", "custom", "finish"] as const;
 const BUILD_LABEL: Record<string, keyof Strings> = { engine: "bEngine", prepare: "bPrepare", theme: "bTheme", downloads: "bDownloads", custom: "bCustom", finish: "bFinish" };
 
 /** Toont overlays boven het hele venster-lichaam, los van het scrollen. */
-const Overlay = ({ children }: { children: React.ReactNode }) => {
+export const Overlay = ({ children }: { children: React.ReactNode }) => {
   const host = document.querySelector(".body");
   return host ? createPortal(children, host) : <>{children}</>;
 };
@@ -34,7 +35,7 @@ const offline = () => { try { return localStorage.getItem("flashr-offline") === 
 const T = createContext<Strings>(STRINGS.en);
 const useT = () => useContext(T);
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-const useGb = () => { const t = useT(); return (b: number) => b > 0 && b < 107_374_182 ? Math.max(1, Math.round(b / 1_048_576)) + " MB" : (b / 1_073_741_824).toLocaleString(t.locale, { maximumFractionDigits: 1 }) + " GB"; };
+export const useGb = () => { const t = useT(); return (b: number) => b > 0 && b < 107_374_182 ? Math.max(1, Math.round(b / 1_048_576)) + " MB" : (b / 1_073_741_824).toLocaleString(t.locale, { maximumFractionDigits: 1 }) + " GB"; };
 const summary = (t: Strings, i: Item) => t.sum[i.id] ?? i.summary;
 const TOOL_SUBS = ["test", "disks", "backup", "repair", "wipe", "drivers", "net"];
 const TOOL_ICON: Record<string, string> = { test: "gauge", disks: "disk", backup: "copy", repair: "wrench", wipe: "eraser", drivers: "key", net: "download" };
@@ -149,7 +150,7 @@ function MainApp() {
             <Byline />
           </div>
         </div>
-        <div className="topstrip" data-tauri-drag-region><TaskStrip build={build} page={page} go={(p) => go(p as typeof page)} openHealth={(d) => { setProfileTab("health"); openProfile(d, [d]); }} /></div>
+        <div className="topstrip" data-tauri-drag-region>{page !== "backup" && <FilesText lang={lang}><BackupPill go={() => go("backup")} /></FilesText>}<TaskStrip build={build} page={page} go={(p) => go(p as typeof page)} openHealth={(d) => { setProfileTab("health"); openProfile(d, [d]); }} /></div>
         <div className="winbtns">
           <button className="dot-btn min" title={t.winMin} onClick={() => api.windowAction("min")}><Icon name="min" /></button>
           <button className="dot-btn max" title={t.winMax} onClick={() => api.windowAction("max")}><Icon name="max" /></button>
@@ -160,6 +161,7 @@ function MainApp() {
           <NavBtn icon="home" label={t.navHome} active={page === "home"} onClick={() => go("home")} />
           <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} onClick={() => go("wizard")} />
           <NavBtn icon="store" label={t.navStore} active={page === "catalog"} onClick={() => go("catalog")} />
+          <NavBtn icon="save" label="Backup" active={page === "backup"} onClick={() => go("backup")} />
           <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} onClick={() => go("repair")} />
           <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
           <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
@@ -185,6 +187,7 @@ function MainApp() {
           {page !== "home" && <Blocks />}
           <main className="main">
             {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} />}
+            {page === "backup" && <FilesText lang={lang}><BackupPage /></FilesText>}
             {page === "log" && <LogPage />}
             {page === "netboot" && catalog && <NetbootPage catalog={catalog} />}
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
@@ -192,6 +195,7 @@ function MainApp() {
             {page === "catalog" && catalog && <CatalogPage catalog={catalog} onNew={() => go("wizard")} onOwn={async () => { setAllSticks(await api.listDisks().catch(() => [])); setDropped([]); }} />}
             {page === "about" && catalog && <About waiting={waiting} onUpdate={() => setAppUpd(waiting)} catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
           </main>
+          <FilesText lang={lang}><PickHost /></FilesText>
           {dragging && <div className="drop-zone"><div><Icon name="plus" /><h2>{t.dropTitle}</h2><span>{t.dropSub}</span></div></div>}
           {dropped && <DropFlow paths={dropped} sticks={allSticks} onClose={() => { setDropped(null); setHomeKey((k) => k + 1); }} />}
           {appUpd && <AppUpdateDialog u={appUpd} onClose={() => setAppUpd(null)} />}
@@ -327,7 +331,7 @@ const LINE: Record<string, string> = {
   chevL: "M14.5 6l-6 6 6 6",
   play: "M8 5l11 7-11 7z",
 };
-function Icon({ name }: { name: string }) {
+export function Icon({ name }: { name: string }) {
   return LINE[name]
     ? <svg className="icon line" viewBox="0 0 24 24" aria-hidden><path d={LINE[name]} /></svg>
     : <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={FILLED[name]} fill="currentColor" /></svg>;
@@ -1575,7 +1579,7 @@ function AppIcon({ item, size = 54 }: { item: Item; size?: number }) {
 
 
 /* ---------- Wachtwoord vragen voordat er iets op een beveiligde stick verandert ---------- */
-function usePwGate(): [(diskId: string, stickName: string) => Promise<boolean>, React.ReactNode] {
+export function usePwGate(): [(diskId: string, stickName: string) => Promise<boolean>, React.ReactNode] {
   const t = useT();
   const [ask, setAsk] = useState<{ id: string; name: string; done: (ok: boolean) => void } | null>(null);
   const [pwd, setPwd] = useState("");
@@ -2175,7 +2179,7 @@ const BRANDS: [RegExp, string, string][] = [
   [/sabrent/i, "#1F1F1F", "Sabrent"], [/ugreen/i, "#1BA84A", "UGREEN"], [/orico/i, "#1D9BF0", "ORICO"],
   [/\bpioneer\b/i, "#1C1C1C", "Pioneer"], [/\btdk\b/i, "#005BAC", "TDK"],
 ];
-const brandOf = (d: UsbDisk) => { const txt = `${d.vendor ?? ""} ${d.name}`; const b = BRANDS.find(([re]) => re.test(txt)); return b ? { color: b[1], name: b[2] } : null; };
+export const brandOf = (d: UsbDisk) => { const txt = `${d.vendor ?? ""} ${d.name}`; const b = BRANDS.find(([re]) => re.test(txt)); return b ? { color: b[1], name: b[2] } : null; };
 
 /** Liggende stick in de vorm van het Flashr-logo. Bekend merk: kleur en naam van het merk.
  *  Onbekend merk: de Flashr-stick zelf (zwart met de blauwe F). */
@@ -2581,6 +2585,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 {disk.mount && <span className="target-chip" title={disk.mount}>{shortMount(disk.mount)}</span>}
                 {disk.hasEngine && <span className="pill">{t.flashrStick}</span>}
                 <NetReadyChip disk={disk} />
+                <BackupReadyChip disk={disk} />
               </div>
               {disk.freeBytes != null && <><UseBar disk={disk} /><span className="muted small">{fill(t.spFree, { f: gb(disk.freeBytes), t: gb(disk.sizeBytes) })}</span></>}
             </div>

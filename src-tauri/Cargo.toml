@@ -37,7 +37,7 @@ include_dir = "0.7"
 md-5 = "0.10"
 flate2 = "1"
 bzip2 = "0.6"
-image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "gif", "bmp"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 

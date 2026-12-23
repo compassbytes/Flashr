@@ -137,25 +137,27 @@ fn run(app: AppHandle, dir: PathBuf, blocks: u64) -> Result<CapResult, String> {
 
 /// SHA-256 van een bestand, gelezen buiten de cache om: zo controleer je wat er echt op de stick staat.
 pub async fn sha256_direct(path: &Path, mut on_p: impl FnMut(f64) + Send + 'static) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
     let p = path.to_path_buf();
     let job = crate::job::current();
-    tauri::async_runtime::spawn_blocking(move || {
-        // Eerst alles wat nog in de schrijfcache staat echt naar de stick sturen
-        if let Ok(w) = std::fs::OpenOptions::new().write(true).open(&p) { let _ = w.sync_all(); }
-        let mut f = open_direct(&p).map_err(|e| e.to_string())?;
-        let total = f.metadata().map(|m| m.len()).unwrap_or(0).max(1);
-        let mut buf = Aligned::new(BLOCK);
-        let mut h = Sha256::new();
-        let mut done = 0u64;
-        loop {
-            job.check()?;
-            let n = read_full(&mut f, buf.buf()).map_err(|e| format!("Read failed: {e}"))?;
-            if n == 0 { break; }
-            h.update(&buf.buf()[..n]);
-            done += n as u64;
-            if (done >> 20) % 16 == 0 { on_p(done as f64 / total as f64); }
-        }
-        Ok(hex::encode(h.finalize()))
-    }).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || sha256_direct_now(&p, &job, &mut on_p)).await.map_err(|e| e.to_string())?
+}
+/// Hetzelfde, voor werk dat al op een eigen draad loopt.
+pub fn sha256_direct_now(p: &Path, job: &crate::job::Job, on_p: &mut impl FnMut(f64)) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    // Eerst alles wat nog in de schrijfcache staat echt naar de stick sturen
+    if let Ok(w) = std::fs::OpenOptions::new().write(true).open(p) { let _ = w.sync_all(); }
+    let mut f = open_direct(p).map_err(|e| e.to_string())?;
+    let total = f.metadata().map(|m| m.len()).unwrap_or(0).max(1);
+    let mut buf = Aligned::new(BLOCK);
+    let mut h = Sha256::new();
+    let mut done = 0u64;
+    loop {
+        job.check()?;
+        let n = read_full(&mut f, buf.buf()).map_err(|e| format!("Read failed: {e}"))?;
+        if n == 0 { break; }
+        h.update(&buf.buf()[..n]);
+        done += n as u64;
+        if (done >> 20) % 16 == 0 { on_p(done as f64 / total as f64); }
+    }
+    Ok(hex::encode(h.finalize()))
 }

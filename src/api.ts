@@ -25,7 +25,7 @@ export type BuildRequest = {
   /** Naam van de taak, voor de knop Annuleren. */
   job: Job;
 };
-export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files";
+export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files" | "backup";
 
 export const isDemo = !("__TAURI_INTERNALS__" in window);
 
@@ -98,7 +98,12 @@ export async function removeOwn(diskId: string, name: string): Promise<void> {
   return invoke("remove_own", { diskId, name });
 }
 
+/** Eigen verkenner van Flashr om een ISO of IMG te kiezen (gezet door Files.tsx). */
+let picker: null | (() => Promise<string[] | "native">) = null;
+export const setPicker = (p: typeof picker) => { picker = p; };
 export async function pickIsos(label = "Bootable files"): Promise<string[]> {
+  const own = await picker?.();
+  if (own && own !== "native") return own;
   if (isDemo) return ["C:\\Users\\Jij\\Downloads\\Win11_24H2_Dutch_x64.iso"];
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await open({ multiple: true, filters: [{ name: label, extensions: ["iso", "img", "wim", "vhd", "vhdx", "efi"] }] });
@@ -158,6 +163,7 @@ export async function winDownload(diskId: string, product: string, session: stri
 
 /** Geannuleerd in de demo: een taak ("catalog") of één systeem daaruit ("catalog/mint"). */
 const demoStop = new Set<string>();
+export const demoStopped = (job: Job, reset = false) => reset ? (demoStop.delete(job), false) : demoStop.has(job);
 async function demoBuild(req: BuildRequest, on: (p: Progress) => void) {
   [...demoStop].filter((k) => k.split("/")[0] === req.job).forEach((k) => demoStop.delete(k)); const before = new Set(demoInstalled[req.diskId] ?? []);
   (demoInstalled[req.diskId] ??= new Set());

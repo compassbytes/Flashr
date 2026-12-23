@@ -85,9 +85,9 @@ fn set_style(root: &Path, style: &str) {
 }
 /// Sticks waar nu aan gewerkt wordt: per stick één taak, verschillende sticks mogen tegelijk.
 static BUSY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-struct BusyGuard(String);
+pub(crate) struct BusyGuard(String);
 impl BusyGuard {
-    fn take(disk: &str) -> Result<Self, String> {
+    pub(crate) fn take(disk: &str) -> Result<Self, String> {
         let mut b = BUSY.lock().unwrap();
         if b.iter().any(|d| d == disk) { return Err("Flashr is already making a stick.".into()); }
         b.push(disk.to_string());

@@ -62,6 +62,8 @@ pub fn cancel(key: &str, item: Option<String>) {
 }
 
 impl Job {
+    #[cfg(test)]
+    pub fn halt(&self) { self.stop.store(true, Ordering::Relaxed); }
     /// Fout zodra de gebruiker deze taak, of het systeem waar hij nu mee bezig is, heeft geannuleerd.
     pub fn check(&self) -> Result<(), String> {
         if self.stop.load(Ordering::Relaxed) { return Err(STOPPED.into()); }
