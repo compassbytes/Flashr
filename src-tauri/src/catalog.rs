@@ -185,22 +185,28 @@ static SHA_LISTS: std::sync::Mutex<Option<std::collections::HashMap<String, Stri
 /// Begin van de foutmelding als de officiële checksumbron niet antwoordt (de app herkent dit).
 pub const SOURCE_DOWN: &str = "Checksum source not reachable";
 
-async fn fetch_list(url: &str) -> Result<String, String> {
+async fn fetch_list(url: &str, patient: bool) -> Result<String, String> {
     if let Some(t) = SHA_LISTS.lock().unwrap().as_ref().and_then(|m| m.get(url).cloned()) { return Ok(t); }
     let client = reqwest::Client::builder().referer(false).user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
     let mut last = String::new();
-    // Drie pogingen met oplopende wachttijd: mirrors weigeren soms even bij veel verkeer
-    for wait in [0u64, 3, 8] {
-        if wait > 0 { tokio::time::sleep(std::time::Duration::from_secs(wait)).await; }
+    let job = crate::job::current();
+    let start = std::time::Instant::now();
+    // Oplopende wachttijd: mirrors weigeren soms even bij veel verkeer, en een korte netwerkstoring gaat zo voorbij
+    for wait in [0u64, 3, 8, 10, 12, 12] {
+        if wait > 0 {
+            if !patient || job.net_down() || start.elapsed().as_secs() > 60 { break; }
+            job.sleep(std::time::Duration::from_secs(wait)).await?;
+        }
         match client.get(url).send().await.and_then(|r| r.error_for_status()) {
             Ok(r) => match r.text().await {
-                Ok(t) => { SHA_LISTS.lock().unwrap().get_or_insert_with(Default::default).insert(url.to_string(), t.clone()); return Ok(t); }
+                Ok(t) => { job.set_net(true); SHA_LISTS.lock().unwrap().get_or_insert_with(Default::default).insert(url.to_string(), t.clone()); return Ok(t); }
                 Err(e) => last = e.to_string(),
             },
             Err(e) => last = e.status().map(|s| format!("HTTP {}", s.as_u16())).unwrap_or_else(|| if e.is_timeout() { "timeout".into() } else { "no answer".into() }),
         }
     }
+    if !last.starts_with("HTTP") { job.set_net(false); }
     Err(last)
 }
 
@@ -234,12 +240,13 @@ pub async fn latest_sha(item: &Item) -> Option<String> {
     sha_in(&txt, &item.file)
 }
 
-pub async fn resolve_sha(item: &mut Item) -> Result<(), String> {
+/// `patient` = langer blijven proberen als de lijst niet antwoordt.
+pub async fn resolve_sha(item: &mut Item, patient: bool) -> Result<(), String> {
     if is_sha(&item.sha256) { return Ok(()); }
     let url = item.sha256_url.clone().filter(|u| u.starts_with("https://")).ok_or(format!("No checksum known for {}.", item.name))?;
     let host = url.trim_start_matches("https://").split('/').next().unwrap_or_default().to_string();
-    let txt = fetch_list(&url).await
-        .map_err(|why| format!("{SOURCE_DOWN}: the official checksum list for {} ({host}) did not answer ({why}).", item.name))?;
+    let txt = fetch_list(&url, patient).await
+        .map_err(|why| if why == crate::job::STOPPED { why } else { format!("{SOURCE_DOWN}: the official checksum list for {} ({host}) did not answer ({why}).", item.name) })?;
     if let Some(h) = sha_in(&txt, &item.file) { item.sha256 = h; return Ok(()); }
     Err(format!("{SOURCE_DOWN}: the official checksum list ({host}) does not mention {} yet.", item.file))
 }

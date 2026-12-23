@@ -939,6 +939,11 @@ html:root:root[data-theme="dark"] { color-scheme: dark; }
 .ws-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-self: stretch; }
 .ws-grid label { display: flex; flex-direction: column; gap: 5px; }
 .ws-grid .text-in { width: 100%; min-width: 0; }
+.ws-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ws-group { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
+.ws-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; }
+.ws-card { display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+.ws-card > div:first-child { display: flex; flex-direction: column; gap: 3px; }
 
 .donate-qr { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .donate-qr img { width: 96px; height: 96px; display: block; }

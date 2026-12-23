@@ -2,7 +2,11 @@
 
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
+use crate::job::{self, Job, Patience, Pieces};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[cfg(windows)]
@@ -29,12 +33,6 @@ pub async fn powershell_for(script: &str, secs: u64) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
-
-/// Stopknop voor downloads en kopiëren (Annuleren in de app). Wordt bij elke nieuwe taak weer uitgezet.
-pub static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub const STOPPED: &str = "Stopped by you.";
-pub fn stopped() -> bool { STOP.load(std::sync::atomic::Ordering::Relaxed) }
-fn check_stop() -> Result<(), String> { if stopped() { Err(STOPPED.into()) } else { Ok(()) } }
 
 /// Vrije ruimte op de schijf waar deze map staat (map hoeft nog niet te bestaan).
 pub async fn free_bytes(dir: &Path) -> Option<u64> {
@@ -71,8 +69,9 @@ pub async fn sha256_file(path: &Path) -> Result<String, String> {
     let mut f = tokio::fs::File::open(path).await.map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 8 << 20];
+    let job = job::current();
     loop {
-        check_stop()?;
+        job.check()?;
         let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
         if n == 0 {
             break;
@@ -82,8 +81,16 @@ pub async fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex::encode(h.finalize()))
 }
 
-/// Ligt de fout alleen aan dit ene bestand (afgekeurd of niet meer te vinden)? Dan kan de rest gewoon door.
-pub fn only_this_file(e: &str) -> bool { e.starts_with("Verification failed") || e.starts_with("Download failed: HTTP status client error") }
+/// Moet de hele taak stoppen bij deze fout (gestopt, schijf vol)? Anders ligt het aan dit ene bestand en gaat de rest door.
+pub fn stops_all(e: &str) -> bool { e == job::STOPPED || e.starts_with("Not enough space") || e.starts_with("Write failed") }
+
+/// Ligt het aan de verbinding of een storing bij de server? Dan is later nog eens proberen zinvol.
+pub fn is_net(e: &str) -> bool {
+    ["Connection lost", "Download stalled", "Download ended", "Could not reach"].iter().any(|p| e.starts_with(p))
+        || (e.starts_with("Download failed") && !e.contains("HTTP status client error"))
+}
+/// Melding tijdens het wachten op de verbinding (de app vertaalt deze).
+pub const WAITING: &str = "Connection lost · waiting for the internet";
 
 /// Downloadt `url` naar `dest`, controleert de SHA-256 tijdens het schrijven
 /// en geeft voortgang door (geschreven bytes, totaal). Bestaat `dest` al met de
@@ -121,7 +128,8 @@ pub async fn download_item(it: &crate::catalog::Item, dest: &Path, on_progress: 
         fetch(&it.url, pack_sha, &pack, true, on_progress, &mut on_note).await?;
         on_note(format!("{} · unpacking", it.name));
         let (from, to) = (pack.clone(), part.clone());
-        tokio::task::spawn_blocking(move || unpack(&from, &to)).await.map_err(|e| e.to_string())??;
+        let job = job::current();
+        tokio::task::spawn_blocking(move || unpack(&from, &to, &job)).await.map_err(|e| e.to_string())??;
         on_note(format!("{} · checking (SHA-256)", it.name));
         let got = sha256_file(&part).await?;
         if !got.eq_ignore_ascii_case(&it.sha256) { return Err(format!("Verification failed for {}: the unpacked file is not what the catalog expects.", it.file)); }
@@ -135,14 +143,14 @@ pub async fn download_item(it: &crate::catalog::Item, dest: &Path, on_progress: 
 }
 
 /// Pakt de ISO (of het img-bestand) uit een .zip of .bz2; stopt als de gebruiker annuleert.
-fn unpack(from: &Path, to: &Path) -> Result<(), String> {
+fn unpack(from: &Path, to: &Path, job: &Job) -> Result<(), String> {
     use std::io::{Read, Write};
     let file = std::fs::File::open(from).map_err(|e| e.to_string())?;
     let copy = |src: &mut dyn Read| -> Result<(), String> {
         let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
         let mut buf = vec![0u8; 1 << 20];
         loop {
-            check_stop()?;
+            job.check()?;
             let n = src.read(&mut buf).map_err(|e| format!("Unpacking failed: {e}"))?;
             if n == 0 { return out.flush().map_err(|e| e.to_string()); }
             out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
@@ -176,6 +184,7 @@ async fn fetch(
         tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     }
     let part = dest.with_extension("part");
+    let job = job::current();
     let client = reqwest::Client::builder()
         .user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(30))
@@ -186,8 +195,18 @@ async fn fetch(
         .build()
         .map_err(|e| e.to_string())?;
     // Eerst vragen of de server stukken (Range) kan leveren. Zo ja: in delen tegelijk ophalen.
-    let probe = client.get(url).header(reqwest::header::RANGE, "bytes=0-0").send().await
-        .and_then(|r| r.error_for_status()).map_err(|e| format!("Download failed: {e}"))?;
+    let mut patience = Patience::default();
+    let mut refused = 0;
+    let probe = loop {
+        let e = match send(&job, client.get(url).header(reqwest::header::RANGE, "bytes=0-0")).await? {
+            Ok(r) => { patience.reset(&job); break r }
+            Err(e) => e,
+        };
+        if !is_net(&e) { refused += 1; if refused >= 3 { return Err(e); } }
+        if is_net(&e) { on_note(WAITING.into()); }
+        patience.wait(&job, e).await?;
+        on_note(String::new());
+    };
     let ranged_total = if probe.status() == reqwest::StatusCode::PARTIAL_CONTENT {
         probe.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok())
             .and_then(|v| v.rsplit('/').next()).and_then(|v| v.trim().parse::<u64>().ok())
@@ -200,13 +219,14 @@ async fn fetch(
     let got = loop {
         tries += 1;
         let res = match ranged_total {
-            Some(total) if total >= PARALLEL_MIN => download_parallel(&client, &ranged_url, total, &part, &mut on_progress).await,
-            _ => download_single(&client, url, first.take(), &part, &mut on_progress).await,
+            Some(total) if total >= PARALLEL_MIN => download_parallel(&job, &client, [&ranged_url, url], total, &part, &mut on_progress, &mut on_note).await,
+            _ => download_single(&job, &client, url, first.take(), &part, &mut on_progress, &mut on_note).await,
         };
-        if let Err(e) = res { let _ = tokio::fs::remove_file(&part).await; return Err(e); }
+        // Een half bestand waar deze taak nog mee verder kan, blijft staan
+        if let Err((e, kept)) = res { if !kept { let _ = tokio::fs::remove_file(&part).await; } return Err(e); }
         if !hash && sha256.is_empty() { break String::new(); }
         on_note(format!("{name} · checking (SHA-256)"));
-        let got = sha256_file(&part).await?;
+        let got = match sha256_file(&part).await { Ok(h) => h, Err(e) => { let _ = tokio::fs::remove_file(&part).await; return Err(e); } };
         // Lege checksum alleen bij Microsoft-downloads (https vanaf microsoft.com, zie windl.rs)
         if sha256.is_empty() || got.eq_ignore_ascii_case(sha256) { break got; }
         let _ = tokio::fs::remove_file(&part).await;
@@ -216,7 +236,7 @@ async fn fetch(
                 dest.file_name().unwrap_or_default().to_string_lossy()
             ));
         }
-        check_stop()?;
+        job.check()?;
         on_note(format!("{name} was not downloaded correctly · downloading again (attempt {} of 3)", tries + 1));
         on_progress(0, ranged_total.unwrap_or(0));
     };
@@ -237,138 +257,189 @@ const TICK: std::time::Duration = std::time::Duration::from_millis(250);
 /// Schrijfbuffer per verbinding: grote, gelijkmatige schrijfacties.
 const WBUF: usize = 4 << 20;
 
-/// Eén deel ophalen en meteen op zijn plek in het bestand schrijven, met tot 5 pogingen.
-/// Geen wachten op andere delen: elke verbinding loopt continu door.
-async fn fetch_piece(client: &reqwest::Client, url: &str, from: u64, to: u64, w: &mut tokio::io::BufWriter<tokio::fs::File>, got: &std::sync::atomic::AtomicU64) -> Result<(), String> {
-    use std::sync::atomic::Ordering;
+/// Verzoek versturen; de knop Annuleren werkt ook als de server niets terugzegt.
+/// Buitenste fout = geannuleerd, binnenste = geen of een verkeerd antwoord.
+async fn send(job: &Job, req: reqwest::RequestBuilder) -> Result<Result<reqwest::Response, String>, String> {
+    let fut = tokio::time::timeout(Duration::from_secs(45), req.send());
+    tokio::pin!(fut);
+    loop {
+        tokio::select! {
+            r = &mut fut => return Ok(match r {
+                Ok(r) => r.and_then(|r| r.error_for_status()).map_err(|e| format!("Download failed: {e}")),
+                Err(_) => Err("Download failed: timeout, the server did not answer.".into()),
+            }),
+            _ = tokio::time::sleep(Duration::from_millis(300)) => job.check()?,
+        }
+    }
+}
+
+/// Het volgende stukje data. None = klaar; binnenste fout = verbinding weg of 30 seconden stil.
+async fn next_chunk<S, B, E>(job: &Job, stream: &mut S) -> Result<Option<Result<B, String>>, String>
+where S: futures_util::Stream<Item = Result<B, E>> + Unpin, E: std::fmt::Display {
+    for _ in 0..100 {
+        job.check()?;
+        match tokio::time::timeout(Duration::from_millis(300), stream.next()).await {
+            Ok(None) => return Ok(None),
+            Ok(Some(r)) => return Ok(Some(r.map_err(|e| format!("Connection lost: {e}")))),
+            Err(_) => {}
+        }
+    }
+    Ok(Some(Err("Download stalled: no data for 30 seconds. Check the internet connection and try again.".into())))
+}
+
+/// Eén deel ophalen en meteen op zijn plek in het bestand schrijven. Valt de verbinding weg, dan wacht hij
+/// tot die terug is en gaat verder waar hij was. `urls` = het adres na doorverwijzen en het oorspronkelijke adres.
+async fn fetch_piece(job: &Job, client: &reqwest::Client, urls: &[String; 2], idx: usize, pieces: &Pieces, w: &mut tokio::io::BufWriter<tokio::fs::File>, got: &AtomicU64) -> Result<(), String> {
     use tokio::io::AsyncSeekExt;
-    let want = to - from + 1;
-    let mut last_err = String::new();
-    for attempt in 0..5u64 {
-        if attempt > 0 { tokio::time::sleep(std::time::Duration::from_secs(2 * attempt)).await; }
-        let resp = match client.get(url).header(reqwest::header::RANGE, format!("bytes={from}-{to}")).send().await.and_then(|r| r.error_for_status()) {
-            Ok(r) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT => r,
-            Ok(_) => return Err("Download was interrupted and the server cannot resume it. Try again.".into()),
-            Err(e) => { last_err = format!("Download failed: {e}"); continue }
-        };
-        w.seek(std::io::SeekFrom::Start(from)).await.map_err(|e| format!("Write failed: {e}"))?;
-        let mut n = 0u64;
-        let mut stream = resp.bytes_stream();
-        let mut ok = true;
-        loop {
-            match tokio::time::timeout(std::time::Duration::from_secs(60), stream.next()).await {
-                Ok(Some(Ok(c))) => {
-                    check_stop()?;
-                    if n + c.len() as u64 > want { ok = false; last_err = "Download size does not match: the file is incomplete. Try again.".into(); break }
+    let begin = idx as u64 * PIECE;
+    let to = (begin + PIECE).min(pieces.total) - 1;
+    let want = to - begin + 1;
+    let mut n = pieces.done[idx].load(Ordering::Relaxed);
+    let mut patience = Patience::default();
+    let mut refused = 0usize;
+    while n < want {
+        let from = begin + n;
+        // Geweigerd: het doorverwezen adres kan verlopen zijn, dus dan om en om het oorspronkelijke
+        let err = match send(job, client.get(&urls[refused % 2]).header(reqwest::header::RANGE, format!("bytes={from}-{to}"))).await? {
+            Ok(r) if r.status() != reqwest::StatusCode::PARTIAL_CONTENT => { refused += 1; "Download was interrupted and the server cannot resume it. Try again.".into() }
+            Err(e) => { if !is_net(&e) { refused += 1; } e }
+            Ok(r) => {
+                w.seek(std::io::SeekFrom::Start(from)).await.map_err(|e| format!("Write failed: {e}"))?;
+                let mut stream = r.bytes_stream();
+                let mut err = String::from("Download ended too early: the file is incomplete. Try again.");
+                while let Some(c) = next_chunk(job, &mut stream).await? {
+                    let c = match c { Ok(c) => c, Err(e) => { err = e; break } };
+                    if n + c.len() as u64 > want { return Err("Download size does not match: the file is incomplete. Try again.".into()); }
                     w.write_all(&c).await.map_err(|e| format!("Write failed: {e}"))?;
                     n += c.len() as u64;
                     got.fetch_add(c.len() as u64, Ordering::Relaxed);
+                    patience.reset(job);
                 }
-                Ok(None) => break,
-                Ok(Some(Err(e))) => { ok = false; last_err = format!("Connection lost: {e}"); break }
-                Err(_) => { ok = false; last_err = "Download stalled: no data for 60 seconds. Check the internet connection and try again.".into(); break }
+                // Wat binnen is staat vast; een volgende poging begint daarna
+                w.flush().await.map_err(|e| format!("Write failed: {e}"))?;
+                pieces.done[idx].store(n, Ordering::Relaxed);
+                if n == want { return Ok(()); }
+                err
             }
-        }
-        if ok && n == want { w.flush().await.map_err(|e| format!("Write failed: {e}"))?; return Ok(()); }
-        got.fetch_sub(n, Ordering::Relaxed);
-        if ok { last_err = "Download ended too early: the file is incomplete. Try again.".into(); }
+        };
+        if refused >= 6 { return Err(err); }
+        patience.wait(job, err).await?;
     }
-    Err(last_err)
+    Ok(())
 }
 
+/// Bij een fout: of het halve bestand bewaard is om later mee verder te gaan.
+type Half = (String, bool);
+
 /// Downloadt in delen over meerdere verbindingen tegelijk; elk deel gaat direct naar zijn plek in het bestand.
-async fn download_parallel(client: &reqwest::Client, url: &str, total: u64, part: &Path, on_progress: &mut impl FnMut(u64, u64)) -> Result<(), String> {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::Arc;
-    {
-        let f = std::fs::File::create(part).map_err(|e| e.to_string())?;
-        f.set_len(total).map_err(|e| format!("Not enough space on this PC? {e}"))?;
-    }
-    let pieces = total.div_ceil(PIECE);
-    let next = Arc::new(AtomicU64::new(0));
-    let got = Arc::new(AtomicU64::new(0));
+async fn download_parallel(job: &Arc<Job>, client: &reqwest::Client, urls: [&str; 2], total: u64, part: &Path, on_progress: &mut impl FnMut(u64, u64), on_note: &mut impl FnMut(String)) -> Result<(), Half> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    let count = total.div_ceil(PIECE) as usize;
+    let pieces = match job.take_part(part, total) {
+        Some(p) => p,
+        None => {
+            let f = std::fs::File::create(part).map_err(|e| (e.to_string(), false))?;
+            f.set_len(total).map_err(|e| (format!("Not enough space on this PC? {e}"), false))?;
+            Arc::new(Pieces { total, done: (0..count).map(|_| AtomicU64::new(0)).collect() })
+        }
+    };
+    let next = Arc::new(AtomicUsize::new(0));
+    let got = Arc::new(AtomicU64::new(pieces.done.iter().map(|d| d.load(Ordering::Relaxed)).sum()));
     let stop = Arc::new(AtomicBool::new(false));
+    let urls = Arc::new(urls.map(String::from));
     let mut workers = tokio::task::JoinSet::new();
-    for _ in 0..CONNS.min(pieces as usize) {
-        let (client, url, next, got, stop, part) = (client.clone(), url.to_string(), next.clone(), got.clone(), stop.clone(), part.to_path_buf());
+    for _ in 0..CONNS.min(count) {
+        let (job, client, urls, next, got, stop, part, pieces) = (job.clone(), client.clone(), urls.clone(), next.clone(), got.clone(), stop.clone(), part.to_path_buf(), pieces.clone());
         workers.spawn(async move {
             let f = tokio::fs::OpenOptions::new().write(true).open(&part).await.map_err(|e| e.to_string())?;
             let mut w = tokio::io::BufWriter::with_capacity(WBUF, f);
             loop {
                 if stop.load(Ordering::Relaxed) { return Ok(()); }
                 let idx = next.fetch_add(1, Ordering::Relaxed);
-                if idx >= pieces { return Ok(()); }
-                let from = idx * PIECE;
-                let to = (from + PIECE).min(total) - 1;
-                if let Err(e) = fetch_piece(&client, &url, from, to, &mut w, &got).await { stop.store(true, Ordering::Relaxed); return Err(e); }
+                if idx >= count { return Ok(()); }
+                fetch_piece(&job, &client, &urls, idx, &pieces, &mut w, &got).await.inspect_err(|_| stop.store(true, Ordering::Relaxed))?;
             }
         });
     }
     let mut tick = tokio::time::interval(TICK);
     let mut err: Option<String> = None;
+    let (mut seen, mut moved, mut noted) = (0, std::time::Instant::now(), false);
     loop {
         tokio::select! {
             r = workers.join_next() => match r {
                 None => break,
                 Some(Ok(Ok(()))) => {}
-                Some(Ok(Err(e))) => { if err.is_none() { err = Some(e); } stop.store(true, Ordering::Relaxed); }
-                Some(Err(e)) => { if err.is_none() { err = Some(e.to_string()); } stop.store(true, Ordering::Relaxed); }
+                Some(Ok(Err(e))) => { err.get_or_insert(e); }
+                Some(Err(e)) => { err.get_or_insert(e.to_string()); stop.store(true, Ordering::Relaxed); }
             },
-            _ = tick.tick() => { if stopped() { stop.store(true, Ordering::Relaxed); } on_progress(got.load(Ordering::Relaxed).min(total), total) },
+            _ = tick.tick() => {
+                let g = got.load(Ordering::Relaxed);
+                if g != seen { seen = g; moved = std::time::Instant::now(); if noted { noted = false; on_note(String::new()); } }
+                else if !noted && job.waiting() && moved.elapsed() > Duration::from_secs(2) { noted = true; on_note(WAITING.into()); }
+                on_progress(g.min(total), total);
+            },
         }
     }
-    check_stop()?;
-    if let Some(e) = err { return Err(e); }
-    if got.load(Ordering::Relaxed) != total { return Err("Download size does not match: the file is incomplete. Try again.".into()); }
+    job.check().map_err(|e| (e, false))?;
+    if let Some(e) = err { let keep = is_net(&e) && job.keep_part(part, pieces); return Err((e, keep)); }
+    if got.load(Ordering::Relaxed) != total { return Err(("Download size does not match: the file is incomplete. Try again.".into(), false)); }
     on_progress(total, total);
     Ok(())
 }
 
-/// Downloadt over één verbinding (server kan geen delen leveren), met hervatten via Range.
-async fn download_single(client: &reqwest::Client, url: &str, mut first: Option<reqwest::Response>, part: &Path, on_progress: &mut impl FnMut(u64, u64)) -> Result<(), String> {
+/// Downloadt over één verbinding (server kan geen delen leveren, of een klein bestand), met hervatten via Range.
+/// Een afgebroken bestand mag nooit als "klaar" gelden (beschadigde ISO = stick die niet start).
+async fn download_single(job: &Job, client: &reqwest::Client, url: &str, first: Option<reqwest::Response>, part: &Path, on_progress: &mut impl FnMut(u64, u64), on_note: &mut impl FnMut(String)) -> Result<(), Half> {
+    single(job, client, url, first, part, on_progress, on_note).await.map_err(|e| (e, false))
+}
+
+async fn single(job: &Job, client: &reqwest::Client, url: &str, mut first: Option<reqwest::Response>, part: &Path, on_progress: &mut impl FnMut(u64, u64), on_note: &mut impl FnMut(String)) -> Result<(), String> {
+    use tokio::io::AsyncSeekExt;
     let f = tokio::fs::File::create(part).await.map_err(|e| e.to_string())?;
     let mut w = tokio::io::BufWriter::with_capacity(WBUF, f);
     let mut done: u64 = 0;
     let mut total: u64 = 0;
     let mut last = std::time::Instant::now();
-    // Tot 4 pogingen: valt de verbinding weg of stopt de server te vroeg, dan verder met een Range-verzoek.
-    // Een afgebroken bestand mag nooit als "klaar" gelden (beschadigde ISO = stick die niet start).
-    let mut attempt = 0;
+    let mut patience = Patience::default();
+    // Hoe vaak de server weigerde of weer vooraan wilde beginnen
+    let mut refused = 0;
     loop {
         let resp = match first.take() {
-            Some(r) => r,
+            Some(r) => Ok(r),
             None => {
                 let mut req = client.get(url);
                 if done > 0 { req = req.header(reqwest::header::RANGE, format!("bytes={done}-")); }
-                req.send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("Download failed: {e}"))?
+                send(job, req).await?
             }
         };
-        if done > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-            return Err("Download was interrupted and the server cannot resume it. Try again.".into());
-        }
-        if done == 0 { total = resp.content_length().unwrap_or(0); }
-        let mut stream = resp.bytes_stream();
-        let mut broken: Option<String> = None;
-        loop {
-            // Geen data meer binnen 90 seconden: verbinding hangt
-            let next = match tokio::time::timeout(std::time::Duration::from_secs(90), stream.next()).await {
-                Ok(n) => n,
-                Err(_) => { broken = Some("Download stalled: no data for 90 seconds. Check the internet connection and try again.".into()); break }
-            };
-            let Some(chunk) = next else { break };
-            let chunk = match chunk { Ok(c) => c, Err(e) => { broken = Some(format!("Connection lost: {e}")); break } };
-            check_stop()?;
-            w.write_all(&chunk).await.map_err(|e| format!("Write failed: {e}"))?;
-            done += chunk.len() as u64;
-            if last.elapsed() >= TICK { last = std::time::Instant::now(); on_progress(done, total); }
-        }
-        let short = total > 0 && done < total;
-        if broken.is_none() && !short { break; }
-        attempt += 1;
-        if attempt > 3 {
-            return Err(broken.unwrap_or_else(|| "Download ended too early: the file is incomplete. Try again.".into()));
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(3 * attempt as u64)).await;
+        let err = match resp {
+            Err(e) => { if !is_net(&e) { refused += 1; } e }
+            Ok(resp) => {
+                if done > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+                    // Verdergaan kan hier niet: opnieuw vanaf het begin
+                    refused += 1;
+                    w.seek(std::io::SeekFrom::Start(0)).await.map_err(|e| format!("Write failed: {e}"))?;
+                    w.get_mut().set_len(0).await.map_err(|e| format!("Write failed: {e}"))?;
+                    done = 0;
+                }
+                if done == 0 { total = resp.content_length().unwrap_or(0); }
+                let mut stream = resp.bytes_stream();
+                let mut broken: Option<String> = None;
+                while let Some(c) = next_chunk(job, &mut stream).await? {
+                    let c = match c { Ok(c) => c, Err(e) => { broken = Some(e); break } };
+                    w.write_all(&c).await.map_err(|e| format!("Write failed: {e}"))?;
+                    done += c.len() as u64;
+                    patience.reset(job);
+                    if last.elapsed() >= TICK { last = std::time::Instant::now(); on_progress(done, total); }
+                }
+                if broken.is_none() && (total == 0 || done >= total) { break; }
+                broken.unwrap_or_else(|| "Download ended too early: the file is incomplete. Try again.".into())
+            }
+        };
+        if refused >= 4 { return Err(err); }
+        if is_net(&err) { on_note(WAITING.into()); }
+        patience.wait(job, err).await?;
+        on_note(String::new());
     }
     w.flush().await.map_err(|e| format!("Write failed: {e}"))?;
     if total > 0 && done != total { return Err("Download size does not match: the file is incomplete. Try again.".into()); }
@@ -394,8 +465,9 @@ pub async fn copy_hashed(src: &Path, dest: &Path, mut on_progress: impl FnMut(u6
     let mut h = Sha256::new();
     let mut done = 0u64;
     let mut last = std::time::Instant::now();
+    let job = job::current();
     loop {
-        if let Err(e) = check_stop() { drop(w); let _ = tokio::fs::remove_file(dest).await; return Err(e); }
+        if let Err(e) = job.check() { drop(w); let _ = tokio::fs::remove_file(dest).await; return Err(e); }
         let n = r.read(&mut buf).await.map_err(|e| e.to_string())?;
         if n == 0 {
             break;
@@ -430,7 +502,7 @@ mod tests {
         b.write_all(&want).unwrap();
         b.finish().unwrap();
         for f in ["a.zip", "a.bz2"] {
-            super::unpack(&d.join(f), &d.join("out")).unwrap();
+            super::unpack(&d.join(f), &d.join("out"), &Default::default()).unwrap();
             assert!(std::fs::read(d.join("out")).unwrap() == want, "{f}");
         }
         std::fs::remove_dir_all(&d).unwrap();

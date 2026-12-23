@@ -517,6 +517,11 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
     else api.pickIsos().then((r) => { if (r.length) setCustom((c) => [...new Set([...c, ...r])]); });
   };
   const chosen = catalog.items.filter((i) => selected.has(i.id));
+  // Windows op maat: alleen als er een Windows 10 of 11 bij zit
+  const [winSet, setWinSet] = useState<api.WinSettings>(api.WIN_EMPTY);
+  const hasWin = Object.keys(winPicks).length > 0 || custom.some((c) => api.winIso(baseName(c)));
+  const winBad = hasWin ? api.winCheck(winSet) : null;
+  const winSetup = hasWin && !api.winSame(api.winTrim(winSet), api.WIN_EMPTY) ? api.winTrim(winSet) : undefined;
   // Ruimtebewaker in de wizard: OS'en + tools + eigen bestanden tegen de kleinste gekozen stick
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;
@@ -530,9 +535,9 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   const canNext = [
     many ? multi.length >= 2 : !!disk,
     true,
+    !winBad,
     true,
-    true,
-    fits && !fatBlock && (!wipes || confirmWipe) && (chosen.length > 0 || custom.length > 0 || fresh),
+    !winBad && fits && !fatBlock && (!wipes || confirmWipe) && (chosen.length > 0 || custom.length > 0 || fresh),
     false,
   ][step];
 
@@ -563,6 +568,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   };
   async function build() {
     if (!disk) return;
+    wizStopped = false;
     setStep(5); setResult("busy"); setProgress({}); setSpeed([]); sample.current = null; meter.current = {}; setPre(null);
     const detail = [...chosen.map((i) => `${i.name} ${i.version}`), ...custom.map(baseName)].join(", ");
     const windows = Object.entries(winPicks).map(([id, w]) => ({ product: id, session: w.session, sku: w.sku, label: `${catalog.items.find((i) => i.id === id)?.name ?? "Windows"} · ${w.label}` }));
@@ -571,7 +577,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       try {
         // Windows haalt de app zelf op tijdens de downloadstap, in de volgorde van het stappenplan
         await api.startBuild(
-          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle },
+          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, winSetup, job: "wizard" },
           (p) => { setProgress((old) => ({ ...old, [p.step]: p })); track(p); },
         );
         api.addLog({ stick: disk.name, action: mode === "update" ? "add" : "make", detail, bytes: totalBytes });
@@ -588,15 +594,19 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
     } catch (e) { setResult(String(e)); return; }
     setPre(null);
     // Afgekeurde downloads niet per stick opnieuw proberen, wel melden
-    const good = itemIds.filter((id) => !got.failed.includes(id));
-    if (got.failed.length) setProgress((old) => ({ ...old, failed: { step: "failed", state: "done", progress: 1, message: catalog.items.filter((i) => got.failed.includes(i.id)).map((i) => i.name).join(", ") } }));
+    const good = itemIds.filter((id) => !got.failed.some((f) => f.id === id));
+    for (const step of ["failed", "offline"]) {
+      const ids = got.failed.filter((f) => f.reason === step).map((f) => f.id);
+      if (ids.length) setProgress((old) => ({ ...old, [step]: { step, state: "done", progress: 1, message: catalog.items.filter((i) => ids.includes(i.id)).map((i) => i.name).join(", ") } }));
+    }
     const winBytes = windows.length * 7e9;
     const stickBytes = totalBytes + winBytes;
     const one = async (d: UsbDisk) => {
+      if (wizStopped) throw new Error("Stopped by you.");
       setCopies((c) => ({ ...c, [d.id]: { p: 0, state: "running", msg: t.sWaiting } }));
       delete meter.current[d.id];
       await api.startBuild(
-        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle },
+        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, winSetup, job: "wizard" },
         (p) => {
           if (d.id === targets[0].id) setProgress((old) => ({ ...old, [p.step]: p }));
           // Bytes op de stick: catalogus-downloads, daarna eigen bestanden en Windows
@@ -617,10 +627,10 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
     }
     // Tijdelijke downloads weg als de offline map uit staat (Windows altijd)
     api.prefetchClean().catch(() => {});
-    setResult("ok");
+    setResult(wizStopped && failed.length === targets.length ? "Stopped by you." : "ok");
   }
 
-  const stateText = (id: string, p?: Progress) => !p ? t.sWaiting : p.state === "running" ? (id === "downloads" || id === "custom" ? p.message : t.sRunning) : p.state === "done" ? t.sDone : p.state === "skipped" ? t.sSkipped : p.message;
+  const stateText = (id: string, p?: Progress) => !p ? t.sWaiting : p.state === "running" ? (id === "downloads" || id === "custom" || id === "engine" && isWaiting(p.message) ? netMsg(t, p.message) : t.sRunning) : p.state === "done" ? t.sDone : p.state === "skipped" ? t.sSkipped : p.message;
 
   return (
     <div className="page wizard">
@@ -742,6 +752,11 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 <button className="btn ghost" onClick={() => api.openLink(t.winUrl)}>{t.getWin}</button>
               </div>
             </div>
+            {hasWin && <div className="card ws-card">
+              <div><strong>{t.wsTitle} <Help text={t.hWs} /></strong><span className="muted small">{t.wsWiz}. {t.wsNote}</span></div>
+              <WinFields s={winSet} set={(p) => setWinSet((o) => ({ ...o, ...p }))} />
+              {winBad && <p className="warn">{winErr(t, winBad)}</p>}
+            </div>}
           </>
         )}
 
@@ -760,6 +775,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
               <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${fs.toUpperCase()} · ${gpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
               <Row k={t.rDownloads} v={chosen.length ? chosen.map((i) => i.name).join(", ") : t.none} />
               <Row k={t.rOwn} v={custom.length ? custom.map(baseName).join(", ") : t.none} />
+              {winSetup && <Row k={t.wsTitle} v={winSummary(t, winSetup)} />}
               {!fits && <p className="warn">{t.tooBig}</p>}
               {fatBlock && <p className="warn">{t.fatBig}</p>}
             </div>
@@ -782,10 +798,11 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 })}</div>}
                 {progress.skipped && <p className="warn">{fill(t.skipNote, { n: progress.skipped.message })}</p>}
                 {progress.failed && <p className="warn">{fill(t.failNote, { n: progress.failed.message })}</p>}
+                {progress.offline && <p className="warn">{fill(t.offNote, { n: progress.offline.message })}</p>}
                 <p className="muted">{many ? t.rdyHasN : t.rdyHas}</p>
                 <div className="ready-list">
                   <span><Icon name="shield" />{t.bootMenu}</span>
-                  {chosen.filter((i) => ![progress.skipped, progress.failed].some((p) => (p?.message ?? "").split(", ").includes(i.name))).map((i) => <span key={i.id}><AppIcon item={i} size={20} />{i.name}</span>)}
+                  {chosen.filter((i) => ![progress.skipped, progress.failed, progress.offline].some((p) => (p?.message ?? "").split(", ").includes(i.name))).map((i) => <span key={i.id}><AppIcon item={i} size={20} />{i.name}</span>)}
                   {custom.map((c) => <span key={c}>{baseName(c)}</span>)}
                 </div>
                 {speed.length > 2 && <p className="muted small">{fill(t.speedAvg, { a: (speed.reduce((a, b) => a + b, 0) / speed.length).toFixed(1), m: Math.min(...speed).toFixed(1) })}</p>}
@@ -800,12 +817,12 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 {dnOpen && <DonatePopup onClose={() => setDnOpen(false)} />}
               </div>
             ) : <Header
-              title={result === "ok" ? t.doneTitle : result === "busy" ? t.busyTitle : t.errTitle}
+              title={result === "ok" ? t.doneTitle : result === "busy" ? t.busyTitle : result?.includes("Stopped by you") ? t.hStopped : t.errTitle}
               sub={result === "ok" ? t.doneSub : result === "busy" ? t.busySub : ""}
             />}
             {result !== "ok" && <div className="card build">
               {BUILD_STEPS.map((id) => {
-                const p = progress[id];
+                const q = progress[id], p = q?.state === "running" && result !== "busy" ? undefined : q; // gestopt: niets draait nog
                 return (
                   <div key={id} className={"build-row " + (p?.state ?? "waiting")}>
                     <span className="state">{p?.state === "done" ? <Icon name="check" /> : p?.state === "error" ? "!" : p?.state === "skipped" ? "–" : ""}</span>
@@ -818,11 +835,11 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 );
               })}
             </div>}
-            {result === "busy" && <div className="choice-row center"><StopBtn big /></div>}
+            {result === "busy" && <div className="choice-row center"><StopBtn big onStop={stopWizard} /></div>}
             {result === "busy" && speed.length > 1 && <SpeedGraph data={speed} />}
             {result === "busy" && many && pre && <div className="card multi-result">
               <div className="multi-row running"><span className="state" />
-                <div className="grow"><strong>{t.msPre}</strong><span className="muted small"> · {pre.msg}</span><div className="bar"><span style={{ transform: `scaleX(${pre.p})` }} /></div></div>
+                <div className="grow"><strong>{t.msPre}</strong><span className="muted small"> · {netMsg(t, pre.msg)}</span><div className="bar"><span style={{ transform: `scaleX(${pre.p})` }} /></div></div>
                 <span className="muted small ms-num">{Math.round(pre.p * 100)}%{pre.mbs > 0 ? ` · ${pre.mbs.toFixed(1)} MB/s` : ""}{pre.eta > 0 ? ` · ${eta(t, pre.eta)}` : ""}</span>
               </div>
             </div>}
@@ -1113,7 +1130,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
   const go = async () => {
     setPct(0); setMsg("");
     try {
-      const r = await api.installUpdate((f) => setPct(pc(f)), (n) => setMsg(n));
+      const r = await api.installUpdate((f) => setPct(pc(f)), (n) => setMsg(netMsg(t, n)));
       setPct(null);
       if (r === "restart") setMsg(t.upRestart);
       else setMsg(t.upRestarting);
@@ -1141,7 +1158,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
           {msg && <p className="up-msg">{msg}</p>}
           <div className="dialog-actions">
             {pct !== null
-              ? <button className="btn" onClick={() => api.cancelDownloads()}>{t.cancel}</button>
+              ? <button className="btn" onClick={() => api.cancelDownloads("update")}>{t.cancel}</button>
               : <button className="btn" onClick={onClose}>{t.upLater}</button>}
             {(!msg || pct !== null) && <button className="btn primary" disabled={pct !== null} onClick={go}>{t.upNow}</button>}
           </div>
@@ -1284,14 +1301,14 @@ function RepairPage({ catalog, onNew }: { catalog: Catalog; onNew: () => void })
     if (!stick || (!missing.length && !own.length)) return;
     if (!(await gate(stick.id, stick.name))) return;
     setErr(""); setBusy(0); setDone(false);
-    let missed = "";
+    let missed = "", gone = "";
     try {
-      await api.startBuild({ diskId: stick.id, itemIds: missing.map((i) => i.id), customIsos: own, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: offline() },
-        (p) => { if (p.step === "downloads" && p.state === "running") setBusy(p.progress); if (p.step === "failed" || p.step === "skipped") missed += (missed && ", ") + p.message; });
+      await api.startBuild({ diskId: stick.id, itemIds: missing.map((i) => i.id), customIsos: own, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: offline(), job: "repair" },
+        (p) => { if (p.step === "downloads" && p.state === "running") setBusy(p.progress); if (p.step === "offline") gone = p.message; if (p.step === "failed" || p.step === "skipped" || p.step === "offline") missed += (missed && ", ") + p.message; });
       const names = missed.split(", ");
       api.addLog({ stick: stick.name, action: "add", detail: [...missing.filter((i) => !names.includes(i.name)).map((i) => `${i.name} ${i.version}`), ...own.map(baseName)].join(", "), bytes: need });
       setDone(true); setOwn([]);
-      if (missed) setErr(`Verification failed for ${missed}`);
+      if (missed) setErr(gone === missed ? `Connection lost: ${gone}` : `Verification failed for ${missed}`);
     } catch (e) { setErr(String(e)); }
     setBusy(null);
   };
@@ -1619,7 +1636,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
   const job = useCatJob();
-  const busy = job?.state === "busy" ? { ids: job.ids, p: job.p } : null;
+  const busy = job?.state === "busy" ? { ids: job.ids.filter((id) => !job.out?.includes(id)), p: job.p } : null;
   const [win, setWin] = useState<Item | null>(null);
   const [libIds, setLibIds] = useState<Set<string>>(new Set());
   const [libDir, setLibDir] = useState("");
@@ -1755,7 +1772,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     const cls = "get" + (big ? " big" : "");
     if (isLib) {
       if (item.manual && !msWin(item)) return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
-      if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
+      if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} onStop={() => stopCatalog(item.id)} />;
       if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
       // Windows: taal kiezen (nog een taal erbij mag), 7/8.1: eigen ISO in de map zetten
       if (item.manual) return <button className={cls + (libIds.has(item.id) ? " done" : "")} onClick={(e) => { e.stopPropagation(); setWin(item); }}>{libIds.has(item.id) ? <><Icon name="check" /><em>{t.libHave}</em></> : <><Icon name="download" />{t.libGet}</>}</button>;
@@ -1767,14 +1784,14 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     // Geen vaste download (drivers, Kali Live): de officiële pagina van de maker openen
     if (item.manual && !msWin(item)) return <button className={cls} onClick={(e) => { e.stopPropagation(); api.openLink(item.manual!); }}>{t.drvPage}</button>;
     if (item.manual != null) {
-      if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
+      if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} onStop={() => stopCatalog(item.id)} />;
       // Windows 10/11: Flashr haalt de ISO zelf bij Microsoft; 7/8.1: eigen ISO
       if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
       if (item.manual) return <button className={cls} disabled={!target && !mustPick} onClick={(e) => { e.stopPropagation(); if (target) setWin(item); else setWinAsk(item); }}>{t.get}</button>;
       if (target && libIds.has(item.id)) return <button className={cls} onClick={(e) => { e.stopPropagation(); setWin(item); }}>{t.get}</button>;
       return <button className={cls} onClick={(e) => { e.stopPropagation(); setToast({ text: t.msOld, kind: "ok" }); onOwn(); }}>{t.ownIsoBtn}</button>;
     }
-    if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} />;
+    if (busy?.ids.includes(item.id)) return <StopGet p={busy.p} big={big} onStop={() => stopCatalog(item.id)} />;
     const old = outdated.find((o) => o.id === item.id);
     if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
     if (old) return <button className={cls + " upd"} title={`${old.oldVersion} → ${newVer(t, old)}`} onClick={(e) => { e.stopPropagation(); setAskUpd([item.id]); }}><Icon name="refresh" />{t.updBtn}</button>;
@@ -2350,6 +2367,46 @@ function Persistence({ disk, done }: { disk: UsbDisk; done: (msg: string) => voi
   </>;
 }
 
+/** Foutcode van Windows op maat in de taal van de app. */
+const winErr = (t: ReturnType<typeof useT>, m: string) => ({ WIN_USER: t.wsErrUser, WIN_PC: t.wsErrPc, WIN_SAME: t.wsErrSame } as Record<string, string>)[m] ?? m;
+
+const WIN_DURING = ["privacy", "skipWifi", "noEncryption"] as const;
+const WIN_AFTER = ["noAds", "fewerApps", "showExt", "dark", "taskbarLeft", "classicMenu", "noFastStart"] as const;
+const winLabel = (t: ReturnType<typeof useT>) => ({ privacy: t.wsPrivacy, skipWifi: t.wsWifi, noEncryption: t.wsCrypt, noAds: t.wsAds, fewerApps: t.wsApps, showExt: t.wsExt, dark: t.wsDark, taskbarLeft: t.wsLeft, classicMenu: t.wsMenu, noFastStart: t.wsFast });
+const winSummary = (t: ReturnType<typeof useT>, w: api.WinSettings) => [w.user, w.pc, w.region, w.edition && (w.edition === "pro" ? "Pro" : "Home"),
+  ...[...WIN_DURING, ...WIN_AFTER].filter((k) => w[k]).map((k) => winLabel(t)[k])].filter(Boolean).join(" · ");
+
+/** Velden van Windows op maat, gebruikt in het stickprofiel en bij een nieuwe stick. */
+function WinFields({ s, set, busy }: { s: api.WinSettings; set: (p: Partial<api.WinSettings>) => void; busy?: boolean }) {
+  const t = useT();
+  const regions = new Intl.DisplayNames([t.locale], { type: "region" });
+  const langs = new Intl.DisplayNames([t.locale], { type: "language" });
+  // Alles behalve de namen: die weet alleen de gebruiker
+  const quick = () => {
+    const region = [navigator.language, t.locale].find((r) => api.WIN_REGIONS.includes(r)) ?? "";
+    set({ region: s.region || region, privacy: true, skipWifi: true, noAds: true, fewerApps: true, showExt: true });
+  };
+  return <>
+    <div className="ws-quick"><button className="btn" disabled={busy} onClick={quick}><Icon name="check" /> {t.wsQuick}</button><span className="muted small">{t.wsQuickSub}</span></div>
+    <div className="ws-grid">
+      <label><span className="small strong">{t.wsUser}</span><input className="text-in" value={s.user} maxLength={20} placeholder={t.wsAsk} disabled={busy} onChange={(e) => set({ user: e.target.value })} /></label>
+      <label><span className="small strong">{t.wsPc}</span><input className="text-in" value={s.pc} maxLength={15} placeholder={t.wsAuto} disabled={busy} onChange={(e) => set({ pc: e.target.value })} /></label>
+      <label><span className="small strong">{t.wsRegion}</span><select className="text-in" value={s.region} disabled={busy} onChange={(e) => set({ region: e.target.value })}>
+        <option value="">{t.wsAsk}</option>
+        {api.WIN_REGIONS.map((r) => <option key={r} value={r}>{regions.of(r.slice(3))} ({langs.of(r.slice(0, 2))})</option>)}
+      </select></label>
+      <label><span className="small strong">{t.wsEdition} <Help text={t.wsEdHelp} /></span><select className="text-in" value={s.edition} disabled={busy} onChange={(e) => set({ edition: e.target.value as api.WinSettings["edition"] })}>
+        <option value="">{t.wsAsk}</option><option value="home">Home</option><option value="pro">Pro</option>
+      </select></label>
+    </div>
+    {([[t.wsDuring, WIN_DURING], [t.wsAfter, WIN_AFTER]] as const).map(([title, keys]) => <div key={title} className="ws-group">
+      <span className="small strong">{title}</span>
+      <div className="ws-checks">{keys.map((k) => <label key={k} className="check"><input type="checkbox" checked={s[k] && !(k === "skipWifi" && !s.user.trim())} disabled={busy || (k === "skipWifi" && !s.user.trim())} onChange={(e) => set({ [k]: e.target.checked })} /><span>{winLabel(t)[k]}</span></label>)}</div>
+    </div>)}
+    {s.user.trim() && <p className="muted small">{t.wsPw}</p>}
+  </>;
+}
+
 /** Windows op maat: account, regio en privacy vooraf kiezen voor de Windows-ISO's op de stick. */
 function WindowsSetup({ disk, done }: { disk: UsbDisk; done: (msg: string) => void }) {
   const t = useT();
@@ -2359,7 +2416,7 @@ function WindowsSetup({ disk, done }: { disk: UsbDisk; done: (msg: string) => vo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api.winsetupGet(disk.id).then((r) => { setIsos(r.isos); setSaved(r.settings); setS(r.settings); }).catch((e) => { setIsos([]); setErr(String(e)); }); }, [disk.id]);
-  const same = (a: api.WinSettings, b: api.WinSettings) => JSON.stringify(a) === JSON.stringify(b);
+  const same = api.winSame;
   const on = !same(saved, api.WIN_EMPTY);
   const set = (p: Partial<api.WinSettings>) => { setErr(null); setS((o) => ({ ...o, ...p })); };
   async function save(next: api.WinSettings) {
@@ -2369,27 +2426,15 @@ function WindowsSetup({ disk, done }: { disk: UsbDisk; done: (msg: string) => vo
       const off = same(next, api.WIN_EMPTY);
       api.addLog({ stick: disk.name, action: "winsetup", detail: off ? "off" : "on" });
       setSaved(next); setS(next); done(off ? t.wsOff : t.wsOn);
-    } catch (e) { const m = String(e); setErr(({ WIN_USER: t.wsErrUser, WIN_PC: t.wsErrPc, WIN_SAME: t.wsErrSame } as Record<string, string>)[m] ?? m); }
+    } catch (e) { setErr(winErr(t, String(e))); }
     setBusy(false);
   }
-  const clean = { ...s, user: s.user.trim(), pc: s.pc.trim() };
-  const regions = new Intl.DisplayNames([t.locale], { type: "region" });
-  const langs = new Intl.DisplayNames([t.locale], { type: "language" });
+  const clean = api.winTrim(s);
   if (!isos) return <p className="muted small">…</p>;
   return <>
     <p className="muted small">{t.wsNote}</p>
     <p className="small">{isos.length ? <><strong>{t.wsFor}</strong> {isos.join(", ")}</> : t.wsNone}</p>
-    <div className="ws-grid">
-      <label><span className="small strong">{t.wsUser}</span><input className="text-in" value={s.user} maxLength={20} placeholder={t.wsAsk} disabled={busy} onChange={(e) => set({ user: e.target.value })} /></label>
-      <label><span className="small strong">{t.wsPc}</span><input className="text-in" value={s.pc} maxLength={15} placeholder={t.wsAuto} disabled={busy} onChange={(e) => set({ pc: e.target.value })} /></label>
-      <label><span className="small strong">{t.wsRegion}</span><select className="text-in" value={s.region} disabled={busy} onChange={(e) => set({ region: e.target.value })}>
-        <option value="">{t.wsAsk}</option>
-        {api.WIN_REGIONS.map((r) => <option key={r} value={r}>{regions.of(r.slice(3))} ({langs.of(r.slice(0, 2))})</option>)}
-      </select></label>
-    </div>
-    <label className="check"><input type="checkbox" checked={s.privacy} disabled={busy} onChange={(e) => set({ privacy: e.target.checked })} /><span>{t.wsPrivacy}</span></label>
-    <label className="check"><input type="checkbox" checked={s.noEncryption} disabled={busy} onChange={(e) => set({ noEncryption: e.target.checked })} /><span>{t.wsCrypt}</span></label>
-    {s.user.trim() && <p className="muted small">{t.wsPw}</p>}
+    <WinFields s={s} set={set} busy={busy} />
     <div className="choice-row">
       <button className="btn primary" disabled={busy || same(clean, saved)} onClick={() => save(clean)}>{busy ? t.wsBusy : t.wsSave}</button>
       {on && <button className="btn ghost" disabled={busy} onClick={() => save(api.WIN_EMPTY)}>{t.wsStop}</button>}
@@ -2471,10 +2516,10 @@ function InstallWatch({ items, disk, onClose }: { items: Item[]; disk?: UsbDisk;
         <h2>{done ? fill(stick === t.libChip ? t.libDone : t.addDone, { n: names, s: stick }) : fill(t.ipBusy, { n: names })}</h2>
         {!done && <>
           <div className="up-bar"><span style={{ width: `${pc(p)}%` }} /><em>{pc(p)}%</em></div>
-          <p className="muted small put-msg">{wait ? t.queued : mine?.msg ?? stick}</p>
+          <p className="muted small put-msg">{wait ? t.queued : mine?.msg ? netMsg(t, mine.msg) : stick}</p>
         </>}
         <div className="dialog-foot">
-          {!done && (wait ? <button className="btn ghost" onClick={() => dequeue(wait.key)}>{t.dlCancel}</button> : <StopBtn big />)}
+          {!done && (wait ? <button className="btn ghost" onClick={() => dequeue(wait.key)}>{t.dlCancel}</button> : <StopBtn big onStop={() => stopCatalog()} />)}
           <button className="btn primary" onClick={onClose}>{done ? t.nb.done : t.keepOn}</button>
         </div>
       </div>
@@ -2826,6 +2871,7 @@ function HealthResult({ res }: { res: HealthRes }) {
     {res.files && (res.files.some(api.isDamaged) ? <p className="warn">{fill(t.filesBad, { n: res.files.filter(api.isDamaged).length })}</p>
       : (res.files.some((f) => f.ok) || !res.files.length) && <p className="ok-text">{fill(t.filesOk, { n: res.files.filter((f) => f.ok).length })}</p>)}
     {res.files?.some((f) => f.unsure) && <p className="muted small">{fill(t.filesUnsure, { n: res.files.filter((f) => f.unsure).map((f) => f.name).join(", ") })}</p>}
+    {res.files?.some((f) => f.first) && <p className="muted small">{fill(t.filesFirst, { n: res.files.filter((f) => f.first).map((f) => f.name).join(", ") })}</p>}
     {res.files?.some(api.isDamaged) && <ul className="small">{res.files.filter(api.isDamaged).map((f) => <li key={f.name}>{f.name}</li>)}</ul>}
   </>;
 }
@@ -2860,7 +2906,7 @@ function HealthCheck({ disk }: { disk: UsbDisk }) {
 const newVer = (t: Strings, o: api.Outdated) => (o.oldVersion === o.newVersion ? t.newBuild : o.newVersion);
 
 /* ---------- Installeren vanuit de catalogus: loopt door als je wegklikt ---------- */
-type CatJob = { target: string; stick: string; ids: string[]; names: string; version: string; p: number; msg?: string; state: "busy" | "ok" | "error"; isUpdate: boolean; err?: string; seen?: boolean; doneAt?: number; lib?: boolean };
+type CatJob = { target: string; stick: string; ids: string[]; names: string; version: string; p: number; msg?: string; state: "busy" | "ok" | "error"; isUpdate: boolean; err?: string; seen?: boolean; doneAt?: number; lib?: boolean; /** hieruit geannuleerd */ out?: string[] };
 const LIB = "__library__";
 /** Windows 10/11 haalt Flashr zelf bij Microsoft op; andere items zonder vaste link openen de pagina van de maker. */
 const msWin = (i: Item) => i.id === "win10" || i.id === "win11";
@@ -2873,11 +2919,13 @@ function useCatJob() {
   return catJob;
 }
 /** Wachtrij: kies gerust meer terwijl er al iets installeert; het volgende start vanzelf. */
-type QJob = { key: number; names: string; ids: string[]; stick: string; run: () => Promise<void> };
+type Named = { id: string; name: string };
+type QJob = { key: number; names: string; ids: string[]; stick: string; list: Named[]; run: (ids: string[]) => Promise<void> };
 let catQueue: QJob[] = [];
 let qKey = 0;
-function enqueue(names: string, ids: string[], stick: string, run: () => Promise<void>) {
-  catQueue = [...catQueue, { key: ++qKey, names, ids, stick, run }];
+const namesOf = (list: Named[]) => list.map((i) => i.name).join(", ");
+function enqueue(list: Named[], stick: string, run: (ids: string[]) => Promise<void>) {
+  catQueue = [...catQueue, { key: ++qKey, names: namesOf(list), ids: list.map((i) => i.id), stick, list, run }];
   catPing();
   if (catJob?.state !== "busy") runNext();
 }
@@ -2885,25 +2933,48 @@ async function runNext() {
   const next = catQueue[0];
   if (!next) return;
   catQueue = catQueue.slice(1);
-  await next.run();
+  catStopped = false; catNow = next.list;
+  await next.run(next.ids);
   runNext();
 }
-function dequeue(key: number) { catQueue = catQueue.filter((q) => q.key !== key); catPing(); }
+/** Uit de wachtrij halen: alles wat samen gekozen is, of met `id` alleen dat systeem. */
+function dequeue(key: number, id?: string) {
+  catQueue = catQueue.flatMap((q) => {
+    if (q.key !== key) return [q];
+    const list = id ? q.list.filter((i) => i.id !== id) : [];
+    return list.length ? [{ ...q, list, ids: list.map((i) => i.id), names: namesOf(list) }] : [];
+  });
+  catPing();
+}
+/** Annuleren in de catalogus: alleen dit systeem, of de lopende taak (zonder `id`, of als er niets anders overblijft). De wachtrij gaat door. */
+let catStopped = false;
+let catNow: Named[] = [];
+function stopCatalog(id?: string) {
+  const j = catJob;
+  if (j?.state !== "busy") return;
+  const out = [...(j.out ?? []), ...(id ? [id] : j.ids)];
+  if (j.ids.every((x) => out.includes(x))) { catStopped = true; api.cancelDownloads("catalog").catch(() => {}); return; }
+  j.out = out; j.names = namesOf(catNow.filter((i) => !out.includes(i.id))); catPing();
+  api.cancelDownloads("catalog", id).catch(() => {});
+}
+/** Annuleren bij het maken van sticks: alle sticks van deze keer. */
+let wizStopped = false;
+function stopWizard() { wizStopped = true; api.cancelDownloads("wizard").catch(() => {}); }
+const isWaiting = (msg: string) => msg.includes("waiting for the internet");
+const netMsg = (t: Strings, msg: string) => (isWaiting(msg) ? t.netWait : msg);
 const queuedIds = () => new Set(catQueue.flatMap((q) => q.ids));
 function startInstall(catalog: Catalog, target: string, stick: string, ids: string[], isUpdate: boolean, useLib = false) {
-  const names = catalog.items.filter((i) => ids.includes(i.id)).map((i) => i.name).join(", ");
-  enqueue(names, ids, stick, () => runInstall(catalog, target, stick, ids, isUpdate, useLib));
+  enqueue(catalog.items.filter((i) => ids.includes(i.id)), stick, (now) => runInstall(catalog, target, stick, now, isUpdate, useLib));
 }
 /** Vooruit downloaden naar de offline map: zelfde wachtrij en balkje als installeren. */
 function startLibFetch(catalog: Catalog, ids: string[], folder: string) {
-  const list = catalog.items.filter((i) => ids.includes(i.id));
-  const names = list.map((i) => i.name).join(", ");
-  enqueue(names, ids, folder, async () => {
-    catJob = { target: LIB, stick: folder, ids, names, version: list[0]?.version ?? "", p: 0, state: "busy", isUpdate: false, lib: true };
+  enqueue(catalog.items.filter((i) => ids.includes(i.id)), folder, async (now) => {
+    const list = catalog.items.filter((i) => now.includes(i.id));
+    catJob = { target: LIB, stick: folder, ids: now, names: namesOf(list), version: list[0]?.version ?? "", p: 0, state: "busy", isUpdate: false, lib: true };
     catPing();
     try {
-      await api.libraryFetch(ids, (p) => { if (catJob) { catJob.p = p; catPing(); } });
-      catJob = { ...catJob!, p: 1, state: "ok", doneAt: Date.now() };
+      await api.libraryFetch(now, (p, msg) => { if (catJob) { catJob.p = p; catJob.msg = msg; catPing(); } });
+      catJob = { ...catJob!, names: namesOf(list.filter((i) => !catJob?.out?.includes(i.id))), p: 1, state: "ok", doneAt: Date.now() };
     } catch (e) { catJob = { ...catJob!, state: "error", err: String(e), doneAt: Date.now() }; }
     catPing();
   });
@@ -2912,26 +2983,27 @@ async function runInstall(catalog: Catalog, target: string, stick: string, ids: 
   const list = catalog.items.filter((i) => ids.includes(i.id));
   catJob = { target, stick, ids, names: list.map((i) => i.name).join(", "), version: list[0]?.version ?? "", p: 0, state: "busy", isUpdate };
   catPing();
-  let skipped = "", failed = "";
+  let skipped = "", failed = "", gone = "", leftOut = "";
   try {
     await api.startBuild(
-      { diskId: target, itemIds: ids, customIsos: [], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: useLib || offline() },
-      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catJob.msg = p.message; catPing(); } },
+      { diskId: target, itemIds: ids, customIsos: [], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, useLibrary: useLib || offline(), job: "catalog" },
+      (p) => { if (p.step === "skipped") skipped = p.message; if (p.step === "failed") failed = p.message; if (p.step === "offline") gone = p.message; if (p.step === "leftout") leftOut = p.message; if (catJob && p.step === "downloads" && p.state === "running") { catJob.p = Math.min(1, Math.max(catJob.p, p.progress)); catJob.msg = p.message; catPing(); } },
     );
     // Overgeslagen of afgekeurd: niet op de stick gezet, dus daar ook de oude versie laten staan
-    const missed = new Set([...skipped.split(", "), ...failed.split(", ")]);
+    const missed = new Set([skipped, failed, gone, leftOut].flatMap((x) => x.split(", ")));
     const placed = list.filter((i) => !missed.has(i.name));
     if (isUpdate) for (const i of placed) await api.removeOld(target, i.id);
     if (placed.length) api.addLog({ stick, action: isUpdate ? "update" : "add", detail: placed.map((i) => `${i.name} ${i.version}`).join(", ") });
     if (failed) throw new Error(`Verification failed for ${failed}: the download does not match the official checksum or is no longer available.`);
+    if (gone) throw new Error(`Connection lost: ${gone}`);
     if (skipped) throw new Error(`Checksum source not reachable: ${skipped}`);
-    catJob = { ...catJob!, p: 1, state: "ok", doneAt: Date.now() };
+    catJob = { ...catJob!, names: namesOf(placed), p: 1, state: "ok", doneAt: Date.now() };
   } catch (e) { catJob = { ...catJob!, state: "error", err: String(e), doneAt: Date.now() }; }
   catPing();
 }
 /** Windows naar de offline map: van Microsoft of een eigen ISO. */
 function startWinLibrary(item: Item, folder: string, fetch: (on: (p: number) => void) => Promise<unknown>) {
-  enqueue(item.name, [item.id], folder, async () => {
+  enqueue([item], folder, async () => {
     catJob = { target: LIB, stick: folder, ids: [item.id], names: item.name, version: item.version, p: 0, state: "busy", isUpdate: false, lib: true };
     catPing();
     try {
@@ -2943,15 +3015,16 @@ function startWinLibrary(item: Item, folder: string, fetch: (on: (p: number) => 
 }
 /** Windows: eerst de ISO bij Microsoft ophalen (0-80%), dan als eigen bestand op de stick zetten. */
 function startWinInstall(item: Item, target: string, stick: string, get: (on: (p: number) => void) => Promise<string>) {
-  enqueue(item.name, [item.id], stick, () => runWinInstall(item, target, stick, get));
+  enqueue([item], stick, () => runWinInstall(item, target, stick, get));
 }
 async function runWinInstall(item: Item, target: string, stick: string, get: (on: (p: number) => void) => Promise<string>) {
   catJob = { target, stick, ids: [item.id], names: item.name, version: item.version, p: 0, state: "busy", isUpdate: false };
   catPing();
   try {
     const path = await get((p) => { if (catJob) { catJob.p = p * 0.8; catPing(); } });
+    if (catStopped) throw new Error("Stopped by you.");
     await api.startBuild(
-      { diskId: target, itemIds: [], customIsos: [path], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0 },
+      { diskId: target, itemIds: [], customIsos: [path], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, job: "catalog" },
       (p) => { if (catJob && p.step === "custom" && p.state === "running") { catJob.p = 0.8 + p.progress * 0.2; catPing(); } },
     );
     api.addLog({ stick, action: "add", detail: `${item.name} (${baseName(path)})` });
@@ -3041,6 +3114,9 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
     const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", f); return () => document.removeEventListener("mousedown", f);
   }, [open]);
+  const [building, installing] = [build?.state === "busy", cj?.state === "busy"];
+  const line = (key: string, pill: React.ReactNode, onStop: (() => void) | false) => onStop ? <div key={key} className="task-line">{pill}<StopBtn onStop={onStop} /></div> : pill;
+  const stopCat = () => stopCatalog();
   const pills: React.ReactNode[] = []; const pcts: number[] = [];
   if (build) { pills.push(<BuildPill key="b" s={build} onOpen={() => { setOpen(false); go("wizard"); }} />); if (build.state === "busy") pcts.push(build.pct); }
   if (cj && (cj.state === "busy" || (!cj.seen && Date.now() - (cj.doneAt ?? 0) < 10_000))) { pills.push(<CatPill key="c" j={cj} onOpen={() => { setOpen(false); go("catalog"); }} />); if (cj.state === "busy") pcts.push(cj.p); }
@@ -3049,7 +3125,9 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
   const total = pills.length + queue.length;
   if (!total) return null;
   // Annuleren altijd rechtsboven zolang er gedownload of gekopieerd wordt
-  const stop = (build?.state === "busy" || cj?.state === "busy") ? <StopBtn /> : null;
+  // Lopen er twee, dan opent de knop de lijst: daar heeft elke taak een eigen Annuleren
+  const stop = building && installing ? <button className="hpill stop-btn" onClick={() => setOpen(true)}><Icon name="close" /><span>{t.dlCancel}</span></button>
+    : building || installing ? <StopBtn onStop={building ? stopWizard : stopCat} /> : null;
   // Eén taak en niets in de wachtrij: gewoon het balkje (op de wizard-pagina zie je de bouw al op de pagina zelf)
   if (pills.length === 1 && !queue.length) {
     if (build && page === "wizard") return stop;
@@ -3065,25 +3143,26 @@ function TaskStrip({ build, page, go, openHealth }: { build: BuildStatus; page: 
       </button>
       {open && <div className="task-pop">
         <strong className="task-pop-h">{t.qNow}</strong>
-        {pills}
+        {pills.map((p, i) => line(String(i), p, building && installing && (i === 0 ? stopWizard : i === 1 && stopCat)))}
         {queue.length > 0 && <>
           <strong className="task-pop-h">{t.qWait}</strong>
-          {queue.map((q) => <button key={q.key} className="hpill wait" onClick={() => { setOpen(false); go("catalog"); }} title={`${q.names} → ${q.stick}`}><Icon name="store" /><span>{q.names} → {q.stick}</span></button>)}
+          {queue.map((q) => <div key={q.key} className="task-line"><button className="hpill wait" onClick={() => { setOpen(false); go("catalog"); }} title={`${q.names} → ${q.stick}`}><Icon name="store" /><span>{q.names} → {q.stick}</span></button>
+            <button className="hpill stop-btn" title={t.cancel} aria-label={`${t.cancel}: ${q.names}`} onClick={() => dequeue(q.key)}><Icon name="close" /></button></div>)}
         </>}
       </div>}
     </div>{stop}</>
   );
 }
 
-/** Bezig in de catalogus: de knop loopt vol en stopt de taak. Eerste klik vraagt "Zeker?". */
-function StopGet({ p, big }: { p: number; big?: boolean }) {
+/** Bezig in de catalogus: de knop loopt vol en stopt dit systeem. Eerste klik vraagt "Zeker?". */
+function StopGet({ p, big, onStop }: { p: number; big?: boolean; onStop: () => void }) {
   const t = useT();
   const [armed, setArmed] = useState(false);
   const [sent, setSent] = useState(false);
   useEffect(() => { if (!armed) return; const id = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(id); }, [armed]);
   return (
     <button className={"get busy stop" + (big ? " big" : "") + (armed ? " armed" : "")} disabled={sent} title={`${pc(p)}% · ${t.dlCancelHint}`}
-      onClick={(e) => { e.stopPropagation(); if (!armed) { setArmed(true); return; } setSent(true); api.cancelDownloads().catch(() => {}); }}>
+      onClick={(e) => { e.stopPropagation(); if (!armed) { setArmed(true); return; } setSent(true); onStop(); }}>
       <span style={{ transform: `scaleX(${Math.min(1, p)})` }} /><Icon name="close" /><em>{sent ? t.dlStopping : armed ? t.dlCancelSure.split("?")[0] + "?" : t.dlCancel}</em>
     </button>
   );
@@ -3092,18 +3171,18 @@ function StopGet({ p, big }: { p: number; big?: boolean }) {
 /** In de wachtrij: een klik haalt hem er weer uit. */
 function QueuedGet({ id, big }: { id: string; big?: boolean }) {
   const t = useT();
-  return <button className={"get queued stop" + (big ? " big" : "")} title={t.cancel} onClick={(e) => { e.stopPropagation(); catQueue.filter((q) => q.ids.includes(id)).forEach((q) => dequeue(q.key)); }}><Icon name="close" /><em>{t.queued}</em></button>;
+  return <button className={"get queued stop" + (big ? " big" : "")} title={t.cancel} onClick={(e) => { e.stopPropagation(); catQueue.filter((q) => q.ids.includes(id)).forEach((q) => dequeue(q.key, id)); }}><Icon name="close" /><em>{t.queued}</em></button>;
 }
 
 /** Annuleren: eerste klik vraagt "Zeker?", tweede klik stopt (halve bestanden worden opgeruimd, de stick blijft bruikbaar). */
-function StopBtn({ big }: { big?: boolean }) {
+function StopBtn({ big, onStop }: { big?: boolean; onStop: () => void }) {
   const t = useT();
   const [armed, setArmed] = useState(false);
   const [sent, setSent] = useState(false);
   useEffect(() => { if (!armed) return; const id = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(id); }, [armed]);
   return (
     <button className={(big ? "btn ghost" : "hpill") + " stop-btn" + (armed ? " armed" : "")} disabled={sent} title={t.dlCancelHint}
-      onClick={(e) => { e.stopPropagation(); if (!armed) { setArmed(true); return; } setSent(true); api.cancelDownloads().catch(() => {}); }}>
+      onClick={(e) => { e.stopPropagation(); if (!armed) { setArmed(true); return; } setSent(true); onStop(); }}>
       <Icon name="close" /><span>{sent ? t.dlStopping : armed ? t.dlCancelSure : t.dlCancel}</span>
     </button>
   );
@@ -3152,7 +3231,7 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
     if (!dstDisk) return;
     setBusy(true); setErr(null); setProg({});
     try {
-      await api.startBuild({ diskId: dstDisk.id, itemIds: [], customIsos: [], mode: "fresh", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, cloneFrom: disk.id },
+      await api.startBuild({ diskId: dstDisk.id, itemIds: [], customIsos: [], mode: "fresh", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, cloneFrom: disk.id, job: "clone" },
         (p) => setProg((o) => ({ ...o, [p.step]: p })));
       api.addLog({ stick: dstDisk.name, action: "clone", detail: disk.name });
       done(fill(t.cloneDone, { a: disk.name, b: dstDisk.name })); setOpen(null);
@@ -3376,7 +3455,7 @@ function DropFlow({ paths, sticks, onClose }: { paths: string[]; sticks: UsbDisk
     if (!(await gate(stick.id, stick.name))) return;
     setPhase("busy");
     try {
-      await api.startBuild({ diskId: stick.id, itemIds: [], customIsos: files, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0 }, (p) => setProg((o) => ({ ...o, [p.step]: p })));
+      await api.startBuild({ diskId: stick.id, itemIds: [], customIsos: files, mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, job: "files" }, (p) => setProg((o) => ({ ...o, [p.step]: p })));
       api.addLog({ stick: stick.name, action: "files", detail: files.map(baseName).join(", ") });
       setPhase("done");
     } catch (e) { setErr(String(e)); setPhase("error"); }
@@ -3630,7 +3709,7 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
   const missing = offers.filter((o) => !o.present && !pr.hidden.includes(o.key) && o.source === "catalog");
   const preload = async () => {
     setPre(0);
-    try { await api.libraryFetch(missing.map((o) => o.key), (p) => setPre(p)); } catch (e) { setErr(String(e)); }
+    try { await api.libraryFetch(missing.map((o) => o.key), (p) => setPre(p), "netboot"); } catch (e) { setErr(String(e)); }
     setPre(null); loadOffers();
   };
   const fmtB = (b: number) => b >= 1_073_741_824 ? gb(b) : `${Math.round(b / 1_048_576)} MB`;

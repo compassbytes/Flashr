@@ -379,7 +379,7 @@ async fn fetch_win(app: AppHandle, n: usize, w: WinPick, name: String, offline: 
         let mut last = std::time::Instant::now();
         let p = crate::windl::download_with(&app, "", &w.product, &langs.session, &l.id, Some(&dir), |d, t| {
             if last.elapsed().as_millis() > 700 && t > 0 { last = std::time::Instant::now(); progress(n, d as f64 / t as f64); }
-        }).await?;
+        }, |_| {}).await?;
         Ok(PathBuf::from(p))
     }.await;
     fetched(&app, n, &name, offline, r);

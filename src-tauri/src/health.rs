@@ -139,6 +139,7 @@ fn run(app: AppHandle, dir: PathBuf, blocks: u64) -> Result<CapResult, String> {
 pub async fn sha256_direct(path: &Path, mut on_p: impl FnMut(f64) + Send + 'static) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let p = path.to_path_buf();
+    let job = crate::job::current();
     tauri::async_runtime::spawn_blocking(move || {
         // Eerst alles wat nog in de schrijfcache staat echt naar de stick sturen
         if let Ok(w) = std::fs::OpenOptions::new().write(true).open(&p) { let _ = w.sync_all(); }
@@ -148,7 +149,7 @@ pub async fn sha256_direct(path: &Path, mut on_p: impl FnMut(f64) + Send + 'stat
         let mut h = Sha256::new();
         let mut done = 0u64;
         loop {
-            if crate::util::stopped() { return Err(crate::util::STOPPED.to_string()); }
+            job.check()?;
             let n = read_full(&mut f, buf.buf()).map_err(|e| format!("Read failed: {e}"))?;
             if n == 0 { break; }
             h.update(&buf.buf()[..n]);

@@ -121,14 +121,28 @@ static WIN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Laatst opgehaalde ISO per taal (sku), zodat een tweede stick hem uit de cache neemt.
 static WIN_DONE: std::sync::Mutex<Vec<(String, std::path::PathBuf)>> = std::sync::Mutex::new(Vec::new());
 
-async fn link(c: &reqwest::Client, product: &str, session: &str, sku: &str) -> Result<String, String> {
+async fn link(c: &reqwest::Client, product: &str, session: &str, sku: &str, on_note: &mut impl FnMut(String)) -> Result<String, String> {
     let mut last = BLOCKED.to_string();
-    // Microsoft weigert soms even; twee keer opnieuw proberen met wachttijd
-    for wait in [0u64, 5, 15] {
-        if wait > 0 { tokio::time::sleep(std::time::Duration::from_secs(wait)).await; }
+    let job = crate::job::current();
+    let mut patience = crate::job::Patience::default();
+    // Microsoft weigert soms even; twee keer opnieuw proberen met wachttijd. Is de verbinding weg, dan wachten tot die terug is
+    let mut waits = [0u64, 5, 15].into_iter();
+    let mut offline = false;
+    loop {
+        if !std::mem::take(&mut offline) {
+            let Some(wait) = waits.next() else { break };
+            job.sleep(std::time::Duration::from_secs(wait)).await?;
+        }
         let res = c.get(format!("https://www.microsoft.com/software-download-connector/api/GetProductDownloadLinksBySku?profile={PROFILE}&productEditionId=undefined&SKU={sku}&friendlyFileName=undefined&Locale=en-US&sessionID={session}"))
             .header("Referer", referer(product)).send().await;
-        let body = match res { Ok(r) => r.text().await.unwrap_or_default(), Err(e) => { last = format!("Could not reach microsoft.com ({e})."); continue } };
+        let body = match res { Ok(r) => r.text().await.unwrap_or_default(), Err(e) => {
+            on_note(crate::util::WAITING.into());
+            patience.wait(&job, format!("Could not reach microsoft.com ({e}).")).await?;
+            on_note(String::new());
+            offline = true;
+            continue;
+        } };
+        patience.reset(&job);
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) else {
             last = format!("{BLOCKED} Details: unexpected answer: {}", body.chars().take(160).collect::<String>());
             continue;
@@ -144,7 +158,6 @@ async fn link(c: &reqwest::Client, product: &str, session: &str, sku: &str) -> R
 }
 
 pub async fn download(app: AppHandle, disk_id: &str, product: &str, session: &str, sku: &str, to_library: bool) -> Result<String, String> {
-    crate::util::STOP.store(false, std::sync::atomic::Ordering::Relaxed);
     let a2 = app.clone();
     let mut last = std::time::Instant::now();
     let lib = if to_library { Some(crate::builder::library_dir(&app)?) } else { None };
@@ -153,12 +166,12 @@ pub async fn download(app: AppHandle, disk_id: &str, product: &str, session: &st
             last = std::time::Instant::now();
             let _ = a2.emit("win-progress", serde_json::json!({ "done": d, "total": t }));
         }
-    }).await
+    }, |_| {}).await
 }
 
 /// Zelfde download, met eigen voortgang (gebruikt tijdens het maken van een stick).
 /// `to_dir`: map op de stick om direct naartoe te downloaden (scheelt een tweede kopie); None = cachemap op de pc.
-pub async fn download_with(app: &AppHandle, disk_id: &str, product: &str, session: &str, sku: &str, to_dir: Option<&std::path::Path>, mut on_p: impl FnMut(u64, u64)) -> Result<String, String> {
+pub async fn download_with(app: &AppHandle, disk_id: &str, product: &str, session: &str, sku: &str, to_dir: Option<&std::path::Path>, mut on_p: impl FnMut(u64, u64), mut on_note: impl FnMut(String)) -> Result<String, String> {
     let _one = WIN_LOCK.lock().await;
     if to_dir.is_none() { if let Some(p) = WIN_DONE.lock().unwrap().iter().find(|(s, p)| s == sku && p.exists()).map(|(_, p)| p.clone()) {
         on_p(1, 1);
@@ -166,7 +179,7 @@ pub async fn download_with(app: &AppHandle, disk_id: &str, product: &str, sessio
     }
     }
     let c = client()?;
-    let uri = link(&c, product, session, sku).await?;
+    let uri = link(&c, product, session, sku, &mut on_note).await?;
     // Alleen https van Microsoft zelf
     let host = uri.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default().to_lowercase();
     if !(host == "microsoft.com" || host.ends_with(".microsoft.com")) {
@@ -191,7 +204,7 @@ pub async fn download_with(app: &AppHandle, disk_id: &str, product: &str, sessio
     }
     // Ruimtecheck vooraf (een Windows-ISO is ongeveer 7 GB)
     if let Some(d) = dest.parent() { crate::util::ensure_room(d, 7_000_000_000).await?; }
-    crate::util::download_verified(&uri, "", &dest, &mut on_p).await?;
+    crate::util::download_verified_noted(&uri, "", &dest, &mut on_p, &mut on_note).await?;
     if to_dir.is_none() { WIN_DONE.lock().unwrap().push((sku.to_string(), dest.clone())); }
     Ok(dest.to_string_lossy().to_string())
 }

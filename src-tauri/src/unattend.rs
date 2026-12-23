@@ -20,6 +20,19 @@ pub struct Settings {
     pub privacy: bool,
     /// Automatische apparaatversleuteling niet aanzetten.
     pub no_encryption: bool,
+    /// "home" of "pro"; leeg = Windows vraagt het zelf (of leest het uit de pc).
+    pub edition: String,
+    /// Netwerkvraag overslaan (alleen samen met een lokaal account).
+    pub skip_wifi: bool,
+    /// Tips, reclame en webresultaten in Start en Zoeken uit.
+    pub no_ads: bool,
+    /// Voorgeïnstalleerde extra apps weglaten.
+    pub fewer_apps: bool,
+    pub show_ext: bool,
+    pub dark: bool,
+    pub taskbar_left: bool,
+    pub classic_menu: bool,
+    pub no_fast_start: bool,
 }
 
 impl Settings {
@@ -41,6 +54,9 @@ const REGIONS: [(&str, &str, &str); 12] = [
     ("en-IE", "1809:00001809", "GMT Standard Time"),
     ("en-US", "0409:00000409", ""),
 ];
+
+/// Algemene installatiesleutels van Microsoft: kiezen alleen de editie en activeren niets.
+const EDITIONS: [(&str, &str); 2] = [("home", "YTMG3-N6DKC-DKB77-7M9GH-8HVX7"), ("pro", "VK7JG-NPHTM-C97JM-9MPGT-3V66T")];
 
 /// Taal in de bestandsnaam van Microsoft (Win11_25H2_Dutch_x64.iso). Langere namen eerst.
 const LANGS: [(&str, &str); 38] = [
@@ -84,6 +100,7 @@ pub fn validate(s: &Settings) -> Result<(), String> {
         if p.eq_ignore_ascii_case(u) { return Err("WIN_SAME".into()); }
     }
     if !s.region.is_empty() && !REGIONS.iter().any(|r| r.0 == s.region) { return Err("Unknown region.".into()); }
+    if !s.edition.is_empty() && !EDITIONS.iter().any(|e| e.0 == s.edition) { return Err("Unknown edition.".into()); }
     Ok(())
 }
 
@@ -91,16 +108,54 @@ fn component(name: &str, body: &str) -> String {
     format!("    <component name=\"{name}\" processorArchitecture=\"amd64\" publicKeyToken=\"31bf3856ad364e35\" language=\"neutral\" versionScope=\"nonSxS\">\n{body}    </component>\n")
 }
 
+fn reg(key: &str, name: &str, value: u8) -> String { format!("reg add \"{key}\" /v {name} /t REG_DWORD /d {value} /f") }
+
+/// Opdrachten voor de hele pc, tijdens de installatie. Windows staat hier hooguit 259 tekens per opdracht toe.
+fn machine_commands(s: &Settings) -> Vec<String> {
+    let mut c = vec![];
+    if s.no_ads { c.push(reg("HKLM\\Software\\Policies\\Microsoft\\Windows\\CloudContent", "DisableWindowsConsumerFeatures", 1)); }
+    if s.no_fast_start { c.push(reg("HKLM\\System\\CurrentControlSet\\Control\\Session Manager\\Power", "HiberbootEnabled", 0)); }
+    if s.fewer_apps {
+        c.push("powershell.exe -NoProfile -NonInteractive -Command \"Get-AppxProvisionedPackage -Online | ? DisplayName -match 'BingNews|BingWeather|Solitaire|Clipchamp|OfficeHub|FeedbackHub|MicrosoftTeams|MSTeams' | Remove-AppxProvisionedPackage -Online\"".into());
+    }
+    c
+}
+
+/// Opdrachten voor de eerste gebruiker, bij de eerste aanmelding.
+fn user_commands(s: &Settings) -> Vec<String> {
+    const CV: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion";
+    let mut c = vec![];
+    if !s.user.is_empty() {
+        c.push(format!("net user \"{}\" /logonpasswordchg:yes", s.user));
+        c.push("net accounts /maxpwage:unlimited".into());
+    }
+    if s.no_ads {
+        c.push(reg(&format!("{CV}\\ContentDeliveryManager"), "SystemPaneSuggestionsEnabled", 0));
+        c.push(reg(&format!("{CV}\\Search"), "BingSearchEnabled", 0));
+    }
+    if s.show_ext { c.push(reg(&format!("{CV}\\Explorer\\Advanced"), "HideFileExt", 0)); }
+    if s.taskbar_left { c.push(reg(&format!("{CV}\\Explorer\\Advanced"), "TaskbarAl", 0)); }
+    if s.dark { for n in ["AppsUseLightTheme", "SystemUsesLightTheme"] { c.push(reg(&format!("{CV}\\Themes\\Personalize"), n, 0)); } }
+    if s.classic_menu { c.push("reg add \"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32\" /ve /t REG_SZ /d \"\" /f".into()); }
+    c
+}
+
 /// Antwoordbestand voor één ISO. De namen zijn vooraf gecontroleerd, dus hoeven niet ge-escaped te worden.
 pub fn xml(s: &Settings, lang: Option<&str>) -> String {
     let mut x = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<unattend xmlns=\"urn:schemas-microsoft-com:unattend\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\n");
     // Zonder (leeg) sleutelveld stopt Setup. Geen schijfindeling: die keuze blijft op het scherm staan.
+    let key = EDITIONS.iter().find(|e| e.0 == s.edition).map(|e| format!("<Key>{}</Key>", e.1)).unwrap_or("<Key />".into());
     x += "  <settings pass=\"windowsPE\">\n";
-    x += &component("Microsoft-Windows-Setup", "      <UserData>\n        <ProductKey>\n          <Key />\n        </ProductKey>\n        <AcceptEula>true</AcceptEula>\n      </UserData>\n");
+    x += &component("Microsoft-Windows-Setup", &format!("      <UserData>\n        <ProductKey>\n          {key}\n        </ProductKey>\n        <AcceptEula>true</AcceptEula>\n      </UserData>\n"));
     x += "  </settings>\n";
-    if !s.pc.is_empty() {
+    let machine = machine_commands(s);
+    if !s.pc.is_empty() || !machine.is_empty() {
         x += "  <settings pass=\"specialize\">\n";
-        x += &component("Microsoft-Windows-Shell-Setup", &format!("      <ComputerName>{}</ComputerName>\n", s.pc));
+        if !s.pc.is_empty() { x += &component("Microsoft-Windows-Shell-Setup", &format!("      <ComputerName>{}</ComputerName>\n", s.pc)); }
+        if !machine.is_empty() {
+            let run: String = machine.iter().enumerate().map(|(i, c)| format!("        <RunSynchronousCommand wcm:action=\"add\">\n          <Order>{}</Order>\n          <Path>{c}</Path>\n        </RunSynchronousCommand>\n", i + 1)).collect();
+            x += &component("Microsoft-Windows-Deployment", &format!("      <RunSynchronous>\n{run}      </RunSynchronous>\n"));
+        }
         x += "  </settings>\n";
     }
     let mut oobe = String::new();
@@ -114,6 +169,7 @@ pub fn xml(s: &Settings, lang: Option<&str>) -> String {
     if s.privacy || !s.user.is_empty() {
         shell += "      <OOBE>\n        <HideEULAPage>true</HideEULAPage>\n";
         if !s.user.is_empty() { shell += "        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>\n"; }
+        if !s.user.is_empty() && s.skip_wifi { shell += "        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>\n"; }
         if s.privacy { shell += "        <ProtectYourPC>3</ProtectYourPC>\n"; }
         shell += "      </OOBE>\n";
     }
@@ -122,8 +178,11 @@ pub fn xml(s: &Settings, lang: Option<&str>) -> String {
         // Leeg wachtwoord; Windows laat bij de eerste aanmelding een eigen wachtwoord kiezen.
         let u = &s.user;
         shell += &format!("      <UserAccounts>\n        <LocalAccounts>\n          <LocalAccount wcm:action=\"add\">\n            <Name>{u}</Name>\n            <DisplayName>{u}</DisplayName>\n            <Group>Administrators</Group>\n            <Password>\n              <Value></Value>\n              <PlainText>true</PlainText>\n            </Password>\n          </LocalAccount>\n        </LocalAccounts>\n      </UserAccounts>\n");
+    }
+    let first = user_commands(s);
+    if !first.is_empty() {
         shell += "      <FirstLogonCommands>\n";
-        for (i, c) in [format!("net user \"{u}\" /logonpasswordchg:yes"), "net accounts /maxpwage:unlimited".to_string()].iter().enumerate() {
+        for (i, c) in first.iter().enumerate() {
             shell += &format!("        <SynchronousCommand wcm:action=\"add\">\n          <Order>{}</Order>\n          <CommandLine>{c}</CommandLine>\n        </SynchronousCommand>\n", i + 1);
         }
         shell += "      </FirstLogonCommands>\n";
@@ -191,7 +250,7 @@ pub fn config_entries(root: &Path) -> Result<Vec<serde_json::Value>, String> {
 mod tests {
     use super::*;
 
-    fn full() -> Settings { Settings { user: "José".into(), pc: "Werkplek-1".into(), region: "nl-NL".into(), privacy: true, no_encryption: true } }
+    fn full() -> Settings { Settings { user: "José".into(), pc: "Werkplek-1".into(), region: "nl-NL".into(), privacy: true, no_encryption: true, edition: "pro".into(), skip_wifi: true, no_ads: true, fewer_apps: true, show_ext: true, dark: true, taskbar_left: true, classic_menu: true, no_fast_start: true } }
 
     #[test]
     fn picks_only_supported_isos() {
@@ -213,6 +272,10 @@ mod tests {
     #[test]
     fn never_touches_the_disk_choice() {
         let x = xml(&full(), Some("nl-NL"));
+        // Windows weigert langere opdrachten in deze fase; & en < zouden het bestand breken
+        for c in machine_commands(&full()) { assert!(c.len() <= 259, "{}", c.len()); }
+        for c in machine_commands(&full()).iter().chain(&user_commands(&full())) { assert!(!c.contains(['&', '<']) && c.is_ascii() == !c.contains("José")); }
+        assert!(xml(&Settings { skip_wifi: true, privacy: true, ..Default::default() }, None).matches("HideWireless").count() == 0);
         assert!(!x.contains("DiskConfiguration") && !x.contains("InstallTo") && !x.contains("$$"));
         assert!(x.contains("<ComputerName>Werkplek-1<") && x.contains("<UILanguage>nl-NL<") && x.contains("<Name>José<"));
         if let Ok(d) = std::env::var("FLASHR_XML_OUT") {
