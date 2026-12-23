@@ -405,14 +405,9 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
                     return Err(fail(&mut r, "custom", format!("{name} was damaged on this PC after downloading. Flashr removed it; please try again.")));
                 }
             }
-            // Altijd teruglezen van de stick (buiten de cache om) en vergelijken
-            r.send("custom", "running", (i as f64 + 1.0) / n as f64, format!("Checking {name} on the stick (SHA-256)"));
-            let got = crate::health::sha256_direct(&dest, |_| {}).await.map_err(|e| fail(&mut r, "custom", e))?;
-            if !got.eq_ignore_ascii_case(&src_sha) {
-                let _ = std::fs::remove_file(&dest);
-                return Err(fail(&mut r, "custom", format!("{name} did not arrive intact on the stick (read-back check failed). The stick may be faulty; try another stick or USB port.")));
-            }
-            stamp_own(&root, OwnSum::of(&dest, got));
+            r.send("custom", "running", (i as f64 + 1.0) / n as f64, format!("{name} · finishing the write"));
+            settle(src, &dest).await.map_err(|e| fail(&mut r, "custom", e))?;
+            stamp_own(&root, OwnSum::of(&dest, src_sha.clone()));
             // Windows uit de catalogus (tijdelijk op de pc): offline modus aan = naar de offline map, uit = weg
             if src.starts_with(cache.join("windows")) {
                 if req.use_library {
@@ -618,10 +613,11 @@ impl Drop for Stager {
     }
 }
 
-/// Kopieert van de pc naar de stick, controleert de bron onderweg en leest daarna de stick terug (SHA-256).
+/// Kopieert van de pc naar de stick en controleert onderweg wat er van de pc komt (SHA-256). De stick zelf wordt niet
+/// teruggelezen (keuze: veel sneller); de gezondheidscheck kan dat later alsnog, met hetzelfde controlegetal.
 async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, name: &str, own_src: bool, bar: impl Fn(f64) -> f64) -> Result<String, String> {
     let src_sha = {
-        let mut cb = |d: u64, t: u64| r.send("downloads", "running", bar(0.85 * d as f64 / t.max(1) as f64), format!("{name} · PC → stick · {} of {} GB", gb(d), gb(t)));
+        let mut cb = |d: u64, t: u64| r.send("downloads", "running", bar(0.98 * d as f64 / t.max(1) as f64), format!("{name} · PC → stick · {} of {} GB", gb(d), gb(t)));
         crate::util::copy_hashed(src, dest, &mut cb).await?
     };
     if !want.is_empty() && !src_sha.eq_ignore_ascii_case(want) {
@@ -629,31 +625,20 @@ async fn put_on_stick(r: &mut Reporter, src: &Path, dest: &Path, want: &str, nam
         if own_src { rm_staged(src); let _ = std::fs::remove_file(src.with_file_name(format!("{}.sha256", src.file_name().unwrap_or_default().to_string_lossy()))); }
         return Err(format!("{name} was damaged on this PC after downloading. Flashr removed it; please try again."));
     }
-    let want = if want.is_empty() { src_sha } else { want.to_string() };
-    r.send("downloads", "running", bar(0.85), format!("Checking {name} on the stick (SHA-256) · finishing the write"));
-    let (tx, mut rx) = tokio::sync::watch::channel(0f64);
-    let fut = crate::health::sha256_direct(dest, move |f| { let _ = tx.send(f); });
-    tokio::pin!(fut);
-    let started = std::time::Instant::now();
-    let res = loop {
-        tokio::select! {
-            res = &mut fut => break res.inspect_err(|_| { let _ = std::fs::remove_file(dest); }),
-            ch = rx.changed() => {
-                if ch.is_err() { break (&mut fut).await; }
-                let f = *rx.borrow();
-                let secs = started.elapsed().as_secs_f64();
-                let left = if f > 0.02 { secs / f * (1.0 - f) } else { 0.0 };
-                let eta = if left <= 0.0 { String::new() } else if left < 90.0 { format!(" · about {} s left", left.round() as u64) } else { format!(" · about {} min left", (left / 60.0).round() as u64) };
-                r.send("downloads", "running", bar(0.85 + 0.15 * f), format!("Checking {name} on the stick (SHA-256) · {}%{eta}", (f * 100.0).round() as u64));
-            }
-        }
+    r.send("downloads", "running", bar(0.98), format!("{name} · finishing the write"));
+    settle(src, dest).await?;
+    Ok(src_sha)
+}
+
+/// Wacht tot alles echt naar de stick geschreven is en even groot is als de bron. Pas daarna mag de kopie op de pc weg.
+async fn settle(src: &Path, dest: &Path) -> Result<(), String> {
+    let run = async {
+        tokio::fs::OpenOptions::new().write(true).open(dest).await?.sync_all().await?;
+        Ok::<_, std::io::Error>(tokio::fs::metadata(dest).await?.len() == tokio::fs::metadata(src).await?.len())
     };
-    let got = res?;
-    if !got.eq_ignore_ascii_case(&want) {
-        let _ = std::fs::remove_file(dest);
-        return Err(format!("{name} did not arrive intact on the stick (read-back check failed). Try again, or try another stick or USB port."));
-    }
-    Ok(got)
+    let bad = match run.await { Ok(true) => return Ok(()), Ok(false) => "the file on the stick is incomplete".to_string(), Err(e) => e.to_string() };
+    let _ = std::fs::remove_file(dest);
+    Err(format!("Write failed: {bad}. Try again, or try another stick or USB port."))
 }
 
 fn fail(r: &mut Reporter, step: &'static str, e: String) -> String {
@@ -1709,6 +1694,21 @@ mod update_tests {
     fn put(root: &Path, i: &catalog::Item) { let p = i.path_on(root); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, b"x").unwrap(); }
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[tokio::test]
+    async fn settles_only_when_complete() {
+        let d = std::env::temp_dir().join(format!("flashr-settle-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (src, dest) = (d.join("pc.iso"), d.join("stick.iso"));
+        std::fs::write(&src, b"12345678").unwrap();
+        std::fs::write(&dest, b"12345678").unwrap();
+        assert!(settle(&src, &dest).await.is_ok() && dest.exists());
+        // Afgekapt op de stick: weg ermee, en de kopie op de pc blijft
+        std::fs::write(&dest, b"1234").unwrap();
+        assert!(settle(&src, &dest).await.unwrap_err().starts_with("Write failed") && !dest.exists() && src.exists());
+        assert!(settle(&src, &dest).await.is_err(), "niets op de stick");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn same_name() {

@@ -1,20 +1,32 @@
 {
   "en": [
-    "Removing or changing the Backup password now asks for the current password first, even when Backup is unlocked."
+    "Removing or changing the Backup password now asks for the current password first, even when Backup is unlocked.",
+    "Click a running task, in Tasks or in the catalog, to see its progress window again.",
+    "Installing is faster: files are checked on your PC, and no longer read back from the stick afterwards."
   ],
   "nl": [
-    "Het Backup-wachtwoord verwijderen of wijzigen vraagt nu eerst om het huidige wachtwoord, ook als Backup ontgrendeld is."
+    "Het Backup-wachtwoord verwijderen of wijzigen vraagt nu eerst om het huidige wachtwoord, ook als Backup ontgrendeld is.",
+    "Klik op een lopende taak, bij Taken of in de catalogus, en je ziet het voortgangsvenster weer.",
+    "Installeren gaat sneller: bestanden worden op je pc gecontroleerd en daarna niet meer teruggelezen van de stick."
   ],
   "de": [
-    "Zum Entfernen oder Ändern des Backup-Passworts brauchst du jetzt erst das aktuelle Passwort, auch wenn Backup entsperrt ist."
+    "Zum Entfernen oder Ändern des Backup-Passworts brauchst du jetzt erst das aktuelle Passwort, auch wenn Backup entsperrt ist.",
+    "Klicke auf eine laufende Aufgabe, oben oder im Katalog, um das Fortschrittsfenster wieder zu sehen.",
+    "Installieren geht schneller: Dateien werden auf deinem PC geprüft und danach nicht mehr vom Stick zurückgelesen."
   ],
   "fr": [
-    "Supprimer ou changer le mot de passe de Backup demande d'abord le mot de passe actuel, même si Backup est déverrouillé."
+    "Supprimer ou changer le mot de passe de Backup demande d'abord le mot de passe actuel, même si Backup est déverrouillé.",
+    "Cliquez sur une tâche en cours, dans Tâches ou le catalogue, pour revoir sa fenêtre de progression.",
+    "Installation plus rapide : les fichiers sont vérifiés sur votre PC et ne sont plus relus depuis la clé USB."
   ],
   "es": [
-    "Quitar o cambiar la contraseña de Backup pide primero la contraseña actual, aunque Backup esté desbloqueado."
+    "Quitar o cambiar la contraseña de Backup pide primero la contraseña actual, aunque Backup esté desbloqueado.",
+    "Haz clic en una tarea en curso, en Tareas o en el catálogo, para volver a ver su ventana de progreso.",
+    "Instalar es más rápido: los archivos se comprueban en tu PC y ya no se releen desde el USB."
   ],
   "it": [
-    "Rimuovere o cambiare la password di Backup richiede prima la password attuale, anche se Backup è sbloccato."
+    "Rimuovere o cambiare la password di Backup richiede prima la password attuale, anche se Backup è sbloccato.",
+    "Clicca su un'attività in corso, in Attività o nel catalogo, per rivedere la finestra di avanzamento.",
+    "Installare è più veloce: i file vengono controllati sul PC e non più riletti dalla chiavetta."
   ]
 }
