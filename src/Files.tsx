@@ -85,7 +85,7 @@ function Explorer({ places, drives, pick, start, tools, blank, top, onPath, tick
                   <Thumb e={n} tick={tick} />
                   <span className="fx-name" title={n.name}>{n.name}</span>
                   <span className="fx-date">{day(n.date)}</span>
-                  <span className="fx-size">{!n.dir ? gb(n.size) : n.count != null ? fill(tx.items, { n: n.count }) : ""}</span>
+                  <span className="fx-size">{!n.dir ? gb(n.size) : n.count != null ? n.count === 1 ? tx.item1 : fill(tx.items, { n: n.count }) : ""}</span>
                 </button>
                 {!off && !(pick.can && n.dir) && <button className={"fx-tick" + (on ? " on" : part ? " part" : "")} role="checkbox" aria-checked={on ? true : part ? "mixed" : false} aria-label={`${tx.choose}: ${n.name}`} disabled={covered} onClick={() => pick.toggle(n)}>{on ? <Icon name="check" /> : part ? <i /> : null}</button>}
               </div>
@@ -471,7 +471,7 @@ export function BackupPage() {
               tools={<>{tree.length > 1 && <button className="btn small" disabled={!!mineRun} onClick={() => setOrder(true)}><Glyph name="tree" /> {tx.arrange}</button>}<button className="btn small" disabled={!!mineRun} onClick={() => setEdit("new")}><Icon name="plus" /> {tx.newDir}</button></>}
               top={<>
                 {edit === "new" && <NameIn go={(n) => change(() => fs.mkdir(target, at, n))} stop={() => setEdit(null)} />}
-                {loose.length > 0 && !mineRun && <div className="fx-advice"><Icon name="sparkle" /><span className="grow">{fill(tx.loose, { n: loose.length })}</span><button className="btn small" onClick={tidy}>{tx.tidy}</button></div>}
+                {loose.length > 0 && !mineRun && <div className="fx-advice"><Icon name="sparkle" /><span className="grow">{loose.length === 1 ? tx.loose1 : fill(tx.loose, { n: loose.length })}</span><button className="btn small" onClick={tidy}>{tx.tidy}</button></div>}
                 {tips.length > 0 && !mineRun && <div className="fx-tips"><small>{tx.handy}</small>{tips.map((x) => <button key={x} className="fx-tip" onClick={() => change(() => fs.mkdir(target, at, x))}><Icon name="plus" />{x}</button>)}</div>}
               </>} />}
         <aside className="fx-card">

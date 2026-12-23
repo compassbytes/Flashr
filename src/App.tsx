@@ -16,6 +16,7 @@ import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
 import * as api from "./api";
+import { Select } from "./Select";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
@@ -975,9 +976,9 @@ function CompareSticks({ sticks, catalog, onClose }: { sticks: UsbDisk[]; catalo
   };
   const same = rows.filter((i) => ia?.items.includes(i.id) && ib?.items.includes(i.id) && !ia.old.some((q) => q.id === i.id) && !ib.old.some((q) => q.id === i.id)).length;
   const Pick = ({ v, set, other }: { v: string; set: (x: string) => void; other: string }) => (
-    <select className="text-in cmp-pick" value={v} onChange={(e) => set(e.target.value)}>
+    <Select className="text-in cmp-pick" value={v} onChange={set}>
       {sticks.filter((s) => s.id !== other).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-    </select>
+    </Select>
   );
   return (
     <Overlay>
@@ -2978,9 +2979,9 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
         {err && <><ErrorNote err={err} /><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button className="btn" onClick={() => { setErr(null); setTries((n) => n + 1); }}><Icon name="refresh" /> {t.tryAgain}</button><button className="btn" onClick={() => item.manual && api.openLink(item.manual)}>{t.msPage}</button></div></>}
         {data && <>
           <label className="small strong">{t.winLang}</label>
-          <select className="text-in" value={sku} onChange={(e) => setSku(e.target.value)}>
+          <Select className="text-in" value={sku} onChange={(v) => setSku(v)}>
             {data.langs.map((l) => <option key={l.id} value={l.id}>{(l.label || l.language) + (onStick(l.language) ? ` (${lib ? t.libHave.toLowerCase() : t.winHave})` : "")}</option>)}
-          </select>
+          </Select>
           {!lib && data.langs.some((l) => l.id === sku && onStick(l.language)) && <p className="small warn">{fill(t.winAlready, { s: stick })}</p>}
           {queued && <p className="small warn">{t.winQueued}</p>}
           <p className="muted small">{t.winNote}</p>
@@ -3432,7 +3433,7 @@ function LogPage() {
       {log.length > 0 && <div className="h-filter">
         <div className="seg">{[["all", t.catAll], ["sticks", t.lgTypes], ["apps", t.lgApps], ["tools", t.lgTools]].map(([k, l]) => <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l} <small>{count(k)}</small></button>)}</div>
         <span className="grow" />
-        <select value={stick} onChange={(e) => setStick(e.target.value)} aria-label={t.lgAll}><option value="">{t.lgAll}</option>{[...new Set(log.map((e) => e.stick))].map((x) => <option key={x}>{x}</option>)}</select>
+        <Select value={stick} onChange={(v) => setStick(v)} label={t.lgAll}><option value="">{t.lgAll}</option>{[...new Set(log.map((e) => e.stick))].map((x) => <option key={x}>{x}</option>)}</Select>
         <label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.lgSearch} /></label>
       </div>}
       {log.length === 0 && <div className="card empty with-fy"><Flashy mood="think" size={70} />{t.logEmpty}</div>}
@@ -3719,11 +3720,11 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
               <input className="nb-nick" placeholder={n.nickPh} value={names[c.ip] ?? ""} onChange={(e) => setName(c.ip, e.target.value)} />
               <span className="muted small">{c.ip} · {blocked ? n.isBlocked : c.name ? `${c.name}${c.file ? ` · ${c.file}` : ""}` : n.cMenu}</span>
             </div>
-            <select className="nb-fixed" title={n.fixedTip} value={pr.autos[c.ip] ?? ""} onChange={(e) => { const a = { ...pr.autos }; if (e.target.value) a[c.ip] = e.target.value; else delete a[c.ip]; set({ autos: a }); }}>
+            <Select className="nb-fixed" title={n.fixedTip} value={pr.autos[c.ip] ?? ""} onChange={(v) => { const a = { ...pr.autos }; if (v) a[c.ip] = v; else delete a[c.ip]; set({ autos: a }); }}>
               <option value="">{n.fixed}: {n.fixedNone}</option>
-              {st.items.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select>
-            <select className="nb-fixed" title={n.mStyleTip} value={pr.styles?.[c.ip] ?? ""} onChange={(e) => { const a = { ...(pr.styles ?? {}) }; if (e.target.value) a[c.ip] = e.target.value; else delete a[c.ip]; set({ styles: a }); }}>
-              <option value="">{n.mStyle}: {n.mAuto}</option><option value="gfx">{n.mStyle}: {n.mGfx}</option><option value="text">{n.mStyle}: {n.mText}</option></select>
+              {st.items.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</Select>
+            <Select className="nb-fixed" title={n.mStyleTip} value={pr.styles?.[c.ip] ?? ""} onChange={(v) => { const a = { ...(pr.styles ?? {}) }; if (v) a[c.ip] = v; else delete a[c.ip]; set({ styles: a }); }}>
+              <option value="">{n.mStyle}: {n.mAuto}</option><option value="gfx">{n.mStyle}: {n.mGfx}</option><option value="text">{n.mStyle}: {n.mText}</option></Select>
             <span className="small">{fmtB(c.bytes)}</span>
             <span className="muted small">{c.ago < 60 ? n.cActive : fill(n.cIdle, { m: Math.floor(c.ago / 60) })}</span>
             <button className={"btn small-btn " + (blocked ? "" : "ghost")} onClick={() => api.nbBlock(c.ip, !blocked)}><Icon name={blocked ? "check" : "lock"} /> {blocked ? n.unblock : n.block}</button>
@@ -3737,14 +3738,14 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
       <div className="card">
         <div className="panel-head wide"><strong className="grow">{n.settings}</strong>{on && <span className="muted small">{n.locked}</span>}</div>
         <div className="nb-form">
-          <label>{n.nic}<select value={nic?.name ?? ""} disabled={on} onChange={(e) => set({ nic: e.target.value })}>
-            {nics.map((x) => <option key={x.name} value={x.name}>{x.name} · {x.ip}</option>)}</select></label>
+          <label>{n.nic}<Select value={nic?.name ?? ""} disabled={on} onChange={(v) => set({ nic: v })}>
+            {nics.map((x) => <option key={x.name} value={x.name}>{x.name} · {x.ip}</option>)}</Select></label>
           <label>{n.port}<input type="number" min={1} max={65535} value={pr.port} disabled={on} onChange={(e) => set({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 8080)) })} /></label>
-          <label>{n.stick}<select value={pr.disk ?? ""} disabled={on} onChange={(e) => set({ disk: e.target.value || null })}>
-            <option value="">{n.none}</option>{sticks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>{n.dflt}<select value={pr.def ? String(pr.timeout) : "x"} disabled={on || !pr.def} onChange={(e) => set({ timeout: Number(e.target.value) || 0 })}>
+          <label>{n.stick}<Select value={pr.disk ?? ""} disabled={on} onChange={(v) => set({ disk: v || null })}>
+            <option value="">{n.none}</option>{sticks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></label>
+          <label>{n.dflt}<Select value={pr.def ? String(pr.timeout) : "x"} disabled={on || !pr.def} onChange={(v) => set({ timeout: Number(v) || 0 })}>
             {!pr.def && <option value="x">{n.defNone}</option>}
-            {[0, 5, 10, 30, 60].map((s) => <option key={s} value={s}>{s === 0 ? "—" : fill(n.defAfter, { s })}</option>)}</select></label>
+            {[0, 5, 10, 30, 60].map((s) => <option key={s} value={s}>{s === 0 ? "—" : fill(n.defAfter, { s })}</option>)}</Select></label>
           <label className="wide">{n.macs}<textarea rows={2} placeholder={n.macsPh} value={pr.macs} disabled={on} onChange={(e) => set({ macs: e.target.value })} /></label>
           <div className="nb-row wide">
             <div className="grow"><strong>{n.fw}</strong><span className="muted small">{n.fwSub}</span></div>
@@ -3871,8 +3872,8 @@ function NbControl(p: { st: api.NbState | null; pr: NbPrefs; set: (x: Partial<Nb
         <div className="nb-field">{t.bsTitle}<LookPicker value={(pr.look ?? "light") as api.BootStyle} set={(b) => set({ look: b })} /></div>
         <label className="nb-field">{n.pinT}<span className="muted small">{n.pinSub}</span><input maxLength={12} placeholder={n.pinPh} value={pr.pin} onChange={(e) => set({ pin: e.target.value.replace(/[^a-zA-Z0-9]/g, "") })} /></label>
         <label className="nb-field">{n.autoT}<span className="muted small">{n.autoSub}</span>
-          <select value={pr.stopAfter} onChange={(e) => { const m = Number(e.target.value); set({ stopAfter: m }); if (st?.running) api.nbStopAfter(m); }}>
-            {stopOpts.map((m) => <option key={m} value={m}>{m === 0 ? n.autoOff : m < 60 ? fill(n.mins, { m }) : fill(n.hours, { h: m / 60 })}</option>)}</select>
+          <Select value={pr.stopAfter} onChange={(v) => { const m = Number(v); set({ stopAfter: m }); if (st?.running) api.nbStopAfter(m); }}>
+            {stopOpts.map((m) => <option key={m} value={m}>{m === 0 ? n.autoOff : m < 60 ? fill(n.mins, { m }) : fill(n.hours, { h: m / 60 })}</option>)}</Select>
           {st?.running && st.stopAt > 0 && <span className="muted small">{fill(n.autoAt, { t: new Date(st.stopAt * 1000).toLocaleTimeString(t.locale, { timeStyle: "short" }) })}</span>}</label>
       </div>
       <div className="card">
@@ -3971,7 +3972,7 @@ function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbIte
         const vis = x.offers.filter(visible).length; const ready = x.offers.filter((o) => o.present).length;
         return <button key={x.key} className={"nb-tile" + (open === x.key ? " open" : "") + (vis ? "" : " off")} onClick={() => { setOpen(open === x.key ? null : x.key); if (x.win) loadLangs(x.win); }}>
           <AppIcon item={x.icon} size={40} />
-          <span className="grow"><strong>{x.title}</strong><span className="muted small">{x.win ? fill(n.langs, { n: x.offers.length }) : x.offers.length > 1 ? fill(t.famCount, { n: x.offers.length }) : p.srcName[x.offers[0]?.source] ?? ""}{ready ? ` · ${ready} ${n.ready}` : ""}</span></span>
+          <span className="grow"><strong>{x.title}</strong><span className="muted small">{x.win ? x.offers.length === 1 ? n.lang1 : fill(n.langs, { n: x.offers.length }) : x.offers.length > 1 ? fill(t.famCount, { n: x.offers.length }) : p.srcName[x.offers[0]?.source] ?? ""}{ready ? ` · ${ready} ${n.ready}` : ""}</span></span>
           <span className={"nb-dot sm" + (vis ? " on" : "")} title={vis ? n.inMenu : n.notInMenu} />
         </button>;
       })}
@@ -3981,7 +3982,7 @@ function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbIte
       </div> : null; })}
     </div>
     {cur && <Overlay><div className="sheet-back center" onClick={() => setOpen(null)}><div className="dialog nb-dlg" onClick={(e) => e.stopPropagation()}>
-      <div className="dialog-head"><AppIcon item={cur.icon} size={48} /><div className="grow"><h2>{cur.title}</h2><span className="muted small">{cur.win ? fill(n.langs, { n: cur.offers.length }) : cur.offers.length > 1 ? fill(t.famCount, { n: cur.offers.length }) : p.srcName[cur.offers[0]?.source] ?? ""}</span></div>
+      <div className="dialog-head"><AppIcon item={cur.icon} size={48} /><div className="grow"><h2>{cur.title}</h2><span className="muted small">{cur.win ? cur.offers.length === 1 ? n.lang1 : fill(n.langs, { n: cur.offers.length }) : cur.offers.length > 1 ? fill(t.famCount, { n: cur.offers.length }) : p.srcName[cur.offers[0]?.source] ?? ""}</span></div>
         <button className="round-btn" onClick={() => setOpen(null)}><Icon name="close" /></button></div>
       <div className="nb-dlg-body">
       {cur.offers.map((o) => {
@@ -3997,10 +3998,10 @@ function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbIte
       })}
       {cur.win && <div className="nb-row">
         <span className="grow muted small">{n.winNote}</span>
-        <select disabled={p.locked || !langs[cur.win]} value="" onChange={(e) => { const l = e.target.value; if (l && cur.win) p.set({ win: [...p.pr.win, { product: cur.win, lang: l }] }); }}>
+        <Select add disabled={p.locked || !langs[cur.win]} value="" onChange={(l) => { if (l && cur.win) p.set({ win: [...p.pr.win, { product: cur.win, lang: l }] }); }}>
           <option value="">{langs[cur.win] ? n.addLang : t.winLoading}</option>
           {(langs[cur.win] ?? []).filter((l) => !p.pr.win.some((w) => w.product === cur.win && w.lang === l)).map((l) => <option key={l} value={l}>{l}</option>)}
-        </select>
+        </Select>
       </div>}
       </div>
       <div className="dialog-actions">
