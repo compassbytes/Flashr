@@ -1229,7 +1229,7 @@ function Flashy({ mood = "happy", size = 120 }: { mood?: Mood; size?: number }) 
   const on = mascotOn();
   useEffect(() => {
     if (!cv.current) return;
-    fy.current = addFlashy(cv.current, Math.round(size * 1.3), mood, () => setStill(true));
+    fy.current = addFlashy(cv.current, Math.round(size * 1.2), mood, () => setStill(true));
     if (!fy.current) setStill(true);
     return () => { fy.current?.dispose(); fy.current = null; };
   }, [size, on]);
@@ -1305,7 +1305,7 @@ function RepairPage({ catalog, onNew }: { catalog: Catalog; onNew: () => void })
             </button>
           );
         })}
-        {mascotOn() && <div className="rp-say"><Flashy mood={sel ? (sel.id === "password" ? "think" : "wave") : "happy"} size={64} /><span key={sel?.id ?? "none"}>{!sel ? t.rpSay0 : sel.id === "password" ? t.rpSayPw : t.rpSay1}</span></div>}
+        {mascotOn() && <div className="rp-say"><Flashy mood={sel ? (sel.id === "password" ? "think" : "wave") : "happy"} size={70} /><span key={sel?.id ?? "none"}>{!sel ? t.rpSay0 : sel.id === "password" ? t.rpSayPw : t.rpSay1}</span></div>}
       </div>
       {sel && (() => {
         const [title, , ...steps] = txt(sel.id);

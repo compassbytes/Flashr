@@ -739,7 +739,7 @@ p.center { text-align: center; margin-top: 18px; }
 
 /* Flashy */
 .flashy { flex: none; position: relative; display: inline-block; }
-.flashy canvas, .flashy img { position: absolute; left: -15%; top: -17%; width: 130%; height: 130%; }
+.flashy canvas, .flashy img { position: absolute; left: -10%; top: -17%; width: 120%; height: 120%; }
 .empty.with-fy { display: flex; align-items: center; gap: 18px; }
 .mascot-card { display: flex !important; flex-direction: row !important; align-items: center; gap: 16px; }
 .mascot-card .grow { display: flex; flex-direction: column; gap: 4px; }

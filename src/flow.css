@@ -222,7 +222,7 @@ button.card:hover:not(:disabled) { transform: none; border-color: color-mix(in s
 .rp-go { position: absolute; right: 15px; top: 25px; display: flex; align-items: center; gap: 6px; color: var(--blue-ink); font-weight: 600; font-size: 13.5px; } .rp-go .icon { width: 16px; height: 16px; transition: transform .2s; } .rp-card:hover:not(.on) .rp-go .icon { transform: translateX(4px); }
 .rp-card.on { background: var(--blue); border-color: var(--blue); color: #fff; box-shadow: 0 3px 0 #0848ab, 0 12px 22px -10px rgba(11, 99, 229, .6); } .rp-card.on > .small, .rp-card.on .rp-go { color: #fff; } .rp-card.on .rp-ico { box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .8); }
 .rp-ico { width: 42px; height: 42px; } .rp-ico .icon { color: #fff; } .rp-ico.slow { background: #d97f06; } .rp-ico.virus { background: #0e8fb8; } .rp-ico.wipe { background: #0b1b3c; }
-.rp-say { display: grid; justify-items: center; align-content: center; gap: 4px; text-align: center; font-weight: 600; font-size: 13.5px; line-height: 1.35; }
+.rp-say { display: grid; justify-items: center; align-content: center; gap: 8px; text-align: center; font-weight: 600; font-size: 13.5px; line-height: 1.35; }
 .rp-plan { grid-template-columns: minmax(0, 1fr) 380px; } .rp-steps, .rp-kit { background: var(--win); border: 1.5px solid var(--line); border-radius: 26px; } .rp-item { background: none; padding: 4px 0; } .rp-kit > strong { font: 600 16px Sora; } .rp-steps li { font-size: 14.5px; } .rp-kit > .btn.primary { height: 48px; }
 
 /* ---------- Geschiedenis ---------- */
