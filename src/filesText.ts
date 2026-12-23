@@ -99,6 +99,7 @@ const en = {
   taken: "There already is a folder called {n} there.",
   arranged: "Your folders have been rearranged.",
   arrangeSub: "The files inside move along. Folders on the same level are sorted by name.",
+  nest: "Put {a} in {b}",
   lay: {
     kind: ["By type", "Photos, documents, paperwork and media apart."],
     pc: ["By PC", "Handy when you back up more computers."],
@@ -117,6 +118,7 @@ const en = {
     letters: "Letters", together: "Together", p1: "Person 1", p2: "Person 2", kids: "Children", clients: "Clients", projects: "Projects", quotes: "Quotes",
     tasks: "Assignments", reports: "Reports", notes: "Notes", books: "Books", slides: "Presentations", desk: "Desktop", pics: "Pictures", dl: "Downloads",
     music: "Music", recordings: "Recordings",
+    pay: "Payslips", phone: "Phone", laptop: "Laptop", workpc: "Work PC", manuals: "Manuals", recipes: "Recipes", diploma: "Diplomas", jobs: "Job applications",
   },
 };
 export type FilesStrings = typeof en;
@@ -218,6 +220,7 @@ const nl: FilesStrings = {
   taken: "Daar staat al een map met de naam {n}.",
   arranged: "Je mappen staan op hun nieuwe plek.",
   arrangeSub: "De bestanden erin gaan mee. Mappen op hetzelfde niveau staan op naam.",
+  nest: "Zet {a} in {b}",
   lay: {
     kind: ["Per soort", "Foto's, documenten, administratie en media apart."],
     pc: ["Per pc", "Handig als je meer computers bewaart."],
@@ -236,6 +239,7 @@ const nl: FilesStrings = {
     letters: "Brieven", together: "Samen", p1: "Persoon 1", p2: "Persoon 2", kids: "Kinderen", clients: "Klanten", projects: "Projecten", quotes: "Offertes",
     tasks: "Opdrachten", reports: "Verslagen", notes: "Aantekeningen", books: "Boeken", slides: "Presentaties", desk: "Bureaublad", pics: "Afbeeldingen", dl: "Downloads",
     music: "Muziek", recordings: "Opnames",
+    pay: "Loonstrookjes", phone: "Telefoon", laptop: "Laptop", workpc: "Werk-pc", manuals: "Handleidingen", recipes: "Recepten", diploma: "Diploma's", jobs: "Sollicitaties",
   },
 };
 const de: FilesStrings = {
@@ -336,6 +340,7 @@ const de: FilesStrings = {
   taken: "Dort gibt es schon einen Ordner namens {n}.",
   arranged: "Deine Ordner sind neu angeordnet.",
   arrangeSub: "Die Dateien darin ziehen mit um. Ordner auf derselben Ebene sind nach Namen sortiert.",
+  nest: "{a} in {b} legen",
   lay: {
     kind: ["Nach Art", "Fotos, Dokumente, Papiere und Medien getrennt."],
     pc: ["Pro PC", "Praktisch bei mehreren Computern."],
@@ -354,6 +359,7 @@ const de: FilesStrings = {
     letters: "Briefe", together: "Gemeinsam", p1: "Person 1", p2: "Person 2", kids: "Kinder", clients: "Kunden", projects: "Projekte", quotes: "Angebote",
     tasks: "Aufgaben", reports: "Berichte", notes: "Notizen", books: "Bücher", slides: "Präsentationen", desk: "Desktop", pics: "Bilder", dl: "Downloads",
     music: "Musik", recordings: "Aufnahmen",
+    pay: "Gehaltsabrechnungen", phone: "Handy", laptop: "Laptop", workpc: "Arbeits-PC", manuals: "Anleitungen", recipes: "Rezepte", diploma: "Zeugnisse", jobs: "Bewerbungen",
   },
 };
 const fr: FilesStrings = {
@@ -454,6 +460,7 @@ const fr: FilesStrings = {
   taken: "Il y a déjà un dossier nommé {n} à cet endroit.",
   arranged: "Vos dossiers sont réorganisés.",
   arrangeSub: "Les fichiers suivent leur dossier. Les dossiers d'un même niveau sont triés par nom.",
+  nest: "Mettre {a} dans {b}",
   lay: {
     kind: ["Par type", "Photos, documents, papiers et médias séparés."],
     pc: ["Par PC", "Pratique avec plusieurs ordinateurs."],
@@ -472,6 +479,7 @@ const fr: FilesStrings = {
     letters: "Lettres", together: "Ensemble", p1: "Personne 1", p2: "Personne 2", kids: "Enfants", clients: "Clients", projects: "Projets", quotes: "Devis",
     tasks: "Devoirs", reports: "Rapports", notes: "Notes", books: "Livres", slides: "Présentations", desk: "Bureau", pics: "Images", dl: "Téléchargements",
     music: "Musique", recordings: "Enregistrements",
+    pay: "Fiches de paie", phone: "Téléphone", laptop: "Portable", workpc: "PC du travail", manuals: "Modes d'emploi", recipes: "Recettes", diploma: "Diplômes", jobs: "Candidatures",
   },
 };
 const es: FilesStrings = {
@@ -572,6 +580,7 @@ const es: FilesStrings = {
   taken: "Ahí ya hay una carpeta llamada {n}.",
   arranged: "Tus carpetas están reorganizadas.",
   arrangeSub: "Los archivos van con su carpeta. Las carpetas del mismo nivel se ordenan por nombre.",
+  nest: "Poner {a} en {b}",
   lay: {
     kind: ["Por tipo", "Fotos, documentos, papeles y medios aparte."],
     pc: ["Por PC", "Útil si guardas varios ordenadores."],
@@ -590,6 +599,7 @@ const es: FilesStrings = {
     letters: "Cartas", together: "Juntos", p1: "Persona 1", p2: "Persona 2", kids: "Niños", clients: "Clientes", projects: "Proyectos", quotes: "Ofertas",
     tasks: "Tareas", reports: "Trabajos", notes: "Apuntes", books: "Libros", slides: "Presentaciones", desk: "Escritorio", pics: "Imágenes", dl: "Descargas",
     music: "Música", recordings: "Grabaciones",
+    pay: "Nóminas", phone: "Teléfono", laptop: "Portátil", workpc: "PC del trabajo", manuals: "Manuales", recipes: "Recetas", diploma: "Títulos", jobs: "Solicitudes de empleo",
   },
 };
 const it: FilesStrings = {
@@ -690,6 +700,7 @@ const it: FilesStrings = {
   taken: "Lì c'è già una cartella chiamata {n}.",
   arranged: "Le tue cartelle sono state riorganizzate.",
   arrangeSub: "I file seguono la loro cartella. Le cartelle dello stesso livello sono in ordine di nome.",
+  nest: "Metti {a} in {b}",
   lay: {
     kind: ["Per tipo", "Foto, documenti, carte e media separati."],
     pc: ["Per PC", "Utile se salvi più computer."],
@@ -708,6 +719,7 @@ const it: FilesStrings = {
     letters: "Lettere", together: "Insieme", p1: "Persona 1", p2: "Persona 2", kids: "Bambini", clients: "Clienti", projects: "Progetti", quotes: "Preventivi",
     tasks: "Compiti", reports: "Relazioni", notes: "Appunti", books: "Libri", slides: "Presentazioni", desk: "Desktop", pics: "Immagini", dl: "Download",
     music: "Musica", recordings: "Registrazioni",
+    pay: "Buste paga", phone: "Telefono", laptop: "Portatile", workpc: "PC del lavoro", manuals: "Manuali", recipes: "Ricette", diploma: "Diplomi", jobs: "Candidature",
   },
 };
 export const FILES_TEXT: Record<Lang, FilesStrings> = { en, nl, de, fr, es, it };

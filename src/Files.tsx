@@ -140,20 +140,27 @@ type Layout = (typeof LAYOUTS)[number];
 const LAY_ICON: Record<Layout, string> = { kind: "tiles", pc: "monitor", date: "history", family: "users", work: "bag", study: "book", photos: "image", newpc: "copy", empty: "plus" };
 const today = () => { const n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const year = (back = 0) => String(new Date().getFullYear() - back);
-function layoutDirs(k: FilesStrings["k"], l: Layout, pc: string): string[][] {
-  const basic = [k.photos, k.docs, k.admin, k.media];
+/** Schooljaar loopt van augustus tot en met juli */
+const term = (add = 0) => { const n = new Date(), y = n.getFullYear() - (n.getMonth() < 7 ? 1 : 0) + add; return `${y}-${y + 1}`; };
+type K = FilesStrings["k"];
+function layoutDirs(k: K, l: Layout, pc: string): string[][] {
+  const set = (top: string, ...sub: string[]) => [[top], ...sub.map((x) => [top, x])];
   switch (l) {
-    case "kind": return basic.map((x) => [x]);
-    case "pc": return [[pc], ...basic.map((x) => [pc, x])];
-    case "family": return [k.together, k.p1, k.p2, k.kids].map((x) => [x]);
-    case "work": return [k.clients, k.projects, k.quotes, k.invoices, k.admin].map((x) => [x]);
-    case "study": return [k.tasks, k.reports, k.notes, k.slides, k.books].map((x) => [x]);
-    case "photos": return [[k.photos], [k.photos, year()], [k.photos, year(1)], [k.photos, year(2)], [k.video]];
+    case "kind": return [...set(k.photos, year(), year(1)), ...set(k.docs, k.home, k.work), ...set(k.admin, k.tax, k.insure, k.bank), ...set(k.media, k.music, k.video)];
+    case "pc": return set(pc, k.photos, k.docs, k.admin, k.media);
+    case "family": return [...set(k.together, k.photos, k.admin, k.holiday), ...set(k.p1, k.photos, k.docs, k.work), ...set(k.p2, k.photos, k.docs, k.work), ...set(k.kids, k.photos, k.school)];
+    case "work": return [[k.clients], ...set(k.projects, year()), ...set(k.admin, k.quotes, k.invoices, k.contracts, k.tax)];
+    case "study": return [...set(term(), k.tasks, k.reports, k.notes, k.slides), [k.books], [k.diploma]];
+    case "photos": return [[k.photos], [k.photos, year()], [k.photos, year(), k.holiday], [k.photos, year(), k.family], [k.photos, year(1)], [k.photos, year(2)], ...set(k.video, year())];
     case "newpc": return [k.desk, k.docs, k.pics, k.dl, k.music, k.video].map((x) => [x]);
     default: return [];
   }
 }
-const PAPERS = /belasting|administrat|factu|begroting|verzeker|contract|\btax|invoice|insur|steuer|rechnung|versicherung|imp[oô]t|assurance|impuesto|seguro|tasse|fattur|assicuraz|bank/i;
+/** Papieren herkennen aan de naam: eerste treffer telt */
+const PAPERS: [RegExp, keyof K | ""][] = [
+  [/loonstro|salaris|payslip|payroll|gehalt|lohn|fiche.?de.?paie|bulletin.?de.?(paie|salaire)|n[oó]mina|busta.?paga/i, "pay"], [/belasting|\btax|steuer|imp[oô]t|impuesto|tasse/i, "tax"], [/verzeker|polis|insur|versicherung|assurance|seguro|assicuraz/i, "insure"],
+  [/offerte|quote|quotation|angebot|\bdevis|presupuesto|preventiv/i, "quotes"], [/factu|invoice|rechnung|fattur/i, "invoices"], [/contract|vertrag|contrat/i, "contracts"], [/garantie|bonnetje|receipt|warranty/i, "warranty"], [/bankafschr|bank/i, "bank"], [/administrat|begroting|budget/i, ""],
+];
 /** Kijkt naar de naam, de soort bestanden en het jaar. */
 function smart(k: FilesStrings["k"], n: Node, i: Info | undefined, l: Layout, pc: string): { to: string[]; name?: string } {
   if (l === "date") return { to: [today()], name: n.id && n.id !== "drive" ? n.label : undefined };
@@ -161,24 +168,58 @@ function smart(k: FilesStrings["k"], n: Node, i: Info | undefined, l: Layout, pc
   // Een hele plek (Documenten) wordt zelf de map
   if (n.id && n.id !== "drive") return { to: pre, name: n.id === "pics" && l !== "newpc" ? k.photos : n.label };
   if (l === "newpc") return { to: [{ image: k.pics, media: /\.(mp4|mov|mkv|avi)$/i.test(n.name) ? k.video : k.music, doc: k.docs }[main(n, i)] ?? k.dl] };
-  if (PAPERS.test(n.name)) return { to: [...pre, k.admin] };
+  const paper = PAPERS.find(([r]) => r.test(n.name));
+  if (paper) return { to: [...pre, k.admin, ...(paper[1] ? [k[paper[1]] as string] : [])] };
+  const film = !n.dir && /\.(mp4|mov|mkv|avi)$/i.test(n.name);
   switch (main(n, i)) {
     case "image": return { to: [...pre, k.photos, String(new Date((i?.date || n.date) * 1000).getFullYear())] };
-    case "media": return { to: [...pre, l === "photos" ? k.video : k.media] };
-    case "doc": return { to: [...pre, l === "work" ? k.projects : l === "study" ? k.reports : k.docs] };
+    case "media": return { to: l === "photos" ? [k.video, String(new Date((i?.date || n.date) * 1000).getFullYear())] : [...pre, k.media, ...(n.dir ? [] : [film ? k.video : k.music])] };
+    case "doc": return { to: [...pre, ...(l === "work" ? [k.projects] : l === "study" ? [term(), k.reports] : [k.docs])] };
     default: return { to: [...pre, k.other] };
   }
 }
 /** Soort waar het meeste van is. */
 const main = (n: Node, i?: Info): string => !n.dir ? n.kind : !i?.files ? "other" : (["image", "media", "doc"] as const).find((x) => i[x] * 2 >= i.files) ?? "other";
-/** Mappen die hier handig zijn en er nog niet staan. */
-function handy(k: FilesStrings["k"], at: string[], here: string[], pc: string, n = 6): string[] {
-  const x = at[at.length - 1], has = new Set(here.map((h) => h.toLowerCase()));
-  const l = !x || x === pc || [k.together, k.p1, k.p2, k.kids].includes(x) ? [k.photos, k.docs, k.admin, k.media, k.work, k.home, k.school, k.hobby, k.games, k.programs, ...(x ? [] : [pc])]
-    : x === k.photos || x === k.pics ? [year(), year(1), k.holiday, k.family, k.party, k.pets] : x === k.admin ? [k.tax, k.insure, k.bank, k.invoices, k.contracts, k.warranty, k.health, k.car]
-    : x === k.docs ? [k.home, k.work, k.school, k.letters, k.contracts, k.health] : x === k.media ? [k.music, k.video, k.recordings] : x === k.clients || x === k.projects ? [year(), k.quotes, k.contracts] : x === k.invoices || x === k.tax || x === k.quotes ? [year(), year(1)]
-    : /^\d{4}$/.test(x) ? [k.holiday, k.family, k.party] : x === k.work ? [k.projects, k.clients, k.invoices, k.slides] : x === k.school ? [k.tasks, k.reports, k.notes, k.books] : [];
-  return l.filter((y) => !has.has(y.toLowerCase())).slice(0, n);
+/** Mappen die hier handig zijn: past bij de map waar je in staat, en niets dat er al is. */
+function handy(k: K, at: string[], here: string[], pc: string, all: string[][] = [], l?: Layout, n = 6): string[] {
+  const x = at[at.length - 1], up = at[at.length - 2], has = new Set([...here, ...at].map((h) => h.toLowerCase()));
+  // Bovenaan telt ook mee wat al ergens dieper staat
+  if (!x) all.forEach((d) => d.forEach((h) => has.add(h.toLowerCase())));
+  const own = [k.photos, k.docs, k.admin, k.work, k.school, k.hobby, k.health, k.games], years = [year(), year(1), year(2)];
+  const root: Partial<Record<Layout, string[]>> = {
+    pc: [k.phone, k.laptop, k.workpc, k.together], family: [k.pets, k.home, k.car, k.hobby], work: [k.pay, k.photos, k.slides, k.letters, k.manuals], study: [term(-1), k.jobs, k.photos, k.hobby],
+    photos: [k.recordings, k.media, k.other], newpc: [k.programs, k.games, k.work, k.school], date: [],
+  };
+  const sub: [string[], string[]][] = [
+    [[k.photos, k.pics], [...years, k.holiday, k.family, k.party, k.pets]], [[k.admin], [k.tax, k.insure, k.bank, k.pay, k.invoices, k.contracts, k.warranty, k.home, k.car]],
+    [[k.work], [k.pay, k.contracts, k.projects, k.jobs, k.slides, k.clients]], [[k.docs], [k.letters, k.manuals, k.diploma, k.jobs, k.home, k.work, k.school, k.health]],
+    [[k.media], [k.music, k.video, k.recordings, k.books]], [[k.clients, k.projects], [...years.slice(0, 2), k.quotes, k.contracts, k.invoices]], [[k.school], [term(), term(-1), k.diploma, k.books]],
+    [[k.home], [k.contracts, k.insure, k.manuals, k.warranty, k.invoices]], [[k.car], [k.insure, k.invoices, k.manuals]], [[k.health], [k.insure, k.invoices, k.letters]], [[k.pets], [k.photos, k.health, k.insure]],
+    [[k.hobby], [k.recipes, k.photos, k.projects, k.music, k.manuals]], [[k.insure], [k.home, k.car, k.health, k.holiday]], [[k.contracts], [k.home, k.work, k.phone]], [[k.programs, k.games], [k.manuals]], [[k.phone], [k.photos, k.video, k.recordings, k.docs]],
+    [[k.pay, k.tax, k.invoices, k.quotes, k.bank, k.holiday, k.video, k.party, k.family, k.warranty, k.letters, k.recordings, k.slides], years],
+  ];
+  const is = (h: string) => h.toLowerCase() === x?.toLowerCase();
+  const fit = !x ? root[l ?? "kind"] ?? [...own, k.media, k.home, k.car, k.programs]
+    : /^\d{4}-\d{4}$/.test(x) ? [k.tasks, k.reports, k.notes, k.slides, k.books]
+    : /^\d{4}$/.test(x) ? [k.photos, k.pics, k.video].includes(up) ? [k.holiday, k.family, k.party, k.pets] : [k.clients, k.projects].includes(up) ? [k.quotes, k.invoices, k.contracts] : up ? [] : own
+    : is(pc) || is(k.laptop) || is(k.workpc) ? [k.photos, k.docs, k.admin, k.media, k.dl, k.programs, k.games]
+    // Een eigen naam bovenaan is meestal een persoon
+    : sub.find(([h]) => h.some(is))?.[1] ?? (at.length === 1 ? own : []);
+  return [...new Set(fit)].filter((y) => !has.has(y.toLowerCase())).slice(0, n);
+}
+/** Staat een map op een onlogische plek, zoals Loonstrookjes > Werk of Belasting naast Administratie? */
+function better(k: K, dirs: string[][]): { from: string[]; to: string[] } | null {
+  const rule: [string[], string[]][] = [
+    [[k.pay, k.projects, k.clients, k.jobs], [k.work]], [[k.tax, k.insure, k.bank, k.pay, k.invoices, k.quotes, k.contracts, k.warranty], [k.admin]], [[k.music, k.video, k.recordings], [k.media]],
+    [[k.party, k.family], [k.photos, k.pics]], [[k.tasks, k.reports, k.notes, k.diploma], [k.school]], [[k.letters, k.manuals], [k.docs]],
+  ];
+  const low = (a: string[]) => a.map((x) => x.toLowerCase());
+  for (const [what, into] of rule) for (const from of dirs) {
+    if (!low(what).includes(from[from.length - 1].toLowerCase())) continue;
+    const to = dirs.find((d) => low(into).includes(d[d.length - 1].toLowerCase()) && (d.length === from.length + 1 && below(d, from) || d.length === from.length && same(d.slice(0, -1), from.slice(0, -1))));
+    if (to) { const r = put(dirs, from, to); if (r && "dirs" in r) return { from, to }; }
+  }
+  return null;
 }
 const trail = (p: string[]) => ["Backup", ...p].join(" / ");
 
@@ -236,9 +277,9 @@ function put(dirs: string[][], from: string[], to: string[]): { dirs: string[][]
   return { dirs: now, moves, at: [...end.to, from[from.length - 1]] };
 }
 /** Mappen slepen of met knoppen een niveau hoger, lager of omwisselen. */
-function Branches({ dirs, on, pick, onMove, onDel, note }: { dirs: string[][]; on: string[]; pick: (d: string[]) => void; onMove: (dirs: string[][], moves: Move[]) => void; onDel?: (d: string[]) => void; note?: string }) {
+function Branches({ dirs, on, pick, onMove, onDel, onName, note }: { onName?: (d: string[], name: string) => void; dirs: string[][]; on: string[]; pick: (d: string[]) => void; onMove: (dirs: string[][], moves: Move[]) => void; onDel?: (d: string[]) => void; note?: string }) {
   const tx = useTx(), box = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ d: string[]; x: number; y: number; over: string[] | null } | null>(null), [bad, setBad] = useState("");
+  const [drag, setDrag] = useState<{ d: string[]; x: number; y: number; over: string[] | null } | null>(null), [bad, setBad] = useState(""), [naming, setNaming] = useState(false), tip = drag ? null : better(tx.k, dirs);
   const from = useRef<{ d: string[]; x: number; y: number } | null>(null), moved = useRef(false);
   const tree = (at: string[]): string[][] => kidsOf(dirs, at).flatMap((d) => [d, ...tree(d)]);
   const rows = [[], ...tree([])], name = (d: string[]) => d[d.length - 1] ?? "Backup";
@@ -260,16 +301,19 @@ function Branches({ dirs, on, pick, onMove, onDel, note }: { dirs: string[][]; o
         setDrag({ d: f.d, x: e.clientX, y: e.clientY, over: to && !same(to, f.d) && !same(to, f.d.slice(0, -1)) ? to : null });
       }} onPointerUp={end} onPointerCancel={() => { from.current = null; setDrag(null); }}>
       {rows.map((d, i) => <div key={key(d)} data-row={i} className={"fx-branch" + (same(d, on) ? " on" : "") + (drag && same(d, drag.d) ? " lift" : "") + (drag?.over && same(d, drag.over) ? " over" : "")} style={{ marginLeft: Math.min(d.length, 6) * 18 }}
-        onPointerDown={(e) => { moved.current = false; if (d.length && e.button === 0 && !(e.target as Element).closest(".fx-x")) from.current = { d, x: e.clientX, y: e.clientY }; }}>
-        <button onClick={() => { if (!moved.current) { setBad(""); pick(d); } }}><Icon name="folder" />{d.length ? <span>{name(d)}</span> : <b>Backup</b>}</button>
+        onPointerDown={(e) => { moved.current = false; if (d.length && e.button === 0 && !(e.target as Element).closest(".fx-x, input")) from.current = { d, x: e.clientX, y: e.clientY }; }}>
+        <button onClick={() => { if (!moved.current) { setBad(""); setNaming(false); pick(d); } }}><Icon name="folder" />{d.length ? <span>{name(d)}</span> : <b>Backup</b>}</button>
+        {d.length > 0 && onName && same(d, on) && <button className="fx-x pen" title={tx.rename} aria-label={`${tx.rename}: ${name(d)}`} onClick={() => setNaming(!naming)}><Glyph name="pen" /></button>}
         {d.length > 0 && onDel && <button className="fx-x" aria-label={`${tx.del}: ${name(d)}`} onClick={() => onDel(d)}><Icon name="close" /></button>}
       </div>)}
       {note && <p className="muted small">{note}</p>}
     </div>
     {drag && createPortal(<div className="fx-ghost" style={{ left: drag.x + 12, top: drag.y + 8 }}><Icon name="folder" />{name(drag.d)}</div>, document.body)}
+    {tip && <button className="fx-nest" onClick={() => go(tip.from, tip.to)}><Icon name="sparkle" /><span>{fill(tx.nest, { a: name(tip.from), b: name(tip.to) })}</span><Icon name="chevron" /></button>}
+    {naming && on.length ? <NameIn start={name(on)} label="OK" stop={() => setNaming(false)} go={(v) => { if (v !== name(on) && dirs.some((d) => same(d, [...up, v]) && !same(d, on))) return setBad(fill(tx.taken, { n: v })); setNaming(false); setBad(""); onName!(on, v); }} /> : null}
     <div className="fx-lvl">{bad ? <span className="warn small" role="alert">{bad}</span> : !on.length ? <span className="muted small">{tx.dragTip}</span> : <>
       {on.length > 1 && <button className="up" onClick={() => go(on, on.slice(0, -2))}><Icon name="arrow" /><span>{tx.lvlUp}</span></button>}
-      {on.length > 1 && <button onClick={() => go(up, on, [...on.slice(0, -2), name(on)])}><Icon name="refresh" /><span>{fill(tx.swapW, { n: name(up) })}</span></button>}
+      {on.length > 1 && !(tip && same(tip.from, up) && same(tip.to, on)) && <button onClick={() => go(up, on, [...on.slice(0, -2), name(on)])}><Icon name="refresh" /><span>{fill(tx.swapW, { n: name(up) })}</span></button>}
       {prev && <button onClick={() => go(on, prev)}><Icon name="arrow" /><span>{fill(tx.into, { n: name(prev) })}</span></button>}
     </>}</div>
   </>;
@@ -305,7 +349,7 @@ function Setup({ disk, pc, gate, onClose }: { disk: UsbDisk; pc: string; gate: (
   const [l, setL] = useState<Layout>("kind"), [dirs, setDirs] = useState(() => layoutDirs(tx.k, "kind", pc)), [on, setOn] = useState<string[]>([]);
   const [st, setSt] = useState<"pick" | "busy" | "done">("pick"), [err, setErr] = useState("");
   const add = (n: string) => { const d = [...on, n]; if (!dirs.some((x) => x.join("/").toLowerCase() === d.join("/").toLowerCase())) setDirs([...dirs, d]); };
-  const tips = handy(tx.k, on, kidsOf(dirs, on).map((d) => d[on.length]), pc, 7);
+  const tips = handy(tx.k, on, kidsOf(dirs, on).map((d) => d[on.length]), pc, dirs, l, 4);
   const run = async () => {
     if (!(await gate())) return;
     setSt("busy"); setErr("");
@@ -317,7 +361,7 @@ function Setup({ disk, pc, gate, onClose }: { disk: UsbDisk; pc: string; gate: (
       {st === "pick" ? <div className="fx-layouts">
         <div className="fx-opts" role="radiogroup">{LAYOUTS.map((x) => <button key={x} role="radio" aria-checked={l === x} className={l === x ? "on" : ""} onClick={() => { setL(x); setDirs(layoutDirs(tx.k, x, pc)); setOn([]); }}><Glyph name={LAY_ICON[x]} /><span><strong>{tx.lay[x][0]}{x === "kind" && <em>{tx.best}</em>}</strong><span className="muted small">{tx.lay[x][1]}</span></span></button>)}</div>
         <div className="fx-tree">
-          <Branches dirs={dirs} on={on} pick={setOn} onMove={(d) => setDirs(d)} note={l === "date" ? tx.dateNote : ""} onDel={(d) => { setDirs(dirs.filter((x) => !below(x, d))); setOn(d.slice(0, -1)); }} />
+          <Branches dirs={dirs} on={on} pick={setOn} onMove={(d) => setDirs(d)} onName={(d, v) => { const to = [...d.slice(0, -1), v]; setDirs(dirs.map((x) => below(x, d) ? [...to, ...x.slice(d.length)] : x)); setOn(to); }} note={l === "date" ? tx.dateNote : ""} onDel={(d) => { setDirs(dirs.filter((x) => !below(x, d))); setOn(d.slice(0, -1)); }} />
           <div className="fx-tips"><small>{on.length ? fill(tx.handyIn, { n: on[on.length - 1] }) : tx.handy}</small>{tips.map((x) => <button key={x} className="fx-tip" onClick={() => add(x)}><Icon name="plus" />{x}</button>)}</div>
           <NameIn key={on.join("/")} label={tx.add} go={add} />
         </div>
@@ -329,7 +373,7 @@ function Setup({ disk, pc, gate, onClose }: { disk: UsbDisk; pc: string; gate: (
 }
 
 /** Kies een map in Backup: voorstel bovenaan, zelf bladeren of een nieuwe map maken. */
-function Where({ root, what, best, skip, pc, onPick, onClose }: { root: string; what: string; best?: string[]; skip: Set<string>; pc: string; onPick: (p: string[]) => void; onClose: () => void }) {
+function Where({ all, root, what, best, skip, pc, onPick, onClose }: { all: string[][]; root: string; what: string; best?: string[]; skip: Set<string>; pc: string; onPick: (p: string[]) => void; onClose: () => void }) {
   const tx = useTx();
   const [at, setAt] = useState<string[]>([]), [extra, setExtra] = useState<string[][]>([]), [make, setMake] = useState(false);
   const [real, setReal] = useState<{ at: string; dirs: Entry[] } | null>(null);
@@ -344,7 +388,7 @@ function Where({ root, what, best, skip, pc, onPick, onClose }: { root: string; 
       {best && <button className="fx-best" onClick={() => onPick(best)}><Icon name="sparkle" /><span className="grow"><small>{tx.advice}</small><strong>{trail(best)}</strong></span><Icon name="chevron" /></button>}
       <nav className="fx-path">{["Backup", ...at].map((n, i) => <span key={i}>{i > 0 && <Icon name="chevron" />}<button onClick={() => setAt(at.slice(0, i))}>{n}</button></span>)}</nav>
       <div className="fx-dirs">{dirs.map((n) => <button key={n} onClick={() => setAt([...at, n])}><Icon name="folder" /><span className="grow">{n}</span><Icon name="chevron" /></button>)}{real?.at === key && !dirs.length && !make && <p className="muted small">{tx.noDirs}</p>}</div>
-      {make ? <NameIn go={add} stop={() => setMake(false)} /> : <div className="fx-tips"><button className="fx-tip plain" onClick={() => setMake(true)}><Icon name="plus" />{tx.newDir}</button>{handy(tx.k, at, dirs, pc, 4).map((x) => <button key={x} className="fx-tip" onClick={() => add(x)}><Icon name="plus" />{x}</button>)}</div>}
+      {make ? <NameIn go={add} stop={() => setMake(false)} /> : <div className="fx-tips"><button className="fx-tip plain" onClick={() => setMake(true)}><Icon name="plus" />{tx.newDir}</button>{handy(tx.k, at, dirs, pc, all, undefined, 4).map((x) => <button key={x} className="fx-tip" onClick={() => add(x)}><Icon name="plus" />{x}</button>)}</div>}
       <div className="dialog-actions"><button className="btn" onClick={onClose}>{tx.cancel}</button><button className="btn primary" onClick={() => onPick(at)}>{tx.putHere}</button></div>
     </div></div></Overlay>
   );
@@ -404,7 +448,7 @@ export function BackupPage() {
   const rel = (n: { path: string }) => n.path.slice(state!.path.length).split(/[\\/]/).filter(Boolean);
   const loose = at.length ? [] : here.filter((e) => !e.dir);
   const tidy = () => change(async () => { const by = new Map<string, Entry[]>(); for (const e of loose) { const k = JSON.stringify(best(e).to); by.set(k, [...(by.get(k) ?? []), e]); } for (const [k, l] of by) await fs.move(target, l.map(rel), JSON.parse(k)); }, tx.moved);
-  const tips = handy(tx.k, at, here.map((e) => e.name), name);
+  const tips = handy(tx.k, at, here.map((e) => e.name), name, tree, layout);
 
   const mineRun = run?.disk === target ? run : null, end = over?.disk === target ? over : null;
   const segs = [{ id: "bk", w: used / (stick?.sizeBytes || 1), color: "#1fb6f0", label: "", title: "Backup" }].filter((s) => s.w > 0.004);
@@ -466,7 +510,7 @@ export function BackupPage() {
         </aside>
       </div>
       {setup && stick && <Setup disk={stick} pc={name} gate={gate} onClose={(made) => { setSetup(false); if (made) read(); }} />}
-      {ask && state && <Where root={state.path} pc={name} what={(ask === "move" ? mine : ask).map(label).join(", ")} skip={new Set(ask === "move" ? on.keys() : [])} best={ask === "move" ? best(mine[0]).to : ask.length === 1 ? best(ask[0]).to : [today()]} onClose={() => setAsk(null)}
+      {ask && state && <Where all={tree} root={state.path} pc={name} what={(ask === "move" ? mine : ask).map(label).join(", ")} skip={new Set(ask === "move" ? on.keys() : [])} best={ask === "move" ? best(mine[0]).to : ask.length === 1 ? best(ask[0]).to : [today()]} onClose={() => setAsk(null)}
         onPick={(x) => { if (ask === "move") change(() => fs.move(target, mine.map(rel), x), tx.moved); else { setDest((o) => ({ ...o, ...Object.fromEntries(ask.map((n) => [n.path, x])) })); setAsk(null); } }} />}
       {order && stick && <Arrange disk={stick} start={tree} onClose={(moves) => { setOrder(false); if (moves.length) change(async () => { for (const m of moves) await fs.move(target, [m.from], m.to); }, tx.arranged); }} />}
       {lock && stick && <LockDialog disk={stick.id} name={stick.name} lang={lang} start={lock.at} files={count} gate={gate} onClose={(ok) => { lock.done?.(ok); setLock(null); read(); }} />}
