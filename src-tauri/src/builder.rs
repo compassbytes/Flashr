@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub(crate) static THEME: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr");
 pub(crate) static THEME_DARK: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-dark");
 /// Skins (kerst, ruimte, ...): alleen wat anders is dan de stijl waarop ze bouwen. Zie tools/build_theme.py.
-static SKINS: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/skins");
+pub(crate) static SKINS: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/skins");
 /// Onbekend = licht. Navy bestond tot 0.2.5 en wordt donker.
 fn norm_style(s: &str) -> &str { match s { "dark" | "navy" => "dark", _ if skin(s).is_some() => s, _ => "light" } }
 /// De basisstijl (light/dark) waarop een uiterlijk bouwt.

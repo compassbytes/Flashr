@@ -19,7 +19,8 @@ static SB_SHIM: &[u8] = include_bytes!("../netboot/sb/shimx64.efi");
 static SB_IPXE: &[u8] = include_bytes!("../netboot/sb/snponly.efi");
 static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
 static BG: &[u8] = include_bytes!("../netboot/bg.png");
-static GRUB_EFI: &[u8] = include_bytes!("../netboot/grubx64.efi");
+/// GRUB voor UEFI zonder netwerkdeel, met ruimte voor het hele menu (netboot-image/grub/build.sh).
+static GRUB_MENU: &[u8] = include_bytes!("../netboot/grubmenu.efi.gz");
 static GRUB_BG: [&[u8]; 2] = [include_bytes!("../netboot/grub-bg-light.png"), include_bytes!("../netboot/grub-bg-dark.png")];
 /// Kleinere letters voor de veilige schermstand (1024x768).
 static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!("../netboot/fonts/inter-regular-16.pf2")),
@@ -29,6 +30,8 @@ static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
 
 /// Stap: GRUB is verstuurd, maar vroeg zelf nog niets op.
 const GRUB_SENT: &str = "GRUB downloaded";
+/// Stap (UEFI): het hele menu is verstuurd. Daarna hoort de server pas weer iets bij een keuze.
+const MENU_SENT: &str = "graphical menu sent";
 
 /// Na zoveel stilte (geen verzoeken, geen lopende overdracht) meldt de server een item als "ongebruikt".
 const IDLE: Duration = Duration::from_secs(10 * 60);
@@ -101,6 +104,8 @@ struct Srv {
     gfail: Mutex<HashMap<String, u8>>,
     /// Pc's die één keer herstartten terwijl het menu op het scherm leek te staan; een tweede keer telt als mislukt.
     gshown: Mutex<std::collections::HashSet<String>>,
+    /// Pc's (UEFI) die al eens iets kozen in het grafische menu: daar werkt het, dus een herstart telt nooit als mislukt.
+    gok: Mutex<std::collections::HashSet<String>>,
     /// Pc's waarop GRUB na een minuut nog geen menu ophaalde (zie diag_watch).
     gslow: Mutex<std::collections::HashSet<String>>,
     /// Diagnose: aanbod per MAC (tijd), opstartbestand per IP (tijd, UEFI) en laatste TFTP-verzoek.
@@ -133,7 +138,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
     });
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
@@ -333,7 +338,7 @@ fn menu_loaded(b: &mut HashMap<String, (Instant, bool)>, ip: &str) {
 
 fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
     match name.trim_start_matches('/') {
-        "grub/menu.cfg" => Some(grub_menu(s, peer).into_bytes()),
+        "grub/menu.cfg" => Some(grub_menu(s, peer, false).into_bytes()),
         "undionly.kpxe" => Some(UNDI.to_vec()),
         "ipxe.efi" => Some(IPXE_EFI.to_vec()),
         "snponly.efi" => Some(SNP_EFI.to_vec()),
@@ -835,12 +840,13 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "menu.ipxe" { return send_bytes(c, "text/plain", menu(s, &peer).as_bytes(), head); }
     if p == "bg.png" { return send_bytes(c, "image/png", BG, head); }
     if p == "wimboot" { return send_bytes(c, "application/octet-stream", WIMBOOT, head); }
-    if p == "after.ipxe" { return send_bytes(c, "text/plain", after_script(s, peer).as_bytes(), head); }
+    if p == "after.ipxe" { return send_bytes(c, "text/plain", after_script(s, peer, None).as_bytes(), head); }
+    if let Some(x) = p.strip_prefix("after/") { return send_bytes(c, "text/plain", after_script(s, peer, Some(x)).as_bytes(), head); }
     if p == "pick/local" { s.picks.lock().unwrap().insert(peer.to_string(), (usize::MAX, Instant::now())); return send_bytes(c, "text/plain", b"Starting from disk...\n", head); }
     if p == "first.ipxe" { return send_bytes(c, "text/plain", first_script(s, peer).as_bytes(), head); }
-    if (p == "grub/grubx64.efi" || p == "grub/core.0") && !head { s.log(format!("{peer} is loading the graphical menu")); s.gtry.lock().unwrap().insert(peer.to_string(), Instant::now()); }
+    if (p == "grub/menu.efi" || p == "grub/core.0") && !head { s.log(format!("{peer} is loading the graphical menu")); s.gtry.lock().unwrap().insert(peer.to_string(), Instant::now()); }
     if !head && p.starts_with("grub/") {
-        let st: Option<&'static str> = if p == "grub/grubx64.efi" || p == "grub/core.0" { Some(GRUB_SENT) } else if p == "grub/menu.cfg" { Some("menu list loaded") }
+        let st: Option<&'static str> = if p == "grub/menu.efi" { Some(MENU_SENT) } else if p == "grub/core.0" { Some(GRUB_SENT) } else if p == "grub/menu.cfg" { Some("menu list loaded") }
             else if p.ends_with(".pf2") { Some("fonts loaded") } else if p == "grub/stage/gfx" { Some("screen mode set") } else if p == "grub/theme/theme.txt" { Some("look loaded") } else if p.contains("/icons/") { Some("menu on screen") } else { None };
         if let Some(st) = st {
             let old = s.gstage.lock().unwrap().insert(peer.to_string(), st);
@@ -853,9 +859,9 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "pick/restart" { return send_bytes(c, "text/plain", b"Restarting...\n", head); }
     if p == "grub/stage/gfx" { return send_bytes(c, "text/plain", b"", head); }
     if p == "grub/menu.cfg" && !head { s.log(format!("{peer} got the menu, loading the look")); }
-    if p == "grub/grubx64.efi" { return send_bytes(c, "application/octet-stream", &grub_efi(s, peer), head); }
+    if p == "grub/menu.efi" { return match grub_efi(s, peer) { Some(b) => send_bytes(c, "application/octet-stream", &b, head), None => not_found(c) }; }
     if p == "grub/core.0" { return send_bytes(c, "application/octet-stream", GRUB_PXE, head); }
-    if p == "grub/menu.cfg" { return send_bytes(c, "text/plain", grub_menu(s, peer).as_bytes(), head); }
+    if p == "grub/menu.cfg" { return send_bytes(c, "text/plain", grub_menu(s, peer, false).as_bytes(), head); }
     if p == "ipxe.lkrn" { return send_bytes(c, "application/octet-stream", IPXE_LKRN, head); }
     if p == "ipxe.efi" { return send_bytes(c, "application/octet-stream", IPXE_EFI, head); }
     if let Some(f) = p.strip_prefix("grub/theme/nb/") {
@@ -1095,7 +1101,7 @@ fn first_script(s: &Srv, peer: &str) -> String {
     // als mislukt. De tweede keer wel, want GRUB kan ook na het eerste icoon nog vastlopen.
     let back = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
     let shown = s.gstage.lock().unwrap().get(peer) == Some(&"menu on screen");
-    let failed = back && (!shown || !s.gshown.lock().unwrap().insert(peer.to_string()));
+    let failed = back && !s.gok.lock().unwrap().contains(peer) && (!shown || !s.gshown.lock().unwrap().insert(peer.to_string()));
     let style = s.opts.lock().unwrap().styles.get(peer).cloned().unwrap_or_default();
     if failed {
         let stage = s.gstage.lock().unwrap().get(peer).copied().unwrap_or("GRUB not started");
@@ -1109,7 +1115,7 @@ fn first_script(s: &Srv, peer: &str) -> String {
     s.gstage.lock().unwrap().remove(peer);
     if style == "text" || (style != "gfx" && s.textonly.lock().unwrap().contains(peer)) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
     let ip = srv.split(':').next().unwrap_or("");
-    format!("#!ipxe\nprompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||\niseq ${{platform}} efi || goto bios\nchain --autofree http://{srv}/grub/grubx64.efi ||\nchain --replace http://{srv}/after.ipxe\n:text\nchain --replace http://{srv}/menu.ipxe\n:bios\niseq ${{platform}} pcbios && set netX.dhcp/next-server {ip} ; iseq ${{platform}} pcbios && set netX/next-server {ip} ; iseq ${{platform}} pcbios && chain --replace http://{srv}/grub/core.0 ||\nchain --replace http://{srv}/menu.ipxe\n")
+    format!("#!ipxe\nprompt --key t --timeout 3000 Flashr: starting the graphical menu. Press T for the simple text menu. && goto text ||\niseq ${{platform}} efi || goto bios\nchain --autofree http://{srv}/grub/menu.efi ||\nisset ${{efi/FlashrPick:string}} && chain --replace http://{srv}/after/${{efi/FlashrPick:string}} ||\nchain --replace http://{srv}/after.ipxe\n:text\nchain --replace http://{srv}/menu.ipxe\n:bios\niseq ${{platform}} pcbios && set netX.dhcp/next-server {ip} ; iseq ${{platform}} pcbios && set netX/next-server {ip} ; iseq ${{platform}} pcbios && chain --replace http://{srv}/grub/core.0 ||\nchain --replace http://{srv}/menu.ipxe\n")
 }
 
 /// Keuze die deze pc net in het grafische menu maakte (max 3 min oud).
@@ -1121,21 +1127,69 @@ fn pick_script(s: &Srv, peer: &str) -> Option<String> {
 }
 
 /// Na het grafische menu (UEFI): de keuze starten, of anders het tekstmenu.
-fn after_script(s: &Srv, peer: &str) -> String {
-    pick_script(s, peer).unwrap_or_else(|| format!("#!ipxe\nchain --replace http://{}/menu.ipxe\n", s.srv()))
+fn after_script(s: &Srv, peer: &str, pick: Option<&str>) -> String {
+    s.gtry.lock().unwrap().remove(peer);
+    let srv = s.srv();
+    let Some(pick) = pick else {
+        s.log(format!("{peer}: the graphical menu closed without a choice, showing the simple text menu"));
+        return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n");
+    };
+    s.gok.lock().unwrap().insert(peer.to_string());
+    match pick {
+        "local" => "#!ipxe\nexit\n".into(),
+        "restart" => "#!ipxe\nreboot\n".into(),
+        n => match n.parse::<usize>() { Ok(n) => format!("#!ipxe\nchain --replace http://{srv}/boot/{n}\n"), Err(_) => format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n") },
+    }
 }
 
-/// GRUB-EFI met het serveradres erin (vaste plek van 24 tekens, aangevuld met _).
-fn grub_efi(s: &Srv, peer: &str) -> Vec<u8> {
-    let mut b = GRUB_EFI.to_vec();
-    let put = |b: &mut Vec<u8>, ph: &[u8], val: &str| {
-        let mut v = val.as_bytes().to_vec(); v.resize(ph.len(), b'_');
-        if let Some(i) = b.windows(ph.len()).position(|w| w == ph) { b[i..i + ph.len()].copy_from_slice(&v); }
-    };
-    put(&mut b, b"FLASHRSRV_______________", &s.srv());
-    // IP van de pc zelf: GRUB valt hierop terug als DHCP in GRUB niet lukt (echte netwerkkaarten).
-    put(&mut b, b"FLASHRCIP_______", peer.split(':').next().unwrap_or(""));
-    b
+/// Eén bestand in een tar-archief (ustar), zoals GRUB het leest.
+fn tar_add(out: &mut Vec<u8>, name: &str, data: &[u8]) {
+    let mut h = [0u8; 512];
+    h[..name.len().min(100)].copy_from_slice(&name.as_bytes()[..name.len().min(100)]);
+    h[100..108].copy_from_slice(b"0000644\0"); h[108..116].copy_from_slice(b"0000000\0"); h[116..124].copy_from_slice(b"0000000\0");
+    h[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+    h[136..148].copy_from_slice(b"00000000000\0");
+    h[148..156].copy_from_slice(b"        "); h[156] = b'0';
+    h[257..265].copy_from_slice(b"ustar\x0000");
+    let sum: u32 = h.iter().map(|b| *b as u32).sum();
+    h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    out.extend_from_slice(&h);
+    out.extend_from_slice(data);
+    out.resize(out.len().div_ceil(512) * 512, 0);
+}
+
+/// Zet het archief op de gereserveerde plek in GRUB. None als het niet past.
+fn fill_menu(room: &[u8], tar: &[u8]) -> Option<Vec<u8>> {
+    const MARK: &[u8] = b"FLASHRMENUDISK__";
+    let i = room.windows(MARK.len()).position(|w| w == MARK)?;
+    let space = MARK.len() + room[i + MARK.len()..].iter().take_while(|b| **b == 0).count().min((4 << 20) - MARK.len());
+    if tar.len() + 1024 > space { return None; }
+    let mut o = room.to_vec();
+    o[i..i + MARK.len()].fill(0);
+    o[i..i + tar.len()].copy_from_slice(tar);
+    Some(o)
+}
+
+/// Het hele grafische menu voor UEFI in één bestand: iPXE haalt het op, GRUB hoeft zelf het netwerk niet op.
+/// (GRUB liep op echte laptops vast zodra het de netwerkkaart van iPXE wilde overnemen.)
+fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
+    let mut room = vec![];
+    flate2::read::GzDecoder::new(GRUB_MENU).read_to_end(&mut room).ok()?;
+    let lk = look(s);
+    let cfg = grub_menu(s, peer, true);
+    let mut files: Vec<(String, Vec<u8>)> = vec![("menu.cfg".into(), cfg.clone().into_bytes())];
+    for f in crate::builder::THEME.files() {
+        let Some(n) = f.path().file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
+        if n.starts_with("background.") { continue; }
+        let Some(d) = lk.file(&n) else { continue };
+        files.push((format!("theme/{n}"), if n == "theme.txt" { net_theme(s, peer, &String::from_utf8_lossy(d)).into_bytes() } else { d.to_vec() }));
+    }
+    if safe_gfx(s, peer) { for (f, d) in SAFE_FONTS { files.push((format!("theme/nb/{f}"), d.to_vec())); } }
+    let icons: std::collections::BTreeSet<&str> = cfg.split("--class ").skip(1).filter_map(|x| x.split_whitespace().next()).collect();
+    for i in icons { if let Some(d) = lk.file(&format!("icons/{i}.png")) { files.push((format!("theme/icons/{i}.png"), d.to_vec())); } }
+    let pack = |bg: &[u8]| { let mut t = vec![]; for (n, d) in &files { tar_add(&mut t, n, d); } tar_add(&mut t, "theme/background.png", bg); t };
+    let plain = GRUB_BG[usize::from(crate::builder::base_style(&s.opts.lock().unwrap().look) == "dark")];
+    fill_menu(&room, &pack(&net_background(s))).or_else(|| fill_menu(&room, &pack(plain)))
 }
 
 const PAUSED: &str = "#!ipxe\necho\necho Flashr network boot is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
@@ -1199,7 +1253,9 @@ fn need(x: &Item) -> String {
 
 fn gq(t: &str) -> String { t.chars().filter(|c| !"\"\\$`'\n\r{}".contains(*c)).collect() }
 
-fn grub_menu(s: &Srv, peer: &str) -> String {
+/// Het menu voor GRUB. `efi`: alles staat in de memdisk en de keuze gaat via een EFI-variabele naar iPXE;
+/// BIOS: GRUB haalt alles zelf over het netwerk op.
+fn grub_menu(s: &Srv, peer: &str, efi: bool) -> String {
     let op = s.opts.lock().unwrap().clone();
     let it = s.items.lock().unwrap();
     let srv = s.srv();
@@ -1208,15 +1264,19 @@ fn grub_menu(s: &Srv, peer: &str) -> String {
         if !i.is_empty() && crate::builder::THEME.get_file(format!("icons/{i}.png")).is_some() { i }
         else if x.c.folder == "Windows" { "win11".into() } else { "flashr-own".into() }
     };
-    let mut o = format!("set srv={srv}\nexport srv\nset root=http,$srv\ninsmod all_video\ninsmod gfxterm\ninsmod png\n");
+    let dir = if efi { "(memdisk)" } else { "(http,$srv)/grub" };
+    let mut o = if efi { "set root=memdisk\n".to_string() } else { format!("set srv={srv}\nexport srv\nset root=http,$srv\n") };
+    o += &format!("insmod all_video\ninsmod gfxterm\ninsmod png\n");
     for f in crate::builder::THEME.files().filter(|f| f.path().extension().map(|e| e == "pf2").unwrap_or(false)) {
-        o += &format!("loadfont (http,$srv)/grub/theme/{}\n", f.path().display());
+        o += &format!("loadfont {dir}/theme/{}\n", f.path().display());
     }
     // Mislukte het eerder op deze pc, dan een veilige schermstand (geen wissel naar hoge resolutie).
     let safe = safe_gfx(s, peer);
-    if safe { for (f, _) in SAFE_FONTS { o += &format!("loadfont (http,$srv)/grub/theme/nb/{f}\n"); } }
+    if safe { for (f, _) in SAFE_FONTS { o += &format!("loadfont {dir}/theme/nb/{f}\n"); } }
     o += if safe { "set gfxmode=1024x768,800x600,auto\n" } else { "set gfxmode=1920x1080,1600x900,1366x768,1280x1024,1280x800,1024x768,auto\n" };
-    o += "terminal_output gfxterm\ncat (http,$srv)/grub/stage/gfx\nset theme=(http,$srv)/grub/theme/theme.txt\nexport theme\n";
+    o += "terminal_output gfxterm\n";
+    if !efi { o += "cat (http,$srv)/grub/stage/gfx\n"; }
+    o += &format!("set theme={dir}/theme/theme.txt\nexport theme\n");
     let dt = default_for(s, peer, it.len());
     match dt {
         Some((d, t)) if t > 0 => o += &format!("set default=pick{d}\nset timeout={t}\n"),
@@ -1225,7 +1285,7 @@ fn grub_menu(s: &Srv, peer: &str) -> String {
     let pin = gq(op.pin.trim());
     let un = if pin.is_empty() { "" } else { " --unrestricted" };
     if !pin.is_empty() { o += &format!("set superusers=\"flashr\"\npassword flashr {pin}\nexport superusers\n"); }
-    let go = |i: usize| format!("    cat (http,$srv)/pick/{i}\n    if [ \"$grub_platform\" = \"efi\" ]; then exit; fi\n    linux16 (http,$srv)/ipxe.lkrn\n    boot\n");
+    let go = |i: usize| if efi { format!("    flashrpick {i}\n    exit\n") } else { format!("    cat (http,$srv)/pick/{i}\n    linux16 (http,$srv)/ipxe.lkrn\n    boot\n") };
     let label = |x: &Item| -> String {
         let n = gq(&x.c.name);
         match &x.st {
@@ -1260,7 +1320,8 @@ fn grub_menu(s: &Srv, peer: &str) -> String {
         }
         o += "}\n";
     }
-    o += "menuentry \"Start this PC from its own disk\" --class vtoyret --unrestricted { if [ \"$grub_platform\" = \"efi\" ]; then cat (http,$srv)/pick/local; fi; exit }\nmenuentry \"Restart this PC\" --class vtoyret --unrestricted { cat (http,$srv)/pick/restart; reboot }\n";
+    let (local, restart) = if efi { ("flashrpick local; exit", "flashrpick restart; exit") } else { ("exit", "cat (http,$srv)/pick/restart; reboot") };
+    o += &format!("menuentry \"Start this PC from its own disk\" --class vtoyret --unrestricted {{ {local} }}\nmenuentry \"Restart this PC\" --class vtoyret --unrestricted {{ {restart} }}\n");
     o
 }
 
@@ -1415,5 +1476,22 @@ mod tests {
         assert_eq!(m.len(), 2);
         menu_loaded(&mut m, "a");
         assert!(m.contains_key("b") && m.len() == 1);
+    }
+    #[test]
+    fn menu_fits_in_grub() {
+        let mut room = vec![];
+        flate2::read::GzDecoder::new(GRUB_MENU).read_to_end(&mut room).unwrap();
+        let mut tar = vec![];
+        tar_add(&mut tar, "menu.cfg", b"set timeout=-1\n");
+        assert_eq!(tar.len(), 1024);
+        let o = fill_menu(&room, &tar).unwrap();
+        assert_eq!(o.len(), room.len());
+        assert!(fill_menu(&room, &vec![1; 4 << 20]).is_none());
+        // Elke skin moet passen, met alle iconen erbij
+        let icons: usize = crate::builder::THEME.get_dir("icons").unwrap().files().map(|f| f.contents().len() + 1024).sum();
+        for id in crate::builder::SKINS.dirs().filter_map(|d| d.path().to_str()) {
+            let bg = crate::builder::look(id).background(true).unwrap().unwrap();
+            assert!(bg.len() + icons + 300_000 < 4 << 20, "{id}: {} bytes", bg.len());
+        }
     }
 }
