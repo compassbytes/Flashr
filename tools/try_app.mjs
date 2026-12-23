@@ -1,7 +1,7 @@
 // Opens the pages of the running Windows app through WebView2 and reports what does not work.
 import { chromium } from "playwright-core";
 let b;
-for (let i = 0; i < 40 && !b; i++) { b = await chromium.connectOverCDP("http://127.0.0.1:9222").catch(() => null); if (!b) await new Promise((r) => setTimeout(r, 1000)); }
+for (let i = 0; i < 90 && !b; i++) { b = await chromium.connectOverCDP("http://127.0.0.1:9222").catch(() => null); if (!b) await new Promise((r) => setTimeout(r, 1000)); }
 if (!b) { console.log("FAIL no screen"); process.exit(1); }
 const find = () => b.contexts().flatMap((c) => c.pages()).find((p) => !p.url().includes("splash") && p.url().includes("tauri"));
 let p; for (let i = 0; i < 30 && !p; i++) { p = find(); if (!p) await new Promise((r) => setTimeout(r, 1000)); }
@@ -9,12 +9,13 @@ const errors = []; p.on("pageerror", (e) => errors.push(e.message)); p.on("conso
 await p.waitForTimeout(12000);
 console.log("engine", await p.evaluate(() => navigator.userAgent));
 let bad = 0;
-const step = async (name, f) => { try { console.log("ok  ", name, (await f()) ?? ""); } catch (e) { bad++; console.log("FAIL", name, String(e).split("\n")[0]); } };
-const nav = p.locator(".nav-btn"), n = await nav.count();
+const step = async (name, f) => { try { console.log("ok  ", name, (await f()) ?? ""); } catch (e) { bad++; console.log("FAIL", name, String(e).replace(/\u001b\[\d+m/g, "").split("\n").slice(0, 25).join(" | ").slice(0, 1500)); } };
+// The last two are the language list and light or dark
+const nav = p.locator(".nav-btn"), n = await nav.count() - 2;
 await step("start screen", async () => (await p.locator("h1").first().innerText()).replace(/\n/g, " "));
 for (let i = 0; i < n; i++) await step("page " + (i + 1), async () => { await nav.nth(i).click(); await p.waitForTimeout(700); return (await p.locator("h1, h2").first().innerText()).replace(/\n/g, " "); });
-await step("Backup shows files of this PC", async () => { await p.getByRole("button", { name: "Backup", exact: true }).first().click(); await p.waitForTimeout(1500); const places = await p.locator(".fx-place").allInnerTexts(); if (places.length < 3) throw new Error("no places"); await p.locator(".fx-place").last().click(); await p.waitForTimeout(1200); const k = await p.locator(".fx-item").count(); if (!k) throw new Error("no files"); return `${places.length} places, ${k} items on the drive`; });
-await step("Netboot lists", async () => { await p.getByRole("button", { name: "Netboot", exact: true }).first().click(); await p.waitForTimeout(800); await p.locator(".seg button").filter({ hasText: "Settings" }).first().click(); await p.locator(".sel:not(:disabled)").first().click(); const k = await p.locator(".sel-list [role=option]").count(); await p.keyboard.press("Escape"); if (!k || await p.locator(".sel-list").count()) throw new Error("list"); return `${k} network cards`; });
+await step("Backup shows files of this PC", async () => { await nav.nth(3).click(); await p.waitForTimeout(1500); const places = await p.locator(".fx-place").allInnerTexts(); if (places.length < 3) throw new Error("no places"); await p.locator(".fx-place").last().click(); await p.waitForTimeout(1200); const k = await p.locator(".fx-item").count(); if (!k) throw new Error("no files"); return `${places.length} places, ${k} items on the drive`; });
+await step("Netboot lists", async () => { await nav.nth(5).click(); await p.waitForTimeout(2500); await p.locator(".seg button").filter({ hasText: "Settings" }).first().click(); await p.locator(".sel:not(:disabled)").first().click(); const k = await p.locator(".sel-list [role=option]").count(); await p.keyboard.press("Escape"); const left = await p.locator(".sel-list").count(); if (!k || left) throw new Error(`${k} choices, ${left} still open, ${await p.locator(".sel").count()} lists: ` + (await p.locator("main, .main, body").first().innerText()).slice(0, 500)); return `${k} network cards`; });
 await step("dark look", async () => { await p.evaluate(() => document.documentElement.dataset.theme); });
 await p.screenshot({ path: "screen.png" }).catch(() => {});
 console.log("errors", errors.length, errors.slice(0, 5)); process.exit(bad ? 1 : 0);

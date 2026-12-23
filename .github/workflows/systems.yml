@@ -43,7 +43,14 @@ jobs:
           (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber | Out-String).Trim()
           npm install --no-save playwright-core | Out-Null
           $app = Start-Process src-tauri/target/debug/flashr-app.exe -PassThru
-          node tools/try_app.mjs; $code = $LASTEXITCODE
+          node tools/try_app.mjs | Tee-Object -Variable said; $code = $LASTEXITCODE
+          if ($said -match "no screen") {
+            Get-Process flashr-app -ErrorAction SilentlyContinue | Format-List Id, MainWindowTitle, Responding
+            Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(900, $_.CommandLine.Length)) }
+            Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Format-List pv, location
+            Get-NetTCPConnection -State Listen -LocalPort 9222 -ErrorAction SilentlyContinue | Format-List LocalAddress, OwningProcess
+            Get-WinEvent -FilterHashtable @{ LogName = "Application"; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message
+          }
           if ($app.HasExited) { "FAIL app closed: $($app.ExitCode)"; $code = 1 } else { "ok   app still runs"; Stop-Process $app -Force }
           exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
