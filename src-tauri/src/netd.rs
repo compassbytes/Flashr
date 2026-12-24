@@ -1231,7 +1231,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         if let Some((ini, zip)) = pe {
             return match (f, zip) {
                 ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
-                ("flashr.cmd", z) => { let t = pe_cmd(z.is_some()); let t = if std::env::var("FLASHR_TRY").is_ok_and(|t| t == "wmi") { t.replacen("set ISO=\r\n", &format!("echo %time% > X:\\iso.log\r\nflashriso.exe {} {} iqn.2025-12.com.compassbytes.flashr:iso{n} >> X:\\iso.log 2>&1\r\necho exit %errorlevel% >> X:\\iso.log\r\nset ISO=\r\n", s.cfg.ip, s.cfg.port), 1) } else { t }; send_bytes(c, "text/plain", t.as_bytes(), head) }
+                ("flashr.cmd", z) => { let t = pe_cmd(z.is_some()); let t = if std::env::var("FLASHR_TRY").is_ok_and(|t| t.starts_with("wmi")) { t.replacen("set ISO=\r\n", &format!("echo %time% > X:\\iso.log\r\nflashriso.exe {} {} iqn.2025-12.com.compassbytes.flashr:iso{n} {} >> X:\\iso.log 2>&1\r\necho exit %errorlevel% >> X:\\iso.log\r\nset ISO=\r\n", s.cfg.ip, s.cfg.port, std::env::var("FLASHR_TRY").unwrap_or_default()), 1) } else { t }; send_bytes(c, "text/plain", t.as_bytes(), head) }
                 ("flashriso.exe", _) => send_bytes(c, "application/octet-stream", include_bytes!("../netboot/flashriso.exe"), head),
                 ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
@@ -1466,7 +1466,7 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
             drop_log(s, format!("{peer} starts {}", x.c.name));
             s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
             let disc = crate::iscsi::hook(&ip, s.cfg.port, n);
-            let disc = if std::env::var("FLASHR_TRY").is_ok_and(|t| t == "none" || t == "wmi") { String::new() } else { format!("set ibftmode {}\n{disc}", std::env::var("FLASHR_TRY").unwrap_or_default()) };
+            let disc = if std::env::var("FLASHR_TRY").is_ok_and(|t| t == "none" || t.starts_with("wmi")) { String::new() } else { format!("set ibftmode {}\n{disc}", std::env::var("FLASHR_TRY").unwrap_or_default()) };
             match &r.boot {
                 // Memtest86+ en dergelijke: de ISO is niet meer dan één UEFI-programma, dat start rechtstreeks.
                 Boot::San if one_efi(r) => format!("#!ipxe\n{clean_up}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n{RESET}\

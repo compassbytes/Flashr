@@ -37,6 +37,7 @@ static int instance(WCHAR *name, int max) {
 
 /* The driver only starts by itself when the firmware passed on an iSCSI disk. Otherwise its device has to be made or started. */
 static GUID scsi = { 0x4d36e97b, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
+static const char *way = "";
 static void device(void) {
   SP_DEVINFO_DATA d = { sizeof d }; HDEVINFO l = SetupDiGetClassDevsW(NULL, L"ROOT", NULL, DIGCF_ALLCLASSES); int have = 0;
   for (DWORD i = 0; SetupDiEnumDeviceInfo(l, i, &d); i++) {
@@ -50,11 +51,11 @@ static void device(void) {
   if (have) return;
   /* The installer of Windows waits forever here, so this writes down itself what it would have: device, driver and settings. */
   static const WCHAR hw[] = L"Root\\iSCSIPrt\0"; DWORD e = 0, zero = 0; WCHAR id[300] = L"";
-  static const struct { const WCHAR *name; DWORD v; } set[] = {
+  struct { const WCHAR *name; DWORD v; } set[] = {
     { L"MaxTransferLength", 262144 }, { L"MaxBurstLength", 262144 }, { L"FirstBurstLength", 65536 }, { L"MaxRecvDataSegmentLength", 65536 },
     { L"MaxPendingRequests", 255 }, { L"MaxConnectionRetries", 0xffffffff }, { L"MaxRequestHoldTime", 60 }, { L"LinkDownTime", 15 }, { L"DelayBetweenReconnect", 5 },
-    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", 1 },
-    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", 1 } };
+    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", strcmp(way, "wmi2") ? 1 : 10 },
+    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", strcmp(way, "wmi3") ? 1 : 0 } };
   l = SetupDiCreateDeviceInfoList(&scsi, NULL); d.cbSize = sizeof d;
   if (!SetupDiCreateDeviceInfoW(l, L"iSCSIPrt", &scsi, L"Microsoft iSCSI Initiator", NULL, DICD_GENERATE_ID, &d)) e = GetLastError();
   if (!e && !SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_HARDWAREID, (const BYTE *)hw, sizeof hw)) e = GetLastError();
@@ -81,6 +82,7 @@ static DWORD WINAPI enough(void *x) { (void)x; Sleep(150000); printf("too long\n
 int main(int c, char **v) {
   if (c < 4) return 2;
   WCHAR name[512]; int i;
+  if (c > 4) way = v[4];
   setvbuf(stdout, NULL, _IONBF, 0);
   CreateThread(NULL, 0, enough, NULL, 0, NULL);
   if (!instance(name, 512)) device();
@@ -92,10 +94,11 @@ int main(int c, char **v) {
   for (i = 0; i < 6; i++) {
     static Login l; Result r = {0}; ULONG n = sizeof r;
     memset(&l, 0, sizeof l);
-    l.port = i & 1 ? 0 : 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1;
+    if (i == 1) { static struct { WCHAR name[224]; } in; ULONG out[4] = {0}, m = sizeof out; wcscpy(in.name, L"iqn.1991-05.com.microsoft:winpe"); e = WmiExecuteMethodW(h, name, 92, sizeof in, &in, &m, out); printf("name: error %lu status %lx\n", e, out[0]); }
+    l.port = i == 5 ? 0 : 0xffffffff; l.security = i == 3; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1;
     l.portal.addr.type = 1; l.portal.addr.v4 = a | b << 8 | d << 16 | f << 24;
     MultiByteToWideChar(CP_ACP, 0, v[1], -1, l.portal.addr.text, 257);
-    wcscpy(l.me, L"iqn.1991-05.com.microsoft:winpe"); MultiByteToWideChar(CP_ACP, 0, v[3], -1, l.target, 224);
+    if (i == 2) wcscpy(l.me, L"iqn.1991-05.com.microsoft:winpe"); if (i == 4) l.portal.addr.type = 0; MultiByteToWideChar(CP_ACP, 0, v[3], -1, l.target, 224);
     l.map.bus = l.map.target = 0xffffffff;
     ULONG t = GetTickCount(); e = WmiExecuteMethodW(h, name, 30, sizeof l, &l, &n, &r);
     printf("login %d: error %lu status %lx session %llx size %lu, %lu ms\n", i, e, r.status, r.session, n, GetTickCount() - t);
