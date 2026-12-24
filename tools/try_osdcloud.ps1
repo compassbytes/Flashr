@@ -37,9 +37,10 @@ if (-not (Get-NetAdapter -Name Cable -ErrorAction SilentlyContinue)) {
 }
 New-VM -Name osd -Generation 2 -MemoryStartupBytes 3GB -NoVHD -SwitchName cable | Out-Null
 Set-VMMemory osd -DynamicMemoryEnabled $false; Set-VMFirmware osd -EnableSecureBoot Off -FirstBootDevice (Get-VMNetworkAdapter osd)
-# An older PC, without UEFI
+# An older PC, without UEFI. Windows has no driver for the card such a virtual PC starts from, so a second card does the work in WinPE:
+# the ISO drive hangs on the first card and can't come back here, the OSDCloud folder must still arrive.
 New-VM -Name old -Generation 1 -MemoryStartupBytes 3GB -NoVHD | Out-Null; Set-VMMemory old -DynamicMemoryEnabled $false
-Get-VMNetworkAdapter old | Remove-VMNetworkAdapter; Add-VMNetworkAdapter old -IsLegacy $true -SwitchName cable; Set-VMBios old -StartupOrder @("LegacyNetworkAdapter", "CD", "IDE", "Floppy")
+Get-VMNetworkAdapter old | Remove-VMNetworkAdapter; Add-VMNetworkAdapter old -IsLegacy $true -SwitchName cable; Add-VMNetworkAdapter old -SwitchName cable; Set-VMBios old -StartupOrder @("LegacyNetworkAdapter", "CD", "IDE", "Floppy")
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $bad = 0
@@ -56,7 +57,7 @@ function try_iso($vm, $file, $want) {
   $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
-try_iso old pe "found=1,edition=Pro,from=[D-W],big=$big"
+try_iso old pe "found=1,edition=Pro"
 try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
 try_iso osd win "setup from [D-Y] CDRom"
 exit $bad
