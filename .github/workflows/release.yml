@@ -198,6 +198,10 @@ jobs:
           pattern: files-*
           merge-multiple: true
           path: release
+      - name: Pack the setup for Intune
+        env:
+          V: ${{ needs.windows.outputs.version }}
+        run: python3 tools/intunewin.py "release/Flashr_${V}_x64-setup.exe" "release/Flashr_${V}_x64-setup.intunewin"
       - name: Write version.json
         env:
           V: ${{ needs.windows.outputs.version }}
@@ -227,6 +231,7 @@ jobs:
             python3 -c 'import json; print("\n".join("- " + x for x in json.load(open("release-notes.json"))["en"]))'
             printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer) or `Flashr-%s-portable.exe`\n' "$V" "$V"
             printf '**Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Mint, Debian) or `.AppImage`\n'
+            printf '**Intune:** `.intunewin`, steps on https://flashr.compassbytes.com/enterprise.html\n'
             printf '\n## SHA-256\n\nCompare a download with `Get-FileHash <file>` (Windows) or `sha256sum <file>` (Linux).\n\n```\n'
             grep -v ' version.json' release/SHA256SUMS.txt
             printf '```\n'
