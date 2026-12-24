@@ -24,6 +24,10 @@ $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } 
 for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,$say,log=$log"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
 Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
+reg load HKLM\pe "$w\mount\Windows\System32\config\SYSTEM" | Out-Null
+reg query HKLM\pe\ControlSet001\Services\iScsiPrt /s; reg query HKLM\pe\ControlSet001\Enum\ROOT /s /f iscsi; reg query HKLM\pe\ControlSet001\Services\MSiSCSI
+Get-ChildItem "$w\mount\Windows\System32\newdev.dll", "$w\mount\Windows\System32\setupapi.dll", "$w\mount\Windows\INF\iscsi.inf" -ErrorAction Ignore | ForEach-Object FullName
+[gc]::Collect(); reg unload HKLM\pe | Out-Null
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
 '{ "OSEdition": "Pro" }' | Set-Content "$m\OSDCloud\Automate\Start-OSDCloudGUI.json"
 New-Item -ItemType Directory "$m\extra" | Out-Null

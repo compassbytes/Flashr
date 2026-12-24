@@ -1,6 +1,8 @@
 /* Connects an ISO of the FlashrNet server as a DVD drive in WinPE. WinPE has the iSCSI driver but not the program for it,
    so this asks the driver itself. Usage: flashriso <address> <port> <name> */
 #include <windows.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
 #include <wmistr.h>
 #include <stdio.h>
 
@@ -33,10 +35,39 @@ static int instance(WCHAR *name, int max) {
   memcpy(name, s + 2, k * 2); name[k] = 0; return 1;
 }
 
+/* The driver only starts by itself when the firmware passed on an iSCSI disk. Otherwise its device has to be made or started. */
+static GUID scsi = { 0x4d36e97b, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
+static void device(void) {
+  SP_DEVINFO_DATA d = { sizeof d }; HDEVINFO l = SetupDiGetClassDevsW(NULL, L"ROOT", NULL, DIGCF_ALLCLASSES); int have = 0;
+  for (DWORD i = 0; SetupDiEnumDeviceInfo(l, i, &d); i++) {
+    WCHAR id[300] = L""; ULONG st = 0, pr = 0; SetupDiGetDeviceInstanceIdW(l, &d, id, 300, NULL);
+    CONFIGRET r = CM_Get_DevNode_Status(&st, &pr, d.DevInst, 0); CharUpperW(id);
+    if (!wcsstr(id, L"ISCSI")) continue;
+    have = 1; printf("device %ls cr %lu status %lx problem %lu\n", id, r, st, pr);
+    printf("enable %lu\n", CM_Enable_DevNode(d.DevInst, 0)); printf("setup %lu\n", CM_Setup_DevNode(d.DevInst, CM_SETUP_DEVNODE_READY));
+  }
+  SetupDiDestroyDeviceInfoList(l);
+  if (have) return;
+  static const WCHAR hw[] = L"Root\\iSCSIPrt\0"; DWORD e = 0;
+  l = SetupDiCreateDeviceInfoList(&scsi, NULL); d.cbSize = sizeof d;
+  if (!SetupDiCreateDeviceInfoW(l, L"iSCSIPrt", &scsi, L"Microsoft iSCSI Initiator", NULL, DICD_GENERATE_ID, &d)) e = GetLastError();
+  if (!e && !SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_HARDWAREID, (const BYTE *)hw, sizeof hw)) e = GetLastError();
+  if (!e && !SetupDiCallClassInstaller(DIF_REGISTERDEVICE, l, &d)) e = GetLastError();
+  printf("made %lx\n", e);
+  WCHAR inf[MAX_PATH]; GetWindowsDirectoryW(inf, 200); wcscat(inf, L"\\INF\\iscsi.inf");
+  HMODULE m = LoadLibraryW(L"newdev.dll"); BOOL again = 0;
+  BOOL (WINAPI *up)(HWND, const WCHAR *, const WCHAR *, DWORD, BOOL *) = m ? (void *)GetProcAddress(m, "UpdateDriverForPlugAndPlayDevicesW") : NULL;
+  if (up) { SetLastError(0); BOOL ok = up(NULL, L"Root\\iSCSIPrt", inf, 1, &again); printf("driver %d %lx\n", ok, GetLastError()); if (ok) return; }
+  else printf("no newdev\n");
+  fflush(stdout); printf("drvload %d\n", system("drvload %SystemRoot%\\INF\\iscsi.inf"));
+}
+
 int main(int c, char **v) {
   if (c < 4) return 2;
   WCHAR name[512]; int i;
-  for (i = 0; !instance(name, 512); i++) { if (i == 5) return 3; Sleep(500); }
+  setvbuf(stdout, NULL, _IONBF, 0);
+  if (!instance(name, 512)) device();
+  for (i = 0; !instance(name, 512); i++) { if (i == 10) return 3; Sleep(500); }
   printf("driver %ls\n", name);
   HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
   unsigned a, b, d, f; if (sscanf(v[1], "%u.%u.%u.%u", &a, &b, &d, &f) != 4) return 2;
