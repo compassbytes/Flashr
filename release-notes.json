@@ -1,32 +1,32 @@
 {
   "en": [
-    "FlashrNet on Windows: other PCs are now found with the firewall on, also with only a cable and no router.",
-    "Does a policy of your workplace block FlashrNet? Then the app now says so, and how to solve it.",
-    "Your own WinPE ISOs now start properly over the network."
+    "Your own WinPE or Windows ISO stays connected as a DVD drive over the network until that PC restarts, just like a USB stick. OSDCloud settings are found too.",
+    "FlashrNet on Windows: other PCs are found with the firewall on, also with only a cable. Does a policy block it? Then the app says so.",
+    "The server PC no longer goes to sleep while FlashrNet runs, and your own Windows ISOs install over the network."
   ],
   "nl": [
-    "FlashrNet op Windows: andere pc's worden nu ook gevonden met de firewall aan, ook met alleen een kabel en zonder router.",
-    "Houdt beleid van je werk FlashrNet tegen? Dan zegt de app dat nu, en hoe je het oplost.",
-    "Je eigen WinPE-ISO's starten nu goed via het netwerk."
+    "Je eigen WinPE- of Windows-ISO blijft via het netwerk als dvd-station gekoppeld tot die pc herstart, net als een USB-stick. Ook OSDCloud-instellingen werken.",
+    "FlashrNet op Windows: andere pc's worden gevonden met de firewall aan, ook met alleen een kabel. Houdt beleid het tegen, dan zegt de app dat.",
+    "De server-pc valt niet meer in slaap zolang FlashrNet draait, en je eigen Windows-ISO's installeren via het netwerk."
   ],
   "de": [
-    "FlashrNet unter Windows: Andere PCs werden jetzt auch mit aktiver Firewall gefunden, auch nur mit Kabel und ohne Router.",
-    "Blockiert eine Firmenrichtlinie FlashrNet? Dann sagt die App das jetzt, und wie du es löst.",
-    "Eigene WinPE-ISOs starten jetzt richtig über das Netzwerk."
+    "Eigene WinPE- oder Windows-ISOs bleiben über das Netzwerk als DVD-Laufwerk verbunden, bis der PC neu startet, wie ein USB-Stick. Auch für OSDCloud.",
+    "FlashrNet unter Windows: Andere PCs werden auch mit Firewall gefunden, auch nur mit Kabel. Blockiert eine Richtlinie, sagt die App das.",
+    "Der Server-PC geht nicht mehr in den Ruhezustand, solange FlashrNet läuft, und eigene Windows-ISOs lassen sich über das Netzwerk installieren."
   ],
   "fr": [
-    "FlashrNet sous Windows : les autres PC sont trouvés même avec le pare-feu actif, y compris avec un simple câble sans routeur.",
-    "Une règle de votre entreprise bloque FlashrNet ? L'app le dit maintenant, avec la solution.",
-    "Vos propres ISO WinPE démarrent correctement par le réseau."
+    "Votre ISO WinPE ou Windows reste connectée comme lecteur DVD par le réseau jusqu'au redémarrage du PC, comme une clé USB. OSDCloud compris.",
+    "FlashrNet sous Windows : les autres PC sont trouvés avec le pare-feu actif, même avec un simple câble. Si une règle bloque, l'app le dit.",
+    "Le PC serveur ne se met plus en veille tant que FlashrNet tourne, et vos propres ISO Windows s'installent par le réseau."
   ],
   "es": [
-    "FlashrNet en Windows: ahora encuentra otros PC con el firewall activado, también solo con un cable y sin router.",
-    "¿Una directiva de tu empresa bloquea FlashrNet? La app lo indica ahora, y cómo resolverlo.",
-    "Tus propias ISO de WinPE arrancan bien por la red."
+    "Tu ISO de WinPE o Windows sigue conectada como unidad de DVD por la red hasta que ese PC se reinicia, como un USB. También con OSDCloud.",
+    "FlashrNet en Windows: encuentra otros PC con el firewall activado, también solo con un cable. Si una directiva lo bloquea, la app lo dice.",
+    "El PC servidor ya no entra en suspensión mientras FlashrNet funciona, y tus propias ISO de Windows se instalan por la red."
   ],
   "it": [
-    "FlashrNet su Windows: ora trova gli altri PC anche con il firewall attivo, anche solo con un cavo e senza router.",
-    "Un criterio aziendale blocca FlashrNet? Ora l'app lo dice, e come risolvere.",
-    "Le tue ISO WinPE ora si avviano bene tramite la rete."
+    "La tua ISO WinPE o Windows resta collegata come unità DVD via rete finché quel PC non si riavvia, come una chiavetta USB. Anche con OSDCloud.",
+    "FlashrNet su Windows: trova gli altri PC con il firewall attivo, anche solo con un cavo. Se un criterio lo blocca, l'app lo dice.",
+    "Il PC server non va più in sospensione mentre FlashrNet è attivo, e le tue ISO di Windows si installano via rete."
   ]
 }
