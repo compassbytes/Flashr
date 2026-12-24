@@ -113,3 +113,16 @@ export function programLogo(id: string): { backgroundImage: string; backgroundSi
   if (i === undefined || NONE.has(id)) return undefined;
   return { backgroundImage: `url("${sheet}")`, backgroundSize: `${COLS * 100}% ${rows * 100}%`, backgroundPosition: `${(i % COLS) / (COLS - 1) * 100}% ${Math.floor(i / COLS) / (rows - 1) * 100}%` };
 }
+
+/** Zelfde mapnaam als slug() in winget.rs. */
+const slug = (id: string) => id.toLowerCase().replace(/[^a-z0-9]/g, "-").slice(0, 60);
+/** Logo's van de gekozen programma's als png, voor het venster op de nieuwe pc. */
+export async function programLogos(ids: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  try {
+    const img = new Image(); img.src = sheet; await img.decode(); const n = img.naturalWidth / COLS;
+    const c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d")!;
+    for (const id of ids) { const i = place.get(id); if (i === undefined || NONE.has(id)) continue; g.clearRect(0, 0, n, n); g.drawImage(img, (i % COLS) * n, Math.floor(i / COLS) * n, n, n, 0, 0, n, n); out["logo:" + slug(id)] = c.toDataURL("image/png").split(",")[1]; }
+  } catch { /* zonder logo komt de eerste letter */ }
+  return out;
+}

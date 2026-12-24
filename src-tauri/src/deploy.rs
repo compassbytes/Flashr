@@ -320,6 +320,11 @@ async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String
         }
         done += n;
     }
+    // Logo's komen als png mee met de teksten van de app
+    for s in &list {
+        use base64::Engine;
+        if let Some(b) = texts.get(&format!("logo:{}", s.pack.id)).and_then(|t| base64::engine::general_purpose::STANDARD.decode(t).ok()).filter(|b| b.starts_with(b"\x89PNG") && b.len() < 1 << 20) { std::fs::write(to.join("packages").join(&s.pack.id).join("flashr-logo.png"), b).map_err(err)?; }
+    }
     std::fs::write(to.join(HELPER), EXE).map_err(err)?;
     std::fs::write(to.join("stamp"), stamp(d, texts)).map_err(err)?;
     let mut f = std::fs::File::create(to.join(CONFIG)).map_err(err)?;
@@ -474,6 +479,20 @@ mod tests {
         put(&pc, &stick, &d, &t, |_, _| {}).await.unwrap();
         assert!(!stick.join(DIR).exists());
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Stick voor een proef op een echte Windows (tools/try_deployer.ps1): FLASHR_STICK=map, FLASHR_PICK=namen met komma's.
+    #[tokio::test]
+    async fn fills_a_real_stick() {
+        let (Ok(to), Ok(pick)) = (std::env::var("FLASHR_STICK"), std::env::var("FLASHR_PICK")) else { return };
+        let base = std::env::temp_dir().join("flashr-pc"); let own = base.join("packages/broken-1"); std::fs::create_dir_all(&own).unwrap(); std::fs::create_dir_all(&to).unwrap();
+        // Een pakket dat altijd mislukt; de rest hoort gewoon door te gaan
+        std::fs::copy(r"C:\Windows\System32\findstr.exe", own.join("broken.exe")).unwrap();
+        let mut list = vec![Pack { id: "broken-1".into(), name: "Broken".into(), file: "broken.exe".into(), args: "x C:\\nothing".into(), kind: "EXE".into(), ..Default::default() }];
+        list.extend(pick.split(',').map(|i| Pack { id: i.into(), name: i.rsplit('.').next().unwrap().into(), kind: READY.into(), ..Default::default() }));
+        let d = Deploy { list, ..Default::default() };
+        let t = std::fs::read_to_string(std::env::var("FLASHR_TEXTS").unwrap()).map(|s| serde_json::from_str(&s).unwrap()).unwrap();
+        println!("skipped {:?}", put(&base, Path::new(&to), &d, &t, |_, _| {}).await.unwrap());
     }
 
     /// Echte installers bekijken: FLASHR_LOOK=map met .exe en .msi.

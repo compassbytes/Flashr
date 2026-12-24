@@ -1,0 +1,35 @@
+name: Deployer
+
+# Puts real programs on a stick and installs them on a real Windows
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/deployer.yml, tools/try_deployer.ps1, tools/deploy/**, src-tauri/deploy/**, src-tauri/src/deploy.rs, src-tauri/src/winget.rs]
+
+concurrency:
+  group: deployer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      FLASHR_STICK: C:\stick
+      FLASHR_TEXTS: ${{ github.workspace }}\tools\deploy\texts.json
+      FLASHR_PICK: 7zip.7zip,VideoLAN.VLC,KeePassXCTeam.KeePassXC,ShareX.ShareX,Microsoft.WindowsTerminal,jqlang.jq,Rufus.Rufus,Microsoft.Sysinternals.ProcessExplorer,Spotify.Spotify
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: mkdir dist && echo "<html></html>" > dist/index.html
+        shell: bash
+      - name: Fill a stick
+        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml -- fills_a_real_stick --nocapture
+      - name: Install
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./tools/try_deployer.ps1 C:\stick

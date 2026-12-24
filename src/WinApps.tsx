@@ -1,52 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import logo from "./assets/brand/logo-deployer.svg";
 import logoDark from "./assets/brand/logo-deployer-dark.svg";
-import { programLogo } from "./logos";
+import { programLogo, programLogos } from "./logos";
 import { READY, READY_CATS } from "./ready";
+import { NAME, catName, winTexts, type Texts } from "./winTexts";
 import { FY_STILL, Icon, Overlay, WinFields, useT, winErr, winSummary } from "./App";
 import * as api from "./api";
 
 /* Programma's: Flashr bouwt zelf pakketten van gewone installers en draait ze op een nieuwe pc na de installatie van Windows. */
-const NAME = "Flashr-Deployer";
-const en = {
-  nav: NAME, title: NAME, sub: "Everything for a new Windows PC in one place: your settings and your programs.",
-  t1: "Windows", t2: "Programs", t3: "On a stick", all: "Popular", allB: "Always the newest version, straight from the maker.", addIt: "Add", added: "Added", own: "Own installer", find: "Search {n} programs", allN: "All {n}", noHit: "Not found. Add it yourself with “Own installer”.", choice: "Your choice", choiceN: "{n} programs chosen", choice0: "Nothing chosen yet", showIt: "View", newest: "Newest version", everything: "All", noneYet: "Pick programs on the left, or add your own installer.", clear: "Clear all", catT: "Systems and tools", tabT: "Windows Applications", w1: "Answer the questions of Windows in advance", w1b: "Leave a field empty and Windows asks it itself. You always pick the disk on the PC.",
-  next1: "Next: Windows", next2: "Next: on a stick", p1: "Put it on your sticks", p1b: "Works with Windows 10 and 11 (64-bit) on the stick. The Windows ISO itself is not changed.", putOn: "Put on the stick", upd: "Update", takeOff: "Take off", isOn: "On this stick", noStick: "No Flashr stick plugged in.", noSet: "Windows asks everything itself", noProg: "No programs", sum: "This goes along", busyS: "Writing…", wizT: "Use your Windows setup", wizOpen: "Change", add: "New package", see: "See what happens on the PC",
-  nwT: "There is no Windows on {s} yet", nwB: "Flashr can download it from Microsoft now and link your settings and programs to it.", nwL: "Language", nwGo: "Download and link", nwOwn: "I have my own ISO", nwLater: "Without Windows for now", nwSize: "About 8 GB. You can keep using Flashr meanwhile.", nwGet: "Downloading {w} · {p}%", nwLink: "Linking your settings and programs…", nwNone: "No Windows on this stick yet", nwWait: "Ready. Links itself as soon as Windows is on this stick", nwLinked: "Linked to {f}",
-  how: "How it works", h1: "Pick an installer", h1b: "The .exe or .msi you normally double-click.", h2: "Flashr makes a package", h2b: "It finds out how the program installs without questions.", h3: "It installs by itself", h3b: "Right after Windows, while you do something else.",
-  list: "Your packages", listB: "They install from top to bottom.", none: "No packages yet. Start with “New package”.", up: "Up", down: "Down", del: "Remove", on: "On the stick", total: "{n} packages, {g}",
-  look: "This is what you see on the PC",
-  copy: "Copy everything to the PC first, so the stick can come out sooner", reboot: "Restart at the end if a program asks for it", again3: "If a program fails, Flashr tries it 3 more times. After that it carries on with the rest.",
-  b1: "Installer", b2: "Look", b3: "Try", b4: "Done", back: "Back", next: "Next", cancel: "Cancel", save: "Save package",
-  drop: "Drag an installer here", dropB: "or click one of these examples", psadt: "I already have a PSADT package", psadtB: "Folder with Invoke-AppDeployToolkit.exe",
-  scan: "Flashr looks at {f}", s1: "Which kind of installer is it?", s2: "What is the program called?", s3: "How does it install without questions?", s4: "Does it need a restart?", no: "No", yes: "Yes, at the end",
-  known: "Flashr knows this kind. You don't have to fill in anything.", unknown: "Flashr doesn't know this one. Pick what the maker writes, or try them one by one.", unk: "Unknown", choose: "Choose an option", isPs: "This package brings its own instructions. Flashr runs it as it is.",
-  tryT: "Try it on this PC", tryB: "This really installs the program here, exactly as it will go later. You can skip this.", tryGo: "Try it now", trying: "Installing without questions…", tryOk: "It worked. Flashr saw this appear and checks for it later:", tryBad: "The installer kept asking questions. Go back and choose another option.", skip: "Skip",
-  name: "Name", ver: "Version", inside: "What is in the package?", in1: "the installer itself", in2: "name, version, options and what to check afterwards", in3: "the logo in the window", doneT: "Your package is ready", doneB: "It goes along with every stick you tailor Windows on.",
-  s1w: "Windows is being installed", s1b: "With the answers you gave in advance", s2w: "First sign-in", s2b: "Flashr starts your programs by itself", s3w: "Done", s3b: "The PC is ready to use",
-  wait: "Waiting", run: "Installing", okR: "Done, wants a restart", fail: "Failed", failB: "One program did not work, not even after 3 more tries. The rest is installed. The reason is in the log.", retry: "Try {n} of 3", retryB: "That did not work, so I'm trying again.", copying: "Copying programs to the PC…", out: "The stick may come out.", restart: "The PC restarts one more time.",
-  later: "Later", nowRe: "Restart now", start: "Get started", almost: "Almost everything is ready", packing: "Packing the bags", hello: "Hi, I'm Flashy", helloB: "I'll put your programs on this PC. You don't have to do anything.", again: "Play again", close: "Close", withFail: "Let one fail", inst: "Installing programs", busy: "Please leave the PC on. You can already look around.", doneNow: "Everything is ready. You can start.", of: "{a} of {b}",
-};
-const nl: typeof en = {
-  nav: NAME, title: NAME, sub: "Alles voor een nieuwe Windows-pc bij elkaar: je instellingen en je programma's.",
-  t1: "Windows", t2: "Programma's", t3: "Op een stick", all: "Populair", allB: "Altijd de nieuwste versie, rechtstreeks van de maker.", addIt: "Toevoegen", added: "Toegevoegd", own: "Eigen installer", find: "Zoek in {n} programma's", allN: "Alle {n}", noHit: "Niet gevonden. Voeg hem zelf toe met “Eigen installer”.", choice: "Je keuze", choiceN: "{n} programma's gekozen", choice0: "Nog niets gekozen", showIt: "Bekijken", newest: "Nieuwste versie", everything: "Alles", noneYet: "Kies links programma's, of voeg een eigen installer toe.", clear: "Alles wissen", catT: "Systemen en tools", tabT: "Windows Applications", w1: "Beantwoord de vragen van Windows vooraf", w1b: "Laat je iets leeg, dan vraagt Windows het zelf. De schijf kies je altijd op de pc.",
-  next1: "Verder: Windows", next2: "Verder: op een stick", p1: "Zet het op je sticks", p1b: "Werkt met Windows 10 en 11 (64-bit) op de stick. De Windows-ISO zelf verandert niet.", putOn: "Op de stick zetten", upd: "Bijwerken", takeOff: "Eraf halen", isOn: "Staat op deze stick", noStick: "Geen Flashr-stick aangesloten.", noSet: "Windows vraagt alles zelf", noProg: "Geen programma's", sum: "Dit gaat mee", busyS: "Schrijven…", wizT: "Je Windows-instellingen gebruiken", wizOpen: "Aanpassen", add: "Nieuw pakket", see: "Bekijk wat er op de pc gebeurt",
-  nwT: "Er staat nog geen Windows op {s}", nwB: "Flashr kan het nu bij Microsoft downloaden en daarna je instellingen en programma's eraan koppelen.", nwL: "Taal", nwGo: "Downloaden en koppelen", nwOwn: "Ik heb zelf een ISO", nwLater: "Nu even zonder Windows", nwSize: "Ongeveer 8 GB. Je kunt Flashr intussen gewoon gebruiken.", nwGet: "{w} downloaden · {p}%", nwLink: "Je instellingen en programma's koppelen…", nwNone: "Nog geen Windows op deze stick", nwWait: "Staat klaar. Koppelt vanzelf zodra er Windows op deze stick staat", nwLinked: "Gekoppeld aan {f}",
-  how: "Zo werkt het", h1: "Kies een installer", h1b: "De .exe of .msi waar je normaal op dubbelklikt.", h2: "Flashr maakt er een pakket van", h2b: "Het zoekt uit hoe het programma zonder vragen installeert.", h3: "Het installeert vanzelf", h3b: "Meteen na Windows, terwijl jij iets anders doet.",
-  list: "Je pakketten", listB: "Ze installeren van boven naar beneden.", none: "Nog geen pakketten. Begin met “Nieuw pakket”.", up: "Omhoog", down: "Omlaag", del: "Verwijderen", on: "Op de stick", total: "{n} pakketten, {g}",
-  look: "Dit zie je op de pc",
-  copy: "Alles eerst naar de pc kopiëren, dan mag de stick er eerder uit", reboot: "Aan het eind herstarten als een programma daarom vraagt", again3: "Mislukt een programma, dan probeert Flashr het nog 3 keer. Daarna gaat het gewoon door met de rest.",
-  b1: "Installer", b2: "Bekijken", b3: "Proberen", b4: "Klaar", back: "Terug", next: "Verder", cancel: "Annuleren", save: "Pakket bewaren",
-  drop: "Sleep een installer hierheen", dropB: "of klik op een van deze voorbeelden", psadt: "Ik heb al een PSADT-pakket", psadtB: "Map met Invoke-AppDeployToolkit.exe",
-  scan: "Flashr bekijkt {f}", s1: "Wat voor installer is het?", s2: "Hoe heet het programma?", s3: "Hoe installeert het zonder vragen?", s4: "Moet de pc herstarten?", no: "Nee", yes: "Ja, aan het eind",
-  known: "Flashr kent deze soort. Je hoeft niets in te vullen.", unknown: "Deze kent Flashr niet. Kies wat de maker opgeeft, of probeer ze één voor één.", unk: "Onbekend", choose: "Kies een optie", isPs: "Dit pakket heeft zijn eigen instructies. Flashr draait het zoals het is.",
-  tryT: "Probeer het op deze pc", tryB: "Dit installeert het programma hier echt, precies zoals het straks gaat. Je mag dit overslaan.", tryGo: "Nu proberen", trying: "Installeren zonder vragen…", tryOk: "Het werkt. Dit zag Flashr verschijnen, daar kijkt het straks naar:", tryBad: "De installer bleef vragen stellen. Ga terug en kies een andere optie.", skip: "Overslaan",
-  name: "Naam", ver: "Versie", inside: "Wat zit er in het pakket?", in1: "de installer zelf", in2: "naam, versie, opties en wat er na afloop moet staan", in3: "het logo in het venster", doneT: "Je pakket is klaar", doneB: "Het gaat mee op elke stick waarop je Windows op maat gebruikt.",
-  s1w: "Windows wordt geïnstalleerd", s1b: "Met de antwoorden die je vooraf gaf", s2w: "Eerste aanmelding", s2b: "Flashr start je programma's vanzelf", s3w: "Klaar", s3b: "De pc is klaar voor gebruik",
-  wait: "Wacht", run: "Installeren", okR: "Klaar, wil herstarten", fail: "Mislukt", failB: "Eén programma lukte niet, ook niet na 3 nieuwe pogingen. De rest staat erop. De reden staat in het logboek.", retry: "Poging {n} van 3", retryB: "Dat lukte niet, ik probeer het opnieuw.", copying: "Programma's naar de pc kopiëren…", out: "De stick mag eruit.", restart: "De pc herstart nog één keer.",
-  later: "Later", nowRe: "Nu herstarten", start: "Aan de slag", almost: "Bijna alles staat klaar", packing: "Even alles inladen", hello: "Hoi, ik ben Flashy", helloB: "Ik zet je programma's op deze pc. Jij hoeft niets te doen.", again: "Opnieuw afspelen", close: "Sluiten", withFail: "Laat er een mislukken", inst: "Programma's installeren", busy: "Laat de pc aan staan. Je mag alvast rondkijken.", doneNow: "Alles staat klaar. Je kunt beginnen.", of: "{a} van {b}",
-};
-export const useW = () => (useT().locale.startsWith("nl") ? nl : en);
+export const useW = () => winTexts(useT().locale);
 
 type Prog = api.Pack;
 type State = api.Deploy;
@@ -74,7 +36,7 @@ export function ProgramsPage() {
 
 /** Winkel met kant-en-klare programma's. */
 function Store({ add }: { add: () => void }) {
-  const w = useW(); const nl = useT().locale.startsWith("nl"); const s = useStore();
+  const w = useW(); const loc = useT().locale; const nl = loc.startsWith("nl"); const s = useStore();
   const [cat, setCat] = useState("all"); const [q, setQ] = useState("");
   const n = q.trim().toLowerCase();
   const hits = READY.filter((a) => (n || cat === "all" || a.cat === cat) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
@@ -85,9 +47,9 @@ function Store({ add }: { add: () => void }) {
     <Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button>; };
   return <section className="wa-store">
     <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label><button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
-    <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{nl ? c.nl : c.en}</button>)}</div>
+    <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{c.id === "all" ? c.en : catName(loc, c)}</button>)}</div>
     {!hits.length && <p className="muted">{w.noHit}</p>}
-    {!n && cat === "all" ? READY_CATS.map((c) => { const l = READY.filter((a) => a.cat === c.id); return <section key={c.id} className="wa-group"><h3>{nl ? c.nl : c.en}<button onClick={() => setCat(c.id)}>{w.allN.replace("{n}", String(l.length))} <Icon name="chevR" /></button></h3><div className="wa-apps">{l.slice(0, 8).map(card)}</div></section>; }) : <div className="wa-apps">{hits.map(card)}</div>}
+    {!n && cat === "all" ? READY_CATS.map((c) => { const l = READY.filter((a) => a.cat === c.id); return <section key={c.id} className="wa-group"><h3>{catName(loc, c)}<button onClick={() => setCat(c.id)}>{w.allN.replace("{n}", String(l.length))} <Icon name="chevR" /></button></h3><div className="wa-apps">{l.slice(0, 8).map(card)}</div></section>; }) : <div className="wa-apps">{hits.map(card)}</div>}
   </section>;
 }
 
@@ -100,7 +62,7 @@ function WindowsTab({ next }: { next: () => void }) {
 }
 
 /** Teksten voor het venster op de nieuwe pc, in de taal van de app. */
-export const helperTexts = (w: typeof en): api.DeployTexts => Object.fromEntries((["inst", "hello", "helloB", "packing", "copying", "busy", "run", "retry", "retryB", "fail", "failB", "okR", "s3w", "almost", "doneNow", "restart", "later", "nowRe", "start", "of", "out"] as const).map((k) => [k, w[k]]));
+export const helperTexts = (w: Texts): api.DeployTexts => Object.fromEntries((["inst", "hello", "helloB", "packing", "copying", "busy", "run", "retry", "retryB", "fail", "failB", "okR", "s3w", "almost", "doneNow", "restart", "later", "nowRe", "start", "of", "out", "stick"] as const).map((k) => [k, w[k]]));
 
 /** Afronden zonder Windows op de stick: Windows 10 of 11 bij Microsoft halen, een eigen ISO, of later. */
 function NoWindows({ disk, onClose, onLater, onGet }: { disk: api.UsbDisk; onClose: () => void; onLater: () => void; onGet: (d: api.UsbDisk, get: (onP: (p: number) => void) => Promise<unknown>, name: string) => void }) {
@@ -119,7 +81,7 @@ function NoWindows({ disk, onClose, onLater, onGet }: { disk: api.UsbDisk; onClo
     {err ? <p className="warn">{err}</p> : <label className="wa-lang"><b>{w.nwL}</b><select className="text-in" value={sku} disabled={!data} onChange={(e) => setSku(e.target.value)}>{data ? data.langs.map((l) => <option key={l.id} value={l.id}>{l.label}</option>) : <option>…</option>}</select></label>}
     <p className="muted small">{w.nwSize}</p>
     <button className="btn primary big" disabled={!data || !sku} onClick={() => data && onGet(disk, (on) => api.winDownload(disk.id, prod, data.session, sku, on), name)}><Icon name="download" /> {w.nwGo}</button>
-    <div className="wa-alt"><button className="btn small" onClick={() => onGet(disk, (on) => api.winDownload(disk.id, prod, "own", "", on), "ISO")}>{w.nwOwn}</button><button className="btn small" onClick={onLater}>{w.nwLater}</button><button className="btn small ghost" onClick={onClose}>{w.cancel}</button></div>
+    <div className="wa-alt"><button className="btn small" onClick={async () => { const [f] = await api.pickIsos(w.nwOwn); if (!f) return; if (!api.winIso(f.split(/[\\/]/).pop() ?? "")) { setErr(w.nwName); return; } onGet(disk, (on) => api.addIso(disk.id, f, on), "ISO"); }}>{w.nwOwn}</button><button className="btn small" onClick={onLater}>{w.nwLater}</button><button className="btn small ghost" onClick={onClose}>{w.cancel}</button></div>
   </div></div></Overlay>;
 }
 
@@ -131,7 +93,7 @@ function StickTab() {
   const readIsos = (l: api.UsbDisk[]) => Promise.all(l.map(async (d) => [d.id, (await api.ownFiles(d.id).catch(() => [])).filter((f) => api.winIso(f.split(/[\\/]/).pop() ?? f))] as const)).then((x) => setIsos(Object.fromEntries(x)));
   useEffect(() => { api.listDisks().then((d) => { const l = d.filter((x) => x.hasEngine); setDisks(l); return Promise.all([look(l), readIsos(l)]); }).catch(() => setDisks([])); }, []);
   const win = winSummary(t, api.winTrim(s.win)); const go = s.list.filter((p) => !p.off); const bad = api.winCheck(s.win);
-  const write = async (id: string, on: boolean, label = "") => { setError(""); setBusy({ id, p: 0, name: label }); try { await api.deployPut(id, on, texts, (p, name) => setBusy({ id, p, name: label || name })); } catch (e) { setError(String(e)); } await look(disks ?? []); setBusy(null); };
+  const write = async (id: string, on: boolean, label = "") => { setError(""); setBusy({ id, p: 0, name: label }); try { const left = await api.deployPut(id, on, { ...texts, ...(on ? await programLogos(go.map((p) => p.id)) : {}) }, (p, name) => setBusy({ id, p, name: label || name })); if (left.length) setError(`${w.left.replace("{n}", left.map((x) => x.name).join(", "))} ${w.leftB}`); } catch (e) { setError(String(e)); } await look(disks ?? []); setBusy(null); };
   // Geen Windows op de stick: eerst downloaden (of een eigen ISO), daarna pas koppelen
   const put = (d: api.UsbDisk) => isos[d.id]?.length ? write(d.id, true) : setAsk(d);
   const fetchWin = async (d: api.UsbDisk, get: (onP: (p: number) => void) => Promise<unknown>, name: string) => {
@@ -187,38 +149,44 @@ function Choice({ show }: { show: () => void }) {
   </section>;
 }
 
-/** Hulp die in vier stappen een pakket bouwt. */
+/** Hulp die in vier stappen een pakket bouwt van een gewone installer. */
 function Maker({ onClose }: { onClose: () => void }) {
-  const w = useW(); const s = useStore();
-  const [step, setStep] = useState(0); const [p, setP] = useState<Prog | null>(null); const [seen, setSeen] = useState(0);
-  const [test, setTest] = useState<"" | "busy" | "ok" | "bad">("");
-  useEffect(() => { if (step !== 1) return; setSeen(0); const id = setInterval(() => setSeen((n) => n + 1), 550); return () => clearInterval(id); }, [step, p?.id]);
-  useEffect(() => { if (test !== "busy") return; const id = setTimeout(() => setTest(p!.id.startsWith("book") && p!.args !== TRY[1] ? "bad" : "ok"), 2600); return () => clearTimeout(id); }, [test, p]);
-  const pick = (x: Prog) => { setP({ ...x }); setTest(""); setStep(1); };
-  const ps = p?.kind === "PSADT"; const unknown = !!p && !p.kind;
-  const PSADT = api.DEMO_PACKS[4]; const free = api.DEMO_PACKS.filter((x) => !s.list.some((q) => q.id === x.id));
-  const rows = p ? [[w.s1, p.kind === "PSADT" ? "PSADT" : p.kind || w.unk], [w.s2, `${p.name} ${p.version}`], [w.s3, ps ? "✓" : p.args || w.choose], [w.s4, p.restart ? w.yes : w.no]] : [];
-  return <Overlay><div className="sheet-back center" onClick={onClose}><div className="dialog wa-maker" role="dialog" aria-label={w.add} onClick={(e) => e.stopPropagation()}>
+  const w = useW();
+  const [step, setStep] = useState(0); const [path, setPath] = useState(""); const [p, setP] = useState<Prog | null>(null); const [seen, setSeen] = useState(0);
+  const [test, setTest] = useState<"" | "busy" | "ok" | "bad">(""); const [err, setErr] = useState(""); const [over, setOver] = useState(false); const [saving, setSaving] = useState<number | null>(null);
+  const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => { if (step !== 1) return; setSeen(0); const id = setInterval(() => setSeen((n) => n + 1), 450); return () => clearInterval(id); }, [step, p?.file]);
+  const look = async (f: string | null) => { if (!f) return; setErr(""); try { const x = await api.deployLook(f); if (!live.current) return; setPath(f); setP(x); setTest(""); setStep(1); } catch (e) { setErr(String(e).includes("NOT_INSTALLER") ? w.notInst : String(e).replace(/^Error: /, "")); } };
+  const at = useRef(0); at.current = step;
+  useEffect(() => { let off = () => {}; let gone = false; api.onFileDrop((e) => { if (at.current) return; setOver(e.type === "over"); if (e.type === "drop") look(e.paths[0] ?? null); }).then((u) => { if (gone) u(); else off = u; }); return () => { gone = true; off(); }; }, []);
+  const tryIt = async () => { setTest("busy"); setErr(""); try { const r = await api.deployTry(path, p!); if (!live.current) return; setTest(r.ok ? "ok" : "bad"); if (r.ok) setP((o) => o && ({ ...o, found: r.found, version: o.version || r.version, restart: o.restart || r.restart })); } catch (e) { setTest(""); setErr(String(e).includes("ONLY_WINDOWS") ? w.onlyWin : String(e)); } };
+  const save = async () => { setErr(""); setSaving(0); try { const x = await api.deployAdd(path, p!, setSaving); put({ list: [...state.list, x] }); onClose(); } catch (e) { setErr(String(e)); setSaving(null); } };
+  const ps = p?.kind === "PSADT"; const unknown = !!p && !p.kind; const busy = test === "busy" || saving !== null;
+  const rows = p ? [[w.s1, p.kind || w.unk], [w.s2, `${p.name} ${p.version}`], [w.s3, ps ? "✓" : p.args || w.choose], [w.s4, p.restart ? w.yes : w.no]] : [];
+  return <Overlay><div className="sheet-back center" onClick={() => !busy && onClose()}><div className="dialog wa-maker" role="dialog" aria-label={w.add} onClick={(e) => e.stopPropagation()}>
     <ol className="wa-steps four">{[w.b1, w.b2, w.b3, w.b4].map((a, i) => <li key={a} className={i < step ? "done" : i === step ? "now" : ""}><i>{i < step ? <Icon name="check" /> : i + 1}</i><b>{a}</b></li>)}</ol>
     <div className="wa-stage">
-      {step === 0 && <><div className="wa-drop"><Icon name="download" /><b>{w.drop}</b><span className="muted small">{w.dropB}</span>
-        <div className="wa-files">{free.filter((x) => x.kind !== "PSADT").map((x) => <button key={x.id} className="btn" onClick={() => pick(x)}>{x.file}</button>)}</div></div>
-        {free.some((x) => x.kind === "PSADT") && <button className="wa-ps" onClick={() => pick(PSADT)}><Icon name="folder" /><span><b>{w.psadt}</b><span className="muted small">{w.psadtB}</span></span></button>}</>}
+      {step === 0 && <><div className={"wa-drop" + (over ? " over" : "")}><Icon name="download" /><b>{w.drop}</b><span className="muted small">.exe · .msi</span>
+        <div className="wa-files"><button className="btn primary" onClick={async () => look(await api.pickInstaller(w.b1))}><Icon name="plus" /> {w.pick}</button></div></div>
+        <button className="wa-ps" onClick={async () => look(await api.pickInstaller(w.b1, true))}><Icon name="folder" /><span><b>{w.psadt}</b><span className="muted small">{w.psadtB}</span></span></button></>}
       {step === 1 && p && <><strong>{w.scan.replace("{f}", p.file)}</strong>
         <dl className="wa-scan">{rows.map(([a, b], i) => <div key={a} className={seen > i ? "in" : ""}><dt>{a}</dt><dd>{seen > i ? b : "…"}</dd></div>)}</dl>
-        {seen > 3 && (unknown ? <div className="wa-try"><span className="small">{w.unknown}</span><div className="wa-files">{TRY.map((a) => <button key={a} className={"chip-btn" + (p.args === a ? " on" : "")} onClick={() => { setP({ ...p, args: a }); setTest(""); }}>{a}</button>)}</div><input className="text-in" aria-label={w.s3} value={p.args} placeholder={w.choose} onChange={(e) => { setP({ ...p, args: e.target.value }); setTest(""); }} /></div>
+        {seen > 3 && (unknown || (p.kind && !ps && !p.args) ? <div className="wa-try"><span className="small">{w.unknown}</span><div className="wa-files">{TRY.map((a) => <button key={a} className={"chip-btn" + (p.args === a ? " on" : "")} onClick={() => { setP({ ...p, args: a }); setTest(""); }}>{a}</button>)}</div><input className="text-in" aria-label={w.s3} value={p.args} placeholder={w.choose} onChange={(e) => { setP({ ...p, args: e.target.value }); setTest(""); }} /></div>
           : <p className="wa-good"><Icon name="check" /> {ps ? w.isPs : w.known}</p>)}</>}
       {step === 2 && p && <><strong>{w.tryT}</strong><p className="muted">{w.tryB}</p>
-        <div className={"wa-testbox " + test}>{test === "" ? <button className="btn primary" onClick={() => setTest("busy")}><Icon name="play" /> {w.tryGo}</button>
+        <div className={"wa-testbox " + test}>{test === "" ? <button className="btn primary" onClick={tryIt}><Icon name="play" /> {w.tryGo}</button>
           : test === "busy" ? <><b>{w.trying}</b><div className="wa-bar run"><u /></div></> : test === "ok" ? <><b><Icon name="check" /> {w.tryOk}</b>{p.found && <code>{p.found}</code>}</> : <b>{w.tryBad}</b>}</div></>}
       {step === 3 && p && <><strong>{w.doneT}</strong><p className="muted">{w.doneB}</p>
-        <div className="wa-form"><label><span className="small strong">{w.name}</span><input className="text-in" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></label><label><span className="small strong">{w.ver}</span><input className="text-in" value={p.version} onChange={(e) => setP({ ...p, version: e.target.value })} /></label></div>
-        <details className="wa-in"><summary>{w.inside}</summary><dl><div><dt>{p.file}</dt><dd>{w.in1}</dd></div><div><dt>pakket.json</dt><dd>{w.in2}</dd></div><div><dt>logo.png</dt><dd>{w.in3}</dd></div></dl></details></>}
+        <div className="wa-form"><label><span className="small strong">{w.name}</span><input className="text-in" value={p.name} maxLength={80} onChange={(e) => setP({ ...p, name: e.target.value })} /></label><label><span className="small strong">{w.ver}</span><input className="text-in" value={p.version} maxLength={40} onChange={(e) => setP({ ...p, version: e.target.value })} /></label></div>
+        {!ps && <label><span className="small strong">{w.s3}</span><input className="text-in" value={p.args} onChange={(e) => setP({ ...p, args: e.target.value })} /></label>}
+        <label className="check"><input type="checkbox" checked={p.restart} onChange={(e) => setP({ ...p, restart: e.target.checked })} /><span>{w.reboot}</span></label>
+        {saving !== null && <><span className="muted small">{w.saving}</span><span className="fd-bar"><u style={{ width: `${saving * 100}%` }} /></span></>}</>}
+      {err && <p className="warn">{err}</p>}
     </div>
-    <div className="dialog-actions"><button className="btn" onClick={() => (step ? setStep(step - 1) : onClose())}>{step ? w.back : w.cancel}</button>
-      {step === 1 && <button className="btn primary" disabled={seen < 4 || (unknown && !p!.args.trim())} onClick={() => setStep(2)}>{w.next}</button>}
-      {step === 2 && <button className={"btn" + (test === "ok" ? " primary" : "")} disabled={test === "busy" || test === "bad"} onClick={() => setStep(3)}>{test === "ok" ? w.next : w.skip}</button>}
-      {step === 3 && <button className="btn primary" disabled={!p!.name.trim()} onClick={() => { put({ list: [...s.list, p!] }); onClose(); }}>{w.save}</button>}</div>
+    <div className="dialog-actions"><button className="btn" disabled={busy} onClick={() => { setErr(""); if (step) setStep(step - 1); else onClose(); }}>{step ? w.back : w.cancel}</button>
+      {step === 1 && <button className="btn primary" disabled={seen < 4 || (!ps && !p!.args.trim())} onClick={() => setStep(2)}>{w.next}</button>}
+      {step === 2 && <button className={"btn" + (test === "ok" ? " primary" : "")} disabled={test === "busy" || test === "bad"} onClick={() => { setErr(""); setStep(3); }}>{test === "ok" ? w.next : w.skip}</button>}
+      {step === 3 && <button className="btn primary" disabled={busy || !p!.name.trim()} onClick={save}>{w.save}</button>}</div>
   </div></div></Overlay>;
 }
 

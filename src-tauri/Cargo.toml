@@ -39,6 +39,7 @@ flate2 = "1"
 bzip2 = "0.6"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "gif", "bmp"] }
 msi = "0.11"
+base64 = "0.22"
 serde_yaml_ng = "0.10"
 miniz_oxide = "0.8"
 age = { version = "0.13.0", default-features = false }

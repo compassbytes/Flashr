@@ -129,9 +129,9 @@ export async function deployStatus(diskId: string, texts: DeployTexts): Promise<
   if (isDemo) { await sleep(100); const d = demoOn[diskId]; return !d ? "" : d === JSON.stringify(demoDeploy) ? "same" : "old"; }
   return invoke("deploy_status", { diskId, texts });
 }
-export async function deployPut(diskId: string, on: boolean, texts: DeployTexts, onP: (p: number, name: string) => void): Promise<void> {
-  if (isDemo) { const l = demoDeploy.list.filter((p) => !p.off); if (on) for (let i = 0; i <= 10; i++) { await sleep(120); onP(i / 10, l[Math.min(l.length - 1, Math.floor(i / 10 * l.length))]?.name ?? ""); } else await sleep(400); if (on) demoOn[diskId] = JSON.stringify(demoDeploy); else delete demoOn[diskId]; return; }
-  const un = await stepsOf(onP); try { await invoke("deploy_put", { diskId, on, texts }); } finally { un(); }
+export async function deployPut(diskId: string, on: boolean, texts: DeployTexts, onP: (p: number, name: string) => void): Promise<{ name: string; why: string }[]> {
+  if (isDemo) { const l = demoDeploy.list.filter((p) => !p.off); if (on) for (let i = 0; i <= 10; i++) { await sleep(120); onP(i / 10, l[Math.min(l.length - 1, Math.floor(i / 10 * l.length))]?.name ?? ""); } else await sleep(400); if (on) demoOn[diskId] = JSON.stringify(demoDeploy); else delete demoOn[diskId]; return []; }
+  const un = await stepsOf(onP); try { return await invoke("deploy_put", { diskId, on, texts }); } finally { un(); }
 }
 /** Een installer of de map van een PSADT-pakket kiezen. */
 export async function pickInstaller(label: string, folder = false): Promise<string | null> {
@@ -229,6 +229,14 @@ export async function winDownload(diskId: string, product: string, session: stri
     return product === "win11" ? "Win11_25H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; }
   const un = await listen<{ done: number; total: number }>("win-progress", (e) => onP(e.payload.done / Math.max(1, e.payload.total)));
   try { return await invoke("win_download", { diskId, product, session, sku, toLibrary, job: "catalog" }); } finally { un(); }
+}
+
+/** Eigen ISO op een stick zetten en teruglezen. */
+export async function addIso(diskId: string, path: string, onP: (p: number) => void): Promise<void> {
+  if (isDemo) { for (let i = 1; i <= 20; i++) { await sleep(180); onP(i / 20); } (demoWinIso[diskId] ??= []).push(baseOf(path)); return; }
+  let bad = "";
+  await startBuild({ diskId, itemIds: [], customIsos: [path], mode: "update", gpt: false, secureBoot: true, filesystem: "exfat", reserveMb: 0, job: "files" }, (p) => { if (p.step === "miscopied") bad = p.message; else onP(p.progress); });
+  if (bad) throw new Error(`Not copied correctly: ${bad}`);
 }
 
 /** Geannuleerd in de demo: een taak ("catalog") of één systeem daaruit ("catalog/mint"). */

@@ -1289,6 +1289,7 @@ name = "flashr-app"
 version = "0.2.19"
 dependencies = [
  "age",
+ "base64 0.22.1",
  "bzip2",
  "flate2",
  "futures-util",
