@@ -13,7 +13,7 @@ echo Flashr server not found yet, retrying...
 sleep 3
 goto retry
 :fail
-echo Could not reach the Flashr network server. Press a key to exit.
+echo Could not reach the FlashrNet server. Press any key to go back.
 prompt
 exit 1
 :end

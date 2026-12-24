@@ -74,7 +74,7 @@ bigtext() { # $1 rij, $2 kolom, $3 tekst
   for i in 1 2 3 4 5; do at $(($1+i-1)) $2; eval "printf '%s' \"\$r$i\""; done
 }
 # Hoofdscherm: groot IP, verbonden pc's, één Stoppen-knop
-HELP="On the other PC: start from the network (often F12) and choose Flashr."
+HELP="On the other PC: start from the network (often F12) and choose FlashrNet."
 if_proxy() { if [ "$MODE" = proxy ]; then echo "Shares the network with your router"; else echo "Direct cable - Flashr hands out addresses"; fi; }
 pcs() { echo "$1 PC$([ "$1" = 1 ] || echo s) connected"; }
 systems() { echo "$ITEMS system$([ "$ITEMS" = 1 ] || echo s) available"; }

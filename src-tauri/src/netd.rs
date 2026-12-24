@@ -684,10 +684,10 @@ fn firewall(s: &Srv, on: bool) {
     #[cfg(windows)]
     {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-        let _ = ps("netsh advfirewall firewall delete rule name='Flashr netboot' | Out-Null; netsh advfirewall firewall delete rule name='Flashr netboot SMB' | Out-Null");
+        let _ = ps("foreach ($n in 'FlashrNet','FlashrNet SMB','Flashr netboot','Flashr netboot SMB') { netsh advfirewall firewall delete rule name=$n | Out-Null }");
         if on {
-            let r = ps(&format!("netsh advfirewall firewall add rule name='Flashr netboot' dir=in action=allow program='{exe}' enable=yes profile=any remoteip=localsubnet | Out-Null"));
-            if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='Flashr netboot SMB' dir=in action=allow protocol=TCP localport=445 profile=any remoteip=localsubnet | Out-Null"); }
+            let r = ps(&format!("netsh advfirewall firewall add rule name='FlashrNet' dir=in action=allow program='{exe}' enable=yes profile=any remoteip=localsubnet | Out-Null"));
+            if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='FlashrNet SMB' dir=in action=allow protocol=TCP localport=445 profile=any remoteip=localsubnet | Out-Null"); }
             if r.is_ok() { s.log("Firewall: Flashr allowed (removed again when you stop)"); }
         }
     }
@@ -752,7 +752,7 @@ fn diag_watch(s: Arc<Srv>) {
             false
         });
         for mac in gone {
-            s.log(format!("PC {mac} asked for FlashrNet but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
+            s.log(format!("PC {mac} asked for FlashrNet but did not download anything from this server. Another PXE server may be answering first, or a firewall blocks port 69 (TFTP)."));
         }
         // GRUB verstuurd, maar na een minuut geen menu opgehaald: hij hangt. Volgende start krijgt het tekstmenu.
         let mut hung = vec![];

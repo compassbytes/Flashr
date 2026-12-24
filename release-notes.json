@@ -1,26 +1,26 @@
 {
   "en": [
     "Flashr now also starts when you sign in without administrator rights and use a separate administrator account, as on many work PCs.",
-    "Netboot is now called FlashrNet, in the app, on the stick and on every PC that starts over your network."
+    "New name: starting PCs over your network is now called FlashrNet, in the app, on the stick and on the screens of those PCs."
   ],
   "nl": [
     "Flashr start nu ook als je zonder beheerrechten bent ingelogd en een apart beheeraccount gebruikt, zoals op veel werk-pc's.",
-    "Netboot heet nu FlashrNet, in de app, op de stick en op elke pc die via je netwerk start."
+    "Nieuwe naam: pc's starten via je netwerk heet nu FlashrNet, in de app, op de stick en op het scherm van die pc's."
   ],
   "de": [
     "Flashr startet jetzt auch, wenn du ohne Administratorrechte angemeldet bist und ein eigenes Administratorkonto nutzt, wie oft im Büro.",
-    "Netboot heißt jetzt FlashrNet, in der App, auf dem Stick und auf jedem PC, der über dein Netzwerk startet."
+    "Neuer Name: PCs über dein Netzwerk starten heißt jetzt FlashrNet, in der App, auf dem Stick und auf diesen PCs."
   ],
   "fr": [
     "Flashr démarre aussi si votre session n'a pas les droits d'administrateur et que vous utilisez un compte administrateur séparé.",
-    "Netboot s'appelle désormais FlashrNet, dans l'app, sur la clé et sur chaque PC démarré par votre réseau."
+    "Nouveau nom : démarrer des PC par votre réseau s'appelle désormais FlashrNet, dans l'app, sur la clé et sur ces PC."
   ],
   "es": [
     "Flashr también se inicia si tu sesión no tiene permisos de administrador y usas una cuenta de administrador aparte, como en muchos PC de trabajo.",
-    "Netboot ahora se llama FlashrNet, en la app, en el USB y en cada PC que arranca por tu red."
+    "Nombre nuevo: arrancar PC por tu red ahora se llama FlashrNet, en la app, en el USB y en esos PC."
   ],
   "it": [
     "Flashr si avvia anche se il tuo accesso non ha diritti di amministratore e usi un account amministratore separato, come su molti PC di lavoro.",
-    "Netboot ora si chiama FlashrNet, nell'app, sulla chiavetta e su ogni PC avviato dalla tua rete."
+    "Nuovo nome: avviare i PC tramite la rete ora si chiama FlashrNet, nell'app, sulla chiavetta e su quei PC."
   ]
 }
