@@ -75,6 +75,7 @@ function try_iso($vm, $file, $want) {
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
 try_iso old pe "found=1,edition=Pro"
+if ($env:FLASHR_TRY) { exit $bad }
 try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
 try_iso osd win "setup from [D-Y] CDRom"
 exit $bad
