@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import logo from "./assets/brand/logo-deployer.svg";
 import logoDark from "./assets/brand/logo-deployer-dark.svg";
-import { logoOf } from "./logos";
+import { programLogo } from "./logos";
 import { READY, READY_CATS } from "./ready";
 import { FY_STILL, Icon, Overlay, WinFields, useT, winErr, winSummary } from "./App";
 import * as api from "./api";
@@ -10,7 +10,7 @@ import * as api from "./api";
 const NAME = "Flashr-Deployer";
 const en = {
   nav: NAME, title: NAME, sub: "Everything for a new Windows PC in one place: your settings and your programs.",
-  t1: "Windows", t2: "Programs", t3: "On a stick", all: "Popular", allB: "Always the newest version, straight from the maker.", addIt: "Add", added: "Added", own: "Own installer", find: "Search {n} programs", noHit: "Not found. Add it yourself with “Own installer”.", choice: "Your choice", choiceN: "{n} programs chosen", choice0: "Nothing chosen yet", showIt: "View", newest: "Newest version", everything: "All", noneYet: "Pick programs on the left, or add your own installer.", clear: "Clear all", catT: "Systems and tools", tabT: "Windows Applications", w1: "Answer the questions of Windows in advance", w1b: "Leave a field empty and Windows asks it itself. You always pick the disk on the PC.",
+  t1: "Windows", t2: "Programs", t3: "On a stick", all: "Popular", allB: "Always the newest version, straight from the maker.", addIt: "Add", added: "Added", own: "Own installer", find: "Search {n} programs", allN: "All {n}", noHit: "Not found. Add it yourself with “Own installer”.", choice: "Your choice", choiceN: "{n} programs chosen", choice0: "Nothing chosen yet", showIt: "View", newest: "Newest version", everything: "All", noneYet: "Pick programs on the left, or add your own installer.", clear: "Clear all", catT: "Systems and tools", tabT: "Windows Applications", w1: "Answer the questions of Windows in advance", w1b: "Leave a field empty and Windows asks it itself. You always pick the disk on the PC.",
   next1: "Next: Windows", next2: "Next: on a stick", p1: "Put it on your sticks", p1b: "Works with Windows 10 and 11 (64-bit) on the stick. The Windows ISO itself is not changed.", putOn: "Put on the stick", upd: "Update", takeOff: "Take off", isOn: "On this stick", noStick: "No Flashr stick plugged in.", noSet: "Windows asks everything itself", noProg: "No programs", sum: "This goes along", busyS: "Writing…", wizT: "Use your Windows setup", wizOpen: "Change", add: "New package", see: "See what happens on the PC",
   nwT: "There is no Windows on {s} yet", nwB: "Flashr can download it from Microsoft now and link your settings and programs to it.", nwL: "Language", nwGo: "Download and link", nwOwn: "I have my own ISO", nwLater: "Without Windows for now", nwSize: "About 8 GB. You can keep using Flashr meanwhile.", nwGet: "Downloading {w} · {p}%", nwLink: "Linking your settings and programs…", nwNone: "No Windows on this stick yet", nwWait: "Ready. Links itself as soon as Windows is on this stick", nwLinked: "Linked to {f}",
   how: "How it works", h1: "Pick an installer", h1b: "The .exe or .msi you normally double-click.", h2: "Flashr makes a package", h2b: "It finds out how the program installs without questions.", h3: "It installs by itself", h3b: "Right after Windows, while you do something else.",
@@ -29,7 +29,7 @@ const en = {
 };
 const nl: typeof en = {
   nav: NAME, title: NAME, sub: "Alles voor een nieuwe Windows-pc bij elkaar: je instellingen en je programma's.",
-  t1: "Windows", t2: "Programma's", t3: "Op een stick", all: "Populair", allB: "Altijd de nieuwste versie, rechtstreeks van de maker.", addIt: "Toevoegen", added: "Toegevoegd", own: "Eigen installer", find: "Zoek in {n} programma's", noHit: "Niet gevonden. Voeg hem zelf toe met “Eigen installer”.", choice: "Je keuze", choiceN: "{n} programma's gekozen", choice0: "Nog niets gekozen", showIt: "Bekijken", newest: "Nieuwste versie", everything: "Alles", noneYet: "Kies links programma's, of voeg een eigen installer toe.", clear: "Alles wissen", catT: "Systemen en tools", tabT: "Windows Applications", w1: "Beantwoord de vragen van Windows vooraf", w1b: "Laat je iets leeg, dan vraagt Windows het zelf. De schijf kies je altijd op de pc.",
+  t1: "Windows", t2: "Programma's", t3: "Op een stick", all: "Populair", allB: "Altijd de nieuwste versie, rechtstreeks van de maker.", addIt: "Toevoegen", added: "Toegevoegd", own: "Eigen installer", find: "Zoek in {n} programma's", allN: "Alle {n}", noHit: "Niet gevonden. Voeg hem zelf toe met “Eigen installer”.", choice: "Je keuze", choiceN: "{n} programma's gekozen", choice0: "Nog niets gekozen", showIt: "Bekijken", newest: "Nieuwste versie", everything: "Alles", noneYet: "Kies links programma's, of voeg een eigen installer toe.", clear: "Alles wissen", catT: "Systemen en tools", tabT: "Windows Applications", w1: "Beantwoord de vragen van Windows vooraf", w1b: "Laat je iets leeg, dan vraagt Windows het zelf. De schijf kies je altijd op de pc.",
   next1: "Verder: Windows", next2: "Verder: op een stick", p1: "Zet het op je sticks", p1b: "Werkt met Windows 10 en 11 (64-bit) op de stick. De Windows-ISO zelf verandert niet.", putOn: "Op de stick zetten", upd: "Bijwerken", takeOff: "Eraf halen", isOn: "Staat op deze stick", noStick: "Geen Flashr-stick aangesloten.", noSet: "Windows vraagt alles zelf", noProg: "Geen programma's", sum: "Dit gaat mee", busyS: "Schrijven…", wizT: "Je Windows-instellingen gebruiken", wizOpen: "Aanpassen", add: "Nieuw pakket", see: "Bekijk wat er op de pc gebeurt",
   nwT: "Er staat nog geen Windows op {s}", nwB: "Flashr kan het nu bij Microsoft downloaden en daarna je instellingen en programma's eraan koppelen.", nwL: "Taal", nwGo: "Downloaden en koppelen", nwOwn: "Ik heb zelf een ISO", nwLater: "Nu even zonder Windows", nwSize: "Ongeveer 8 GB. Je kunt Flashr intussen gewoon gebruiken.", nwGet: "{w} downloaden · {p}%", nwLink: "Je instellingen en programma's koppelen…", nwNone: "Nog geen Windows op deze stick", nwWait: "Staat klaar. Koppelt vanzelf zodra er Windows op deze stick staat", nwLinked: "Gekoppeld aan {f}",
   how: "Zo werkt het", h1: "Kies een installer", h1b: "De .exe of .msi waar je normaal op dubbelklikt.", h2: "Flashr maakt er een pakket van", h2b: "Het zoekt uit hoe het programma zonder vragen installeert.", h3: "Het installeert vanzelf", h3b: "Meteen na Windows, terwijl jij iets anders doet.",
@@ -78,13 +78,16 @@ function Store({ add }: { add: () => void }) {
   const [cat, setCat] = useState("all"); const [q, setQ] = useState("");
   const n = q.trim().toLowerCase();
   const hits = READY.filter((a) => (n || cat === "all" || a.cat === cat) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
+  // Wat met de zoekletters begint staat bovenaan
+  if (n) hits.sort((a, b) => Number(b.name.toLowerCase().startsWith(n)) - Number(a.name.toLowerCase().startsWith(n)));
   const flip = (id: string) => put({ list: s.list.some((p) => p.id === id) ? s.list.filter((p) => p.id !== id) : [...s.list, ready(id)] });
+  const card = (a: (typeof READY)[number]) => { const on = s.list.some((p) => p.id === a.id); return <button key={a.id} className={"wa-app" + (on ? " on" : "")} aria-pressed={on} title={a.id} onClick={() => flip(a.id)}>
+    <Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button>; };
   return <section className="wa-store">
     <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label><button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
     <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{nl ? c.nl : c.en}</button>)}</div>
     {!hits.length && <p className="muted">{w.noHit}</p>}
-    <div className="wa-apps">{hits.map((a) => { const on = s.list.some((p) => p.id === a.id); return <button key={a.id} className={"wa-app" + (on ? " on" : "")} aria-pressed={on} title={a.id} onClick={() => flip(a.id)}>
-      <Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button>; })}</div>
+    {!n && cat === "all" ? READY_CATS.map((c) => { const l = READY.filter((a) => a.cat === c.id); return <section key={c.id} className="wa-group"><h3>{nl ? c.nl : c.en}<button onClick={() => setCat(c.id)}>{w.allN.replace("{n}", String(l.length))} <Icon name="chevR" /></button></h3><div className="wa-apps">{l.slice(0, 8).map(card)}</div></section>; }) : <div className="wa-apps">{hits.map(card)}</div>}
   </section>;
 }
 
@@ -167,7 +170,7 @@ function Programs({ next }: { next: () => void }) {
   </>;
 }
 
-const Tile = ({ id, name, cat }: { id: string; name: string; cat: string }) => { const l = logoOf(id); return l ? <i className="wa-ic logo"><img src={l} alt="" draggable={false} /></i> : <i className={"wa-ic c-" + cat}>{name[0]}</i>; };
+const Tile = ({ id, name, cat }: { id: string; name: string; cat: string }) => { const l = programLogo(id); return l ? <i className="wa-ic logo"><s style={l} /></i> : <i className={"wa-ic c-" + cat}>{name[0]}</i>; };
 const Ic = ({ p }: { p: Prog }) => <Tile id={p.id} name={p.name} cat={READY.find((a) => a.id === p.id)?.cat ?? "own"} />;
 
 /** Wat er meegaat, in volgorde. */
@@ -241,7 +244,7 @@ function Panel({ at, bad, note, copy, reboot }: { at: (i: number) => number; bad
       </div>
       <div className="fd-text"><b>{title}</b><p>{line}</p></div>
       <ol className="fd-list">{packs.map((p, i) => { if (packs.length > 3 && (i < from || i >= from + 3)) return null; const q = i < n ? at(i) : -1; const f = broke(i), d = q >= 1 && !f;
-        return <li key={p.id} className={f ? "bad" : d ? "ok" : i === now ? "on" : ""}><i>{f ? "!" : d ? <Icon name="check" /> : logoOf(p.id) ? <img src={logoOf(p.id)} alt="" /> : p.name[0]}</i><span>{p.name}</span><em>{f ? w.fail : d ? (p.restart ? w.okR : "") : i === now ? (again && i === bad ? w.retry.replace("{n}", String(again)) : w.run) : ""}</em></li>; })}</ol>
+        return <li key={p.id} className={f ? "bad" : d ? "ok" : i === now ? "on" : ""}><i>{f ? "!" : d ? <Icon name="check" /> : programLogo(p.id) ? <s style={programLogo(p.id)} /> : p.name[0]}</i><span>{p.name}</span><em>{f ? w.fail : d ? (p.restart ? w.okR : "") : i === now ? (again && i === bad ? w.retry.replace("{n}", String(again)) : w.run) : ""}</em></li>; })}</ol>
       <div className="fd-foot">{over ? <><span className="grow">{reboot ? w.restart : ""}</span>{reboot && <span className="fd-btn alt">{w.later}</span>}<span className="fd-btn">{reboot ? w.nowRe : w.start}</span></>
         : <><div className="fd-bar"><u style={{ width: `${Math.max(3, part * 100)}%` }} /></div><em>{w.of.replace("{a}", String(good)).replace("{b}", String(packs.length))}</em></>}</div>
       {!over && note && <p className="fd-note"><Icon name="usb" /> {note}</p>}

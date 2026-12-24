@@ -4,7 +4,7 @@ name: Cable
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/cable.yml, tools/try_cable.ps1, tools/try_osdcloud.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs]
+    paths: [.github/workflows/cable.yml, tools/try_cable.ps1, tools/try_osdcloud.ps1, tools/try_disc.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs]
 
 concurrency:
   group: cable-${{ github.ref }}
@@ -14,7 +14,24 @@ permissions:
   contents: read
 
 jobs:
+  disc:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      FLASHR_TRY: wmi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: mkdir dist && echo "<html></html>" > dist/index.html
+        shell: bash
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/try_disc.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
+
   osdcloud:
+    if: false
     runs-on: windows-2025
     timeout-minutes: 50
     strategy:

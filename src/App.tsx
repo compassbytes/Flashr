@@ -2064,30 +2064,35 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
 /** Grote schuivende banner met uitgelichte systemen en voorstellen. */
 function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { catalog: Catalog; installed: Set<string>; action: (i: Item) => React.ReactNode; open: (i: Item) => void; addAll: (ids: string[]) => void; canAdd: boolean }) {
   const t = useT(); const gb = useGb();
-  const [at, setAt] = useState(0);
+  const [[at, was], setPos] = useState([0, -1]);
   const [hold, setHold] = useState(false);
+  const box = useRef<HTMLElement>(null);
   const x0 = useRef<number | null>(null);
   const one = catalog.items[0];
   const slides = [
     { k: t.featured, h: one?.name, p: one ? summary(t, one) : "", bg: "#071b3c", c: one?.color ?? "#e95420", ids: one ? [one.id] : [] },
     { k: t.sug, h: t.colRescue, p: t.colRescueN, bg: "#0b63e5", c: "#0a4fb8", ids: [...COLLECTIONS[0].items] },
     { k: t.bnMs, h: "Windows 11", p: t.bnMsSub, bg: "#062a55", c: "#0078d4", ids: ["win11"] },
-    { k: t.sug, h: t.bnFix, p: t.bnFixSub, bg: "#053f49", c: "#0a7f8f", ids: ["systemrescue", "gparted", "clonezilla"] },
+    { k: t.sug, h: t.bnFix, p: t.bnFixSub, bg: "#053f49", c: "#0a7f8f", ids: ["rescuezilla", "gparted", "foxclone"] },
     { k: t.sug, h: t.colHome, p: t.colHomeN, bg: "#101a33", c: "#3b5bdb", ids: [...COLLECTIONS[1].items] },
     { k: t.sug, h: t.colInstall, p: t.colInstallN, bg: "#3d1608", c: "#b8431a", ids: [...COLLECTIONS[2].items] },
   ].map((s) => ({ ...s, list: s.ids.map((id) => catalog.items.find((i) => i.id === id)).filter((i): i is Item => !!i) })).filter((s) => s.list.length);
   const n = slides.length;
-  const go = (d: number) => setAt((v) => (v + d + n) % n);
+  const to = (i: number) => setPos(([v, w]) => (i === v ? [v, w] : [i, v]));
+  const go = (d: number) => setPos(([v]) => [(v + d + n) % n, v]);
+  // De laag met het logo beweegt een klein beetje met de muis mee
+  const lean = (e: React.PointerEvent) => { const el = box.current; if (!el || e.pointerType !== "mouse") return; const r = el.getBoundingClientRect(); el.style.setProperty("--mx", ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); el.style.setProperty("--my", ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); };
+  const rest = () => { box.current?.style.setProperty("--mx", "0"); box.current?.style.setProperty("--my", "0"); };
   useEffect(() => { if (hold || n < 2) return; const id = setTimeout(() => go(1), 6000); return () => clearTimeout(id); }, [at, hold, n]);
   return (
-    <section className={"ban" + (hold ? " hold" : "")} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)}
+    <section ref={box} className={"ban" + (hold ? " hold" : "") + (was < 0 ? " first" : "")} onMouseEnter={() => setHold(true)} onMouseLeave={() => { setHold(false); rest(); }} onPointerMove={lean}
       onPointerDown={(e) => { x0.current = e.clientX; }} onPointerUp={(e) => { const d = e.clientX - (x0.current ?? e.clientX); x0.current = null; if (Math.abs(d) > 50) go(d < 0 ? 1 : -1); }}>
-      <div className="ban-row" style={{ transform: `translateX(${-100 * at}%)` }}>
+      <div className="ban-row">
         {slides.map((s, i) => {
           const left = s.list.filter((x) => !installed.has(x.id));
           return (
-            <div key={i} className={"ban-s" + (i === at ? " on" : "")} style={{ background: s.bg, ["--bc" as string]: s.c }} aria-hidden={i !== at} inert={i !== at}>
-              <i className="ban-c" />
+            <div key={i} className={"ban-s" + (i === at ? " on" : i === was ? " was" : "")} style={{ background: s.bg, ["--bc" as string]: s.c }} aria-hidden={i !== at} inert={i !== at}>
+              <div className="ban-fx" aria-hidden><i className="ban-c" /><i className="ban-g" /><i className="ban-l" /><i className="ban-l b" />{[0, 1, 2, 3, 4, 5].map((k) => <i key={k} className="ban-p" />)}</div>
               <div className="ban-t">
                 <small>{s.k}</small><h2>{s.h}</h2><p>{s.p}</p>
                 <div className="ban-go">
@@ -2097,6 +2102,7 @@ function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { cat
                   <span>{s.list.length === 1 ? s.list[0].version : s.list.map((x) => x.name).join(", ")}{s.list.some((x) => x.sizeBytes) ? ` · ${gb(s.list.reduce((a, x) => a + x.sizeBytes, 0))}` : ""}</span>
                 </div>
               </div>
+              {s.list.length === 1 && <div className="ban-o" aria-hidden>{(s.ids[0] === "win11" ? ["win10", "win81", "win7"] : ["fedora-kde", "mint-cinnamon", "debian-live-gnome"]).map((id) => logoOf(id)).filter(Boolean).map((l) => <span key={l}><img src={l} alt="" draggable={false} /></span>)}</div>}
               <div className={"ban-a n" + s.list.slice(0, 3).length}>{s.list.slice(0, 3).map((x) => <button key={x.id} title={x.name} onClick={() => open(x)}><AppIcon item={x} size={s.list.length > 1 ? 98 : 122} /></button>)}</div>
             </div>
           );
@@ -2104,7 +2110,7 @@ function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { cat
       </div>
       <button className="ban-n l" onClick={() => go(-1)} aria-label="Previous"><Icon name="chevL" /></button>
       <button className="ban-n" onClick={() => go(1)} aria-label="Next"><Icon name="chevR" /></button>
-      <div className="ban-d">{slides.map((s, i) => <button key={i} className={i === at ? "on" : ""} onClick={() => setAt(i)} aria-label={s.h}><i key={i === at ? "a" + at : "b"} /></button>)}</div>
+      <div className="ban-d">{slides.map((s, i) => <button key={i} className={i === at ? "on" : ""} onClick={() => to(i)} aria-label={s.h}><i key={i === at ? "a" + at : "b"} /></button>)}</div>
     </section>
   );
 }
