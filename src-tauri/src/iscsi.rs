@@ -57,6 +57,13 @@ fn send(c: &mut TcpStream, h: &mut [u8; 48], data: &[u8]) -> Result<()> {
     c.write_all(&o)
 }
 
+fn note(t: String) { // FLASHR_TRY
+    if std::env::var("FLASHR_TRY").is_err() { return; }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("iscsi.txt")) {
+        let _ = writeln!(f, "{} {t}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 1000000).unwrap_or(0));
+    }
+}
+
 struct Session { stat: u32, exp: u32, seg: usize, burst: usize }
 impl Session {
     /// Volgnummers in een antwoord zetten; `count` = dit antwoord telt als status.
@@ -79,13 +86,17 @@ pub fn serve(c: &mut TcpStream, disc: &dyn Fn(usize) -> Option<Disc>, list: &dyn
     c.set_write_timeout(Some(Duration::from_secs(90)))?;
     let _ = c.set_nodelay(true);
     let mut s = Session { stat: 1, exp: 1, seg: 8192, burst: 262144 };
-    let Some(n) = login(c, &mut s, disc)? else { return Ok(()) };
+    note(format!("connect {:?}", c.peer_addr())); // FLASHR_TRY
+    let r = login(c, &mut s, disc); // FLASHR_TRY
+    note(format!("login {r:?}")); // FLASHR_TRY
+    let Some(n) = r? else { return Ok(()) };
     let Some(n) = n else { return discovery(c, &mut s, &list()) };
     let d = disc(n).ok_or(ErrorKind::NotFound)?;
     let mut f = std::fs::File::open(&d.path)?;
     open(n, true);
     let r = session(c, &mut s, &d, &mut f, &mut |b| used(n, b));
     open(n, false);
+    note(format!("end {r:?}")); // FLASHR_TRY
     r
 }
 
@@ -95,6 +106,7 @@ fn login(c: &mut TcpStream, s: &mut Session, disc: &dyn Fn(usize) -> Option<Disc
     let mut text = vec![];
     for _ in 0..16 {
         let Some(p) = recv(c)? else { return Ok(None) };
+        note(format!("in {:02x?} {:?}", p.h, String::from_utf8_lossy(&p.data))); // FLASHR_TRY
         if p.h[0] & 0x3f != 0x03 { return Err(ErrorKind::InvalidData.into()); }
         let mut h = [0u8; 48];
         h[0] = 0x23;
@@ -134,6 +146,7 @@ fn login(c: &mut TcpStream, s: &mut Session, disc: &dyn Fn(usize) -> Option<Disc
         if !find && !told { o += "TargetPortalGroupTag=1\0"; told = true; }
         h[1] = p.h[1] & 0x8f;
         s.numbers(&mut h, true);
+        note(format!("out {:02x?} {o:?}", h)); // FLASHR_TRY
         send(c, &mut h, o.as_bytes())?;
         if p.h[1] & 0x83 == 0x83 { s.seg = s.seg.min(s.burst); return Ok(Some(n.filter(|_| !find))); }
     }
@@ -193,6 +206,7 @@ fn session(c: &mut TcpStream, s: &mut Session, d: &Disc, f: &mut std::fs::File, 
             continue;
         };
         quiet = 0;
+        if p.h[0] & 0x3f != 0x01 { note(format!("op {:02x?}", p.h)); } // FLASHR_TRY
         count(s, &p);
         match p.h[0] & 0x3f {
             0x00 if be32(&p.h[16..]) != u32::MAX => {
