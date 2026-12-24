@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: ["wmi", "wmi2", "wmi3"]
+        try: ["wmi"]
     env:
       FLASHR_TRY: ${{ matrix.try }}
     steps:

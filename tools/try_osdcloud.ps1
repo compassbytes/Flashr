@@ -60,6 +60,7 @@ function try_iso($vm, $file, $want) {
   "TIME $vm $env:FLASHR_TRY $([int]((Get-Date) - $t).TotalSeconds) s: $said"
   Stop-VM $vm -TurnOff -Force
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
+  "ISCSI notes: $([IO.File]::Exists([IO.Path]::GetTempPath() + 'iscsi.txt'))"
   Get-ChildItem $env:TEMP, C:\Windows\Temp -Filter iscsi.txt -ErrorAction Ignore | ForEach-Object { Get-Content $_.FullName | Select-Object -First 90 | ForEach-Object { "ISCSI $_" } }
   if (1) { $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" } }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
