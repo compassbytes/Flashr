@@ -980,7 +980,8 @@ ul.up-notes { white-space: normal; padding: 10px 12px 10px 28px; } ul.up-notes l
 
 /* FlashrNet-pagina */
 .nb-hero { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "state go" "ip go" "stats stats"; gap: 10px 18px; align-items: center; }
-.nb-state { grid-area: state; display: flex; align-items: center; gap: 10px; }
+.nb-state > strong, .nb-state > .muted { white-space: nowrap; }
+.nb-state { flex-wrap: wrap; grid-area: state; display: flex; align-items: center; gap: 10px; }
 .nb-ip { grid-area: ip; display: flex; align-items: center; gap: 10px; }
 .nb-ipnum { font-size: 44px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--text); }
 .nb-go { grid-area: go; min-width: 170px; justify-content: center; }
