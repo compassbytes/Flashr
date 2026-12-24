@@ -1,0 +1,102 @@
+name: FlashrNet
+
+# Builds the FlashrNet server for a stick, starts it in a virtual PC, and puts it in a draft release when asked.
+# The version is in netboot-image/rootfs/lib/flashr/version. After publishing: put the link and checksum in src-tauri/catalog.json.
+on:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Make a draft release with the ISO
+        type: boolean
+        default: false
+  push:
+    branches-ignore: [main]
+    paths: [netboot-image/**, .github/workflows/flashrnet.yml]
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+  KERNEL: 6.8.0-155-generic
+  KSMBD: 3.5.7
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install what the build needs
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends busybox-static dnsmasq-base console-setup-linux grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools cpio zstd kmod dosfstools qemu-system-x86 ovmf \
+            build-essential autoconf automake libtool pkg-config libglib2.0-dev libnl-3-dev libnl-genl-3-dev
+          rustup toolchain install "$RUST" --profile minimal -t x86_64-unknown-linux-musl && rustup default "$RUST"
+      - name: Kernel, firmware and ksmbd
+        run: |
+          mkdir -p /tmp/w/deb && cd /tmp/w/deb
+          apt-get download "linux-image-$KERNEL" "linux-modules-$KERNEL" "linux-modules-extra-$KERNEL" linux-firmware-realtek linux-firmware-misc
+          for f in linux-image-* linux-modules-*; do dpkg-deb -x "$f" /tmp/w/kroot; done
+          for f in linux-firmware-*; do dpkg-deb -x "$f" /tmp/w/fw; done
+          depmod -b /tmp/w/kroot "$KERNEL"
+          git clone -q --depth 1 -b "$KSMBD" https://github.com/cifsd-team/ksmbd-tools /tmp/ksmbd-tools
+          cd /tmp/ksmbd-tools && { ./autogen.sh && ./configure --prefix=/usr --sysconfdir=/etc --with-rundir=/run --disable-krb5 && make -j"$(nproc)" && make install DESTDIR=/tmp/w/ksmbd; } > /tmp/ksmbd.log 2>&1 || { tail -30 /tmp/ksmbd.log; exit 1; }
+          cp "$GITHUB_WORKSPACE/src-tauri/netboot/wimboot" /tmp/w/
+      - name: Build the ISO
+        id: build
+        run: |
+          V=$(cat netboot-image/rootfs/lib/flashr/version); echo "version=$V" >> "$GITHUB_OUTPUT"
+          mkdir out && sh netboot-image/build.sh /tmp/w "out/FlashrNet-$V.iso"
+          test "$(stat -c %s "out/FlashrNet-$V.iso")" -gt 40000000
+          for d in lib/firmware/rtl_nic lib/firmware/bnx2 lib/firmware/bnx2x lib/firmware/tigon; do test -d "/tmp/w/rootfs/$d"; done
+          echo "$(find /tmp/w/rootfs/lib/modules -name '*.ko' | wc -l) modules"
+          sha256sum out/*
+      - name: Start it on an older PC and on a UEFI PC
+        run: |
+          sudo chmod 666 /dev/kvm || true
+          truncate -s 64M /tmp/stick.img && mkfs.vfat -n FLASHR /tmp/stick.img > /dev/null
+          echo '{}' > /tmp/flashr.json && mcopy -i /tmp/stick.img /tmp/flashr.json ::flashr.json
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
+          try() { # name, port, extra options
+            n=$1; p=$2; shift 2
+            timeout 170 qemu-system-x86_64 -enable-kvm -cpu host -m 1024 -display none -cdrom out/*.iso -boot d \
+              -device qemu-xhci -drive if=none,id=s,format=raw,readonly=on,file=/tmp/stick.img -device usb-storage,drive=s \
+              -nic "user,model=e1000e,hostfwd=tcp:127.0.0.1:$p-:80" "$@" > "/tmp/$n.log" 2>&1 &
+            q=$!
+            for i in $(seq 1 75); do curl -sf -m 3 "http://127.0.0.1:$p/menu.ipxe" -o "/tmp/$n.ipxe" && grep -q '^#!ipxe' "/tmp/$n.ipxe" && break; sleep 2; done
+            curl -sf -m 5 "http://127.0.0.1:$p/wimboot" | cmp - src-tauri/netboot/wimboot || { echo "$n: FAIL"; cat "/tmp/$n.log"; kill $q; return 1; }
+            echo "$n: the server answers"; kill $q
+          }
+          try bios 8081 & a=$!
+          try uefi 8082 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/vars.fd & b=$!
+          wait $a && wait $b
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flashrnet
+          path: out
+  draft:
+    if: inputs.draft_release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: flashrnet
+          path: out
+      # Always a pre-release: otherwise the app and the website see it as the newest Flashr
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "netserver-$V" > /dev/null 2>&1; then echo "FlashrNet $V is already there"; exit 1; fi
+          printf 'The FlashrNet server for a Flashr stick. Flashr downloads this file by itself.\n\n## SHA-256\n\n```\n%s\n```\n' "$(cd out && sha256sum -- *.iso)" > /tmp/notes.md
+          gh release create "netserver-$V" out/*.iso --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "FlashrNet $V" --notes-file /tmp/notes.md
