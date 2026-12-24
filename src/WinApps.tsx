@@ -178,8 +178,8 @@ function Maker({ onClose }: { onClose: () => void }) {
           : test === "busy" ? <><b>{w.trying}</b><div className="wa-bar run"><u /></div></> : test === "ok" ? <><b><Icon name="check" /> {w.tryOk}</b>{p.found && <code>{p.found}</code>}</> : <b>{w.tryBad}</b>}</div></>}
       {step === 3 && p && <><strong>{w.doneT}</strong><p className="muted">{w.doneB}</p>
         <div className="wa-form"><label><span className="small strong">{w.name}</span><input className="text-in" value={p.name} maxLength={80} onChange={(e) => setP({ ...p, name: e.target.value })} /></label><label><span className="small strong">{w.ver}</span><input className="text-in" value={p.version} maxLength={40} onChange={(e) => setP({ ...p, version: e.target.value })} /></label></div>
-        {!ps && <label><span className="small strong">{w.s3}</span><input className="text-in" value={p.args} onChange={(e) => setP({ ...p, args: e.target.value })} /></label>}
-        <label className="check"><input type="checkbox" checked={p.restart} onChange={(e) => setP({ ...p, restart: e.target.checked })} /><span>{w.reboot}</span></label>
+        {!ps && <label className="wa-wide"><span className="small strong">{w.s3}</span><input className="text-in" value={p.args} onChange={(e) => setP({ ...p, args: e.target.value })} /></label>}
+        <label className="check"><input type="checkbox" checked={p.restart} onChange={(e) => setP({ ...p, restart: e.target.checked })} /><span>{w.s4} {w.yes}</span></label>
         {saving !== null && <><span className="muted small">{w.saving}</span><span className="fd-bar"><u style={{ width: `${saving * 100}%` }} /></span></>}</>}
       {err && <p className="warn">{err}</p>}
     </div>
