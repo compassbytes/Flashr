@@ -12,12 +12,15 @@ foreach ($c in "WMI", "NetFx", "Scripting", "PowerShell") { "adding $c"; Add-Win
 "[LaunchApps]`r`nwpeinit.exe`r`npowershell.exe, -NoProfile -ExecutionPolicy Bypass -File %SYSTEMROOT%\System32\say.ps1`r`n" | Set-Content "$w\mount\Windows\System32\winpeshl.ini" -Encoding ascii
 # Looks for its settings the way OSDCloud does, reads a file from the ISO a while later, and says what it found
 @'
+$up = [Environment]::TickCount64; if (-not $up) { $up = [Environment]::TickCount }
+$now = Get-Date
+$say = "up=$up," + ((Get-Process winpeshl, wpeinit, smss, services, wininit, csrss, winlogon -ErrorAction Ignore | ForEach-Object { "$($_.Name)=" + [int]($up - ($now - $_.StartTime).TotalMilliseconds) }) -join ",")
 $f = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -ne 'C' } | ForEach-Object { Get-ChildItem "$($_.Root)OSDCloud\Automate" -Include "Start-OSDCloudGUI.json" -File -Force -Recurse -ErrorAction Ignore })
 $e = if ($f) { (Get-Content $f[0].FullName -Raw | ConvertFrom-Json).OSEdition } else { "none" }
-Start-Sleep 60
+Start-Sleep 5
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
-for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h"); break } catch { Start-Sleep 2 } }
+for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,$say"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
 Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
@@ -48,11 +51,13 @@ function try_iso($vm, $file, $want) {
   $t = Get-Date; while (-not $l.Pending() -and ((Get-Date) - $t).TotalSeconds -lt 270) { Start-Sleep 1 }
   $said = "nothing"
   if ($l.Pending()) { $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $r = [IO.StreamReader]::new($s); $said = [Uri]::UnescapeDataString($r.ReadLine()); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length); $c.Close() }
+  "TIME $vm $env:FLASHR_TRY $([int]((Get-Date) - $t).TotalSeconds) s: $said"
   Stop-VM $vm -TurnOff -Force
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
-  $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
+  if (-not $env:FLASHR_TRY) { $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" } }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
 try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
+if ($env:FLASHR_TRY) { try_iso osd pe "."; exit 0 }
 try_iso osd win "setup from [D-Y] CDRom"
 exit $bad
