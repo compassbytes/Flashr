@@ -106,18 +106,17 @@ int main(int c, char **v) {
   ULONG was = GetTickCount(); HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
   printf("ready %lu ms\n", GetTickCount() - was);
   unsigned a, b, d, f; if (sscanf(v[1], "%u.%u.%u.%u", &a, &b, &d, &f) != 4) return 2;
-  for (i = 0; i < 6; i++) {
-    static Login l; Result r = {0}; ULONG n = sizeof r;
+  static const ULONGLONG sec[] = { 1, 0, 0x21, 1 };
+  for (i = 0; i < 4; i++) {
+    static Login l; Result r = {0}; ULONG n = sizeof r; WCHAR tx[224];
     memset(&l, 0, sizeof l);
-    l.port = 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1;
+    l.port = 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1; l.security = sec[i];
     l.portal.addr.type = 1; l.portal.addr.v4 = a | b << 8 | d << 16 | f << 24;
-    WCHAR tx[224]; MultiByteToWideChar(CP_ACP, 0, v[1], -1, tx, 224); if (i & 1) counted(l.portal.addr.text, tx);
-    if (i < 4) counted(l.me, L"iqn.1991-05.com.microsoft:winpe");
-    if (i & 2) l.isid = 0;
+    counted(l.me, L"iqn.1991-05.com.microsoft:winpe");
     MultiByteToWideChar(CP_ACP, 0, v[3], -1, tx, 224); counted(l.target, tx);
-    l.map.bus = l.map.target = 0xffffffff;
+    if (i == 3) { MultiByteToWideChar(CP_ACP, 0, v[1], -1, tx, 224); counted(l.portal.addr.text, tx); l.map.bus = l.map.target = 0; } else l.map.bus = l.map.target = 0xffffffff;
     ULONG t = GetTickCount(); e = WmiExecuteMethodW(h, name, 30, sizeof l, &l, &n, &r);
-    printf("login %d: error %lu status %lx session %llx size %lu, %lu ms\n", i, e, r.status, r.session, n, GetTickCount() - t);
+    printf("login %d: security %llx error %lu status %lx session %llx size %lu, %lu ms\n", i, sec[i], e, r.status, r.session, n, GetTickCount() - t);
     if (!e && !r.status) return 0;
     Sleep(1000);
   }

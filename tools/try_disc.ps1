@@ -2,16 +2,7 @@
 param($exe)
 $ErrorActionPreference = "Continue"
 $w = "$env:TEMP\disc"; New-Item -ItemType Directory $w -Force | Out-Null
-$sys = "$env:WINDIR\System32\drivers\msiscsi.sys"
-$b = [IO.File]::ReadAllBytes($sys); $u = [Text.Encoding]::Unicode.GetString($b); $a = [Text.Encoding]::ASCII.GetString($b)
-[regex]::Matches($u, '[\x20-\x7e]{6,}') | ForEach-Object { "WSTR $($_.Value)" } | Select-Object -Unique
-[regex]::Matches($a, '[\x20-\x7e]{8,}') | ForEach-Object { $_.Value } | Where-Object { $_ -match 'Fwp|Wsk|Tdi|IPsec|Net|Bfe|Addr|Zw|\.sys' } | Select-Object -Unique | ForEach-Object { "STR $_" }
-Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Recurse -Include iscsi*.h, iscsi*.mof -ErrorAction Ignore | ForEach-Object { "HDR $($_.FullName)" }
-Get-ChildItem "$env:WINDIR\System32\wbem" -Include *iscsi* -Recurse | ForEach-Object { "MOF $($_.FullName)" }
-$h = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Recurse -Include iscsiop.h -ErrorAction Ignore | Select-Object -First 1
-if ($h) { Get-Content $h.FullName | Select-String -Pattern "LoginToTarget" -Context 2, 60 | Select-Object -First 3 | ForEach-Object { "H $_" } }
-foreach ($f in "msiscsi.mof", "iscsihba.mof") { $m = Get-Content "$env:WINDIR\System32\wbem\$f"; for ($i = 0; $i -lt $m.Count; $i++) { if ($m[$i] -match "WmiMethodId|^class|guid\(") { "MOF $($m[$i].Trim())" } } }
-reg query HKLM\SYSTEM\CurrentControlSet\Services\MSiSCSI /s | ForEach-Object { "REG $_" }; reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\iSCSI" /s | ForEach-Object { "REG $_" }
+Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Recurse -Include iscsierr.h | Select-Object -First 1 | ForEach-Object { Select-String -Path $_ -Pattern "define ISDSC_\w+\s+\(" } | Select-Object -First 80 | ForEach-Object { "ERR $($_.Line)" }
 fsutil file createnew "$w\x.iso" 20971520 | Out-Null
 New-VMSwitch -Name cable -SwitchType Internal | Out-Null; Get-NetAdapter | Where-Object Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
 Start-Sleep 3
@@ -21,7 +12,12 @@ $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 
 Start-Sleep 20; ipconfig | Select-String 10.42
 $name = "iqn.2025-12.com.compassbytes.flashr:iso0"
 function say($t) { "== $t bfe=$((Get-Service BFE).Status) msiscsi=$((Get-Service MSiSCSI).Status)" }
+$par = Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e97b-e325-11ce-bfc1-08002be10318}" -ErrorAction Ignore | Where-Object { (Get-ItemProperty $_.PSPath).DriverDesc -match "iSCSI" } | ForEach-Object { "$($_.PSPath)\Parameters" }
 say "service off"; & src-tauri\netboot\flashriso.exe 10.42.0.1 8099 $name
+foreach ($x in @{ IPSecConfigTimeout = 0 }, @{ IPSecConfigTimeout = 10 }, @{ IPSecConfigTimeout = 1; NetworkReadyRetryCount = 10 }) {
+  foreach ($k in $x.Keys) { Set-ItemProperty $par $k $x[$k] }; pnputil /restart-device "ROOT\ISCSIPRT\0000" | Out-Null; Start-Sleep 2
+  say "service off, $($x | ConvertTo-Json -Compress)"; & src-tauri\netboot\flashriso.exe 10.42.0.1 8099 $name
+}
 Start-Service MSiSCSI; Start-Sleep 2
 say "service on"; & src-tauri\netboot\flashriso.exe 10.42.0.1 8099 $name
 iscsicli ReportTargetMappings; iscsicli SessionList
