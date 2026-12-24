@@ -1,0 +1,22 @@
+name: Cable
+
+# FlashrNet between two network cards of one Windows PC, with the published version
+on:
+  push:
+    paths: [.github/workflows/cable.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          curl.exe -sSL -o flashr.exe https://github.com/compassbytes/Flashr/releases/download/v0.2.16/Flashr-0.2.16-portable.exe
+          ./tools/try_cable.ps1 "$PWD\flashr.exe"

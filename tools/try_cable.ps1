@@ -1,0 +1,39 @@
+# FlashrNet with only a cable, as between two real PCs: a second network card on the same switch asks for an address
+# with the DHCP client of Windows itself (broadcast, firewall on). Usage: try_cable.ps1 <program>
+param($exe)
+$bad = 0
+function Check($ok, $what) { if ($ok) { "ok   $what" } else { "FAIL $what"; $script:bad = 1 } }
+Get-NetFirewallProfile | Format-Table Name, Enabled, DefaultInboundAction, AllowLocalFirewallRules
+if (-not (Get-NetAdapter -Name Cable -ErrorAction SilentlyContinue)) {
+  New-VMSwitch -Name cable -SwitchType Internal | Out-Null
+  Get-NetAdapter | Where-Object Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
+}
+Add-VMNetworkAdapter -ManagementOS -SwitchName cable -Name other
+Get-NetAdapter | Where-Object Name -like "*other*" | Rename-NetAdapter -NewName "Other"
+function Try-Server($what, $between, $want) {
+  "== $what"
+  $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
+  $p = [Diagnostics.Process]::Start($i)
+  $p.StandardInput.WriteLine('{"ip":"","iface":"Cable","direct":true,"port":8099,"items":[],"firewall":true,"opts":{}}')
+  $all = $p.StandardOutput.ReadToEndAsync()
+  Start-Sleep 14
+  if ($between) { & $between }
+  ipconfig /renew Other | Out-Null
+  $ip = (Get-NetIPAddress -InterfaceAlias Other -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress
+  $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close()
+  if (-not $p.WaitForExit(20000)) { $p.Kill() }
+  $all.Result -split "`n" | ForEach-Object { "    $_" }
+  Check (("$ip" -like "10.42.0.*") -eq $want) "$what : $ip"
+  ipconfig /release Other | Out-Null
+}
+Try-Server "firewall as it is" $null $true
+Try-Server "cable out and in" { Disable-NetAdapter Cable -Confirm:$false; Start-Sleep 4; Enable-NetAdapter Cable; Start-Sleep 14 } $true
+foreach ($n in "DomainProfile", "StandardProfile", "PublicProfile") {
+  $k = "HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\$n"; New-Item $k -Force | Out-Null
+  Set-ItemProperty $k AllowLocalPolicyMerge 0 -Type DWord; Set-ItemProperty $k EnableFirewall 1 -Type DWord; Set-ItemProperty $k DefaultInboundAction 1 -Type DWord
+}
+Restart-Service mpssvc -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+Get-NetFirewallProfile -PolicyStore ActiveStore | Format-Table Name, Enabled, DefaultInboundAction, AllowLocalFirewallRules
+Try-Server "own firewall rules not allowed by policy" $null $false
+Remove-Item HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall -Recurse
+exit $bad
