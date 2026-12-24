@@ -44,12 +44,29 @@ Get-VMNetworkAdapter old | Remove-VMNetworkAdapter; Add-VMNetworkAdapter old -Is
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $bad = 0
+# The screen of a virtual PC as a small picture in the log (base64), only when it changed
+Add-Type -AssemblyName System.Drawing
+$script:last = ""
+function shot($vm) {
+  try {
+    $ns = "root\virtualization\v2"; $c = Get-CimInstance -Namespace $ns Msvm_ComputerSystem -Filter "ElementName='$vm'"
+    $v = $c | Get-CimAssociatedInstance -ResultClassName Msvm_VirtualSystemSettingData | Where-Object VirtualSystemType -eq "Microsoft:Hyper-V:System:Realized"
+    $x, $y = 720, 400
+    $r = Get-CimInstance -Namespace $ns Msvm_VirtualSystemManagementService | Invoke-CimMethod -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [CimInstance]$v; WidthPixels = [uint16]$x; HeightPixels = [uint16]$y }
+    if (-not $r.ImageData) { return }
+    $h = [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]$r.ImageData)); if ($h -eq $script:last) { return }; $script:last = $h
+    $b = [Drawing.Bitmap]::new($x, $y, [Drawing.Imaging.PixelFormat]::Format16bppRgb565)
+    $d = $b.LockBits([Drawing.Rectangle]::new(0, 0, $x, $y), "WriteOnly", $b.PixelFormat); [Runtime.InteropServices.Marshal]::Copy([byte[]]$r.ImageData, 0, $d.Scan0, $r.ImageData.Length); $b.UnlockBits($d)
+    $m = [IO.MemoryStream]::new(); $b.Save($m, [Drawing.Imaging.ImageFormat]::Png)
+    if ($m.Length -lt 60KB) { Write-Host "SHOT $vm $(Get-Date -Format HH:mm:ss) $([Convert]::ToBase64String($m.ToArray()))" }
+  } catch { Write-Host "no shot: $_" }
+}
 function try_iso($vm, $file, $want) {
   $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
   $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(@{ name = "PE"; folder = "Own"; path = "$w\$file.iso"; size = 1 }); opts = @{} } | ConvertTo-Json -Compress -Depth 5))
   Start-Sleep 20; Start-VM $vm
-  $t = Get-Date; while (-not $l.Pending() -and ((Get-Date) - $t).TotalSeconds -lt 270) { Start-Sleep 1 }
+  $t = Get-Date; while (-not $l.Pending() -and ((Get-Date) - $t).TotalSeconds -lt 270) { Start-Sleep 3; if ($vm -eq "old") { shot $vm } }
   $said = "nothing"
   if ($l.Pending()) { $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $r = [IO.StreamReader]::new($s); $said = [Uri]::UnescapeDataString($r.ReadLine()); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length); $c.Close() }
   Stop-VM $vm -TurnOff -Force
