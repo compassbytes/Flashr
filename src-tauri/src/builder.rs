@@ -158,9 +158,9 @@ pub struct BuildRequest {
     /// Bootmenu licht of donker ("light"/"dark"); leeg = wat de stick al had (standaard licht).
     #[serde(default)]
     pub boot_style: Option<String>,
-    /// Windows op maat; leeg = wat de stick al had.
+    /// Flashr-Deployer meenemen, met de teksten voor het venster op de nieuwe pc; leeg = wat de stick al had.
     #[serde(default)]
-    pub win_setup: Option<crate::unattend::Settings>,
+    pub deploy: Option<std::collections::HashMap<String, String>>,
     /// Naam van de taak voor de knop Annuleren; sticks die samen gemaakt worden hebben dezelfde.
     #[serde(default)]
     pub job: String,
@@ -216,8 +216,6 @@ pub async fn run(app: AppHandle, req: BuildRequest) -> Result<(), String> {
 
 async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     let mut r = Reporter { app: app.clone(), disk: req.disk_id.clone(), last: std::time::Instant::now() };
-    // Eerst controleren, voordat er iets gewist wordt
-    if let Some(w) = &req.win_setup { crate::unattend::validate(w)?; }
     let cat = catalog::load();
     let cache = cache_dir(&app)?;
     // Veiligheid: alleen USB-sticks (geen interne schijven), ook als bron bij klonen.
@@ -276,7 +274,10 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     // 3. Direct het Flashr-uiterlijk erop, zodat de stick al opstart met Flashr-menu
     r.send("theme", "running", 0.5, "Adding the Flashr boot menu and theme");
     if let Some(st) = req.boot_style.as_deref().filter(|s| !s.is_empty()) { set_style(&root, st); }
-    if let Some(w) = &req.win_setup { crate::unattend::save(&root, w).map_err(|e| fail(&mut r, "theme", e))?; }
+    if let Some(t) = &req.deploy {
+        let done = crate::deploy::with_build(&app, &root, t, |p, m| r.send("theme", "running", 0.5 + p * 0.4, format!("Programs for the new PC · {m}"))).await;
+        done.map_err(|e| fail(&mut r, "theme", e))?;
+    }
     write_theme(&root).map_err(|e| fail(&mut r, "theme", e))?;
     write_config(&root, &cat).map_err(|e| fail(&mut r, "theme", e))?;
     if let Some(x) = req.extra_dir.as_deref().map(str::trim).filter(|x| !x.is_empty() && x.len() < 40 && !x.contains(['/', '\\', ':', '.'])) {
@@ -1043,20 +1044,6 @@ pub async fn persist_set(disk_id: &str, id: &str, gb: u32) -> Result<(), String>
     let r2 = root.clone();
     tokio::task::spawn_blocking(move || crate::persist::set(&r2, &item, gb)).await.map_err(|e| e.to_string())??;
     write_config(&root, &cat)
-}
-
-#[derive(serde::Serialize)]
-pub struct WinSetup { pub settings: crate::unattend::Settings, pub isos: Vec<String> }
-
-pub async fn winsetup_get(disk_id: &str) -> Result<WinSetup, String> {
-    let root = stick_root(disk_id).await?;
-    Ok(WinSetup { settings: crate::unattend::load(&root), isos: crate::unattend::isos(&root) })
-}
-
-pub async fn winsetup_set(disk_id: &str, settings: &crate::unattend::Settings) -> Result<(), String> {
-    let root = stick_root(disk_id).await?;
-    crate::unattend::save(&root, settings)?;
-    write_config(&root, &catalog::load())
 }
 
 /// Bestanden op de stick met hun versie. Oude versies blijven bekend zolang het bestand er staat,

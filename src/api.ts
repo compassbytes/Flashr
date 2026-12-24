@@ -21,7 +21,7 @@ export type SpeedResult = { writeMbps: number; readMbps: number; dataOk: boolean
 export type Progress = { disk?: string; step: string; state: "running" | "done" | "skipped" | "error"; progress: number; message: string };
 export type BuildRequest = {
   diskId: string; itemIds: string[]; customIsos: string[]; mode: "fresh" | "keep" | "update"; gpt: boolean; secureBoot: boolean;
-  filesystem: "exfat" | "ntfs" | "fat32"; reserveMb: number; cloneFrom?: string; useLibrary?: boolean; windows?: { product: string; session: string; sku: string; label: string }[]; fromDir?: string; extraDir?: string; bootStyle?: BootStyle; winSetup?: WinSettings;
+  filesystem: "exfat" | "ntfs" | "fat32"; reserveMb: number; cloneFrom?: string; useLibrary?: boolean; windows?: { product: string; session: string; sku: string; label: string }[]; fromDir?: string; extraDir?: string; bootStyle?: BootStyle; deploy?: Record<string, string>;
   /** Naam van de taak, voor de knop Annuleren. */
   job: Job;
 };
@@ -74,7 +74,6 @@ export async function persistSet(diskId: string, id: string, gb: number): Promis
 }
 /** Windows op maat: antwoorden die de Windows-installatie vooraf krijgt. */
 export type WinSettings = { user: string; pc: string; region: string; privacy: boolean; noEncryption: boolean; edition: "" | "home" | "pro"; skipWifi: boolean; noAds: boolean; fewerApps: boolean; showExt: boolean; dark: boolean; taskbarLeft: boolean; classicMenu: boolean; noFastStart: boolean };
-export type WinSetup = { settings: WinSettings; isos: string[] };
 export const WIN_EMPTY: WinSettings = { user: "", pc: "", region: "", privacy: false, noEncryption: false, edition: "", skipWifi: false, noAds: false, fewerApps: false, showExt: false, dark: false, taskbarLeft: false, classicMenu: false, noFastStart: false };
 export const WIN_REGIONS = ["nl-NL", "nl-BE", "fr-BE", "de-DE", "de-AT", "de-CH", "fr-FR", "es-ES", "it-IT", "en-GB", "en-IE", "en-US"];
 const WIN_KEYS = Object.keys(WIN_EMPTY) as (keyof WinSettings)[];
@@ -93,14 +92,53 @@ export function winCheck(raw: WinSettings): string | null {
   if (pc && (!/^[a-z0-9-]{1,15}$/i.test(pc) || /^-|-$|^\d+$/.test(pc))) return "WIN_PC";
   return pc && pc.toLowerCase() === user.toLowerCase() ? "WIN_SAME" : null;
 }
-const demoSetup: Record<string, WinSettings> = {};
-export async function winsetupGet(diskId: string): Promise<WinSetup> {
-  if (isDemo) { await sleep(150); return { settings: { ...(demoSetup[diskId] ?? WIN_EMPTY) }, isos: ["Win11_25H2_Dutch_x64.iso"] }; }
-  return invoke("winsetup_get", { diskId });
+/** Flashr-Deployer: programma's die na Windows vanzelf installeren. */
+export type Pack = { id: string; name: string; version: string; file: string; kind: string; args: string; found: string; bytes: number; restart: boolean; off: boolean };
+export type Deploy = { win: WinSettings; useWin: boolean; list: Pack[]; copy: boolean; reboot: boolean };
+export type Tried = { ok: boolean; code: number; found: string; version: string; restart: boolean; already: boolean };
+export type DeployTexts = Record<string, string>;
+const PF = "C:\\Program Files\\", mb = 1 << 20;
+const pack = (id: string, name: string, version: string, file: string, kind: string, args: string, found: string, size: number, restart = false): Pack => ({ id, name, version, file, kind, args, found, bytes: size * mb, restart, off: false });
+export const DEMO_PACKS = [
+  pack("7z", "7-Zip", "25.01", "7z2501-x64.msi", "MSI", "/qn /norestart", PF + "7-Zip\\7zFM.exe", 2),
+  pack("npp", "Notepad++", "8.8.8", "npp.8.8.8.Installer.x64.exe", "NSIS", "/S", PF + "Notepad++\\notepad++.exe", 7),
+  pack("git", "Git", "2.52.0", "Git-2.52.0-64-bit.exe", "Inno Setup", "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", PF + "Git\\git-cmd.exe", 66),
+  pack("book", "Boekhouding", "4.2", "boekhouding-setup.exe", "", "", PF + "Boekhouding\\app.exe", 210, true),
+  pack("office", "Microsoft 365 Apps", "16.0", "Microsoft-365-Apps", "PSADT", "", "", 3200, true),
+];
+let demoDeploy: Deploy = { win: WIN_EMPTY, useWin: true, list: [DEMO_PACKS[0], DEMO_PACKS[2]], copy: true, reboot: true };
+const demoOn: Record<string, string> = {};
+export const DEPLOY_EMPTY: Deploy = { win: WIN_EMPTY, useWin: true, list: [], copy: true, reboot: true };
+export async function deployLoad(): Promise<Deploy> { return isDemo ? demoDeploy : invoke("deploy_load"); }
+export async function deploySave(state: Deploy): Promise<void> { if (isDemo) { demoDeploy = state; return; } return invoke("deploy_save", { state }); }
+export async function deployLook(path: string): Promise<Pack> {
+  if (isDemo) { const f = baseOf(path); const p = DEMO_PACKS.find((x) => x.file === f); if (!p && !/\.(exe|msi)$/i.test(f)) throw new Error("NOT_INSTALLER"); return { ...(p ?? { ...DEMO_PACKS[3], name: f.replace(/\.\w+$/, ""), version: "", file: f, found: "", restart: false }), found: "", restart: false }; }
+  return invoke("deploy_look", { path });
 }
-export async function winsetupSet(diskId: string, settings: WinSettings): Promise<void> {
-  if (isDemo) { await sleep(500); demoSetup[diskId] = { ...settings }; return; }
-  return invoke("winsetup_set", { diskId, settings });
+const baseOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const stepsOf = (onP: (p: number, name: string) => void) => listen<{ progress: number; message: string }>("deploy-progress", (e) => onP(e.payload.progress, e.payload.message));
+export async function deployAdd(path: string, p: Pack, onP: (p: number) => void): Promise<Pack> {
+  if (isDemo) { for (let i = 1; i <= 8; i++) { await sleep(90); onP(i / 8); } return { ...p, id: p.id + Date.now() }; }
+  const un = await stepsOf(onP); try { return await invoke("deploy_add", { path, pack: p }); } finally { un(); }
+}
+export async function deployTry(path: string, p: Pack): Promise<Tried> {
+  if (isDemo) { await sleep(2600); const d = DEMO_PACKS.find((x) => x.file === p.file); const ok = p.file !== "boekhouding-setup.exe" || p.args === "/quiet /norestart"; return { ok, code: ok ? 0 : 1, found: ok ? d?.found ?? "" : "", version: "", restart: !!d?.restart, already: false }; }
+  return invoke("deploy_try", { path, pack: p });
+}
+export async function deployStatus(diskId: string, texts: DeployTexts): Promise<"" | "same" | "old"> {
+  if (isDemo) { await sleep(100); const d = demoOn[diskId]; return !d ? "" : d === JSON.stringify(demoDeploy) ? "same" : "old"; }
+  return invoke("deploy_status", { diskId, texts });
+}
+export async function deployPut(diskId: string, on: boolean, texts: DeployTexts, onP: (p: number, name: string) => void): Promise<void> {
+  if (isDemo) { const l = demoDeploy.list.filter((p) => !p.off); if (on) for (let i = 0; i <= 10; i++) { await sleep(120); onP(i / 10, l[Math.min(l.length - 1, Math.floor(i / 10 * l.length))]?.name ?? ""); } else await sleep(400); if (on) demoOn[diskId] = JSON.stringify(demoDeploy); else delete demoOn[diskId]; return; }
+  const un = await stepsOf(onP); try { await invoke("deploy_put", { diskId, on, texts }); } finally { un(); }
+}
+/** Een installer of de map van een PSADT-pakket kiezen. */
+export async function pickInstaller(label: string, folder = false): Promise<string | null> {
+  if (isDemo) return folder ? DEMO_PACKS[4].file : DEMO_PACKS[1].file;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = folder ? await open({ directory: true }) : await open({ filters: [{ name: label, extensions: ["exe", "msi"] }] });
+  return typeof r === "string" ? r : null;
 }
 export type NetStatus = { ready: boolean; on: boolean; version: string | null; latest: string | null; sizeBytes: number };
 const demoNet: Record<string, { ready: boolean; on: boolean }> = {};

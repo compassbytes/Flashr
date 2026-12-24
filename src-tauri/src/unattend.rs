@@ -140,15 +140,23 @@ fn user_commands(s: &Settings) -> Vec<String> {
     c
 }
 
+/// Zoekt de stick en start daar de hulp van Flashr-Deployer.
+fn helper(step: &str) -> String {
+    let dir = crate::deploy::DIR.replace('/', "\\");
+    format!("cmd /c for %d in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do if exist %d:\\{dir}\\deploy.ini start /wait %d:\\{dir}\\flashr-deployer.exe {step}")
+}
+
 /// Antwoordbestand voor één ISO. De namen zijn vooraf gecontroleerd, dus hoeven niet ge-escaped te worden.
-pub fn xml(s: &Settings, lang: Option<&str>) -> String {
+pub fn xml(s: &Settings, lang: Option<&str>, programs: bool) -> String {
     let mut x = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<unattend xmlns=\"urn:schemas-microsoft-com:unattend\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\n");
     // Zonder (leeg) sleutelveld stopt Setup. Geen schijfindeling: die keuze blijft op het scherm staan.
     let key = EDITIONS.iter().find(|e| e.0 == s.edition).map(|e| format!("<Key>{}</Key>", e.1)).unwrap_or("<Key />".into());
     x += "  <settings pass=\"windowsPE\">\n";
     x += &component("Microsoft-Windows-Setup", &format!("      <UserData>\n        <ProductKey>\n          {key}\n        </ProductKey>\n        <AcceptEula>true</AcceptEula>\n      </UserData>\n"));
     x += "  </settings>\n";
-    let machine = machine_commands(s);
+    let mut machine = machine_commands(s);
+    // De hulp van Flashr-Deployer zet zichzelf klaar; ontbreekt de stick hier nog, dan volgt een tweede kans bij de eerste aanmelding
+    if programs { machine.push(helper("prepare")); }
     if !s.pc.is_empty() || !machine.is_empty() {
         x += "  <settings pass=\"specialize\">\n";
         if !s.pc.is_empty() { x += &component("Microsoft-Windows-Shell-Setup", &format!("      <ComputerName>{}</ComputerName>\n", s.pc)); }
@@ -179,7 +187,8 @@ pub fn xml(s: &Settings, lang: Option<&str>) -> String {
         let u = &s.user;
         shell += &format!("      <UserAccounts>\n        <LocalAccounts>\n          <LocalAccount wcm:action=\"add\">\n            <Name>{u}</Name>\n            <DisplayName>{u}</DisplayName>\n            <Group>Administrators</Group>\n            <Password>\n              <Value></Value>\n              <PlainText>true</PlainText>\n            </Password>\n          </LocalAccount>\n        </LocalAccounts>\n      </UserAccounts>\n");
     }
-    let first = user_commands(s);
+    let mut first = user_commands(s);
+    if programs { first.push(helper("late")); }
     if !first.is_empty() {
         shell += "      <FirstLogonCommands>\n";
         for (i, c) in first.iter().enumerate() {
@@ -236,11 +245,13 @@ pub fn config_entries(root: &Path) -> Result<Vec<serde_json::Value>, String> {
     let dir = root.join(DIR);
     clear_xml(&dir)?;
     let s = load(root);
-    if s.is_empty() { return Ok(vec![]); }
+    let programs = crate::deploy::on_stick(root);
+    if s.is_empty() && !programs { return Ok(vec![]); }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut out = vec![];
     for (i, iso) in isos(root).iter().enumerate() {
         let name = format!("flashr-{}.xml", i + 1);
-        std::fs::write(dir.join(&name), xml(&s, language(iso))).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(&name), xml(&s, language(iso), programs)).map_err(|e| e.to_string())?;
         out.push(serde_json::json!({ "image": format!("/Windows/{iso}"), "template": [format!("/{DIR}/{name}")], "autosel": 1, "timeout": 10 }));
     }
     Ok(out)
@@ -271,16 +282,17 @@ mod tests {
 
     #[test]
     fn never_touches_the_disk_choice() {
-        let x = xml(&full(), Some("nl-NL"));
+        let x = xml(&full(), Some("nl-NL"), true);
         // Windows weigert langere opdrachten in deze fase; & en < zouden het bestand breken
+        assert!(helper("prepare").len() <= 259 && !helper("prepare").contains(['&', '<', '"']) && x.contains("flashr-deployer.exe prepare") && x.contains("flashr-deployer.exe late"));
         for c in machine_commands(&full()) { assert!(c.len() <= 259, "{}", c.len()); }
         for c in machine_commands(&full()).iter().chain(&user_commands(&full())) { assert!(!c.contains(['&', '<']) && c.is_ascii() == !c.contains("José")); }
-        assert!(xml(&Settings { skip_wifi: true, privacy: true, ..Default::default() }, None).matches("HideWireless").count() == 0);
+        assert!(xml(&Settings { skip_wifi: true, privacy: true, ..Default::default() }, None, false).matches("HideWireless").count() == 0);
         assert!(!x.contains("DiskConfiguration") && !x.contains("InstallTo") && !x.contains("$$"));
         assert!(x.contains("<ComputerName>Werkplek-1<") && x.contains("<UILanguage>nl-NL<") && x.contains("<Name>José<"));
         if let Ok(d) = std::env::var("FLASHR_XML_OUT") {
             std::fs::write(format!("{d}/full.xml"), &x).unwrap();
-            std::fs::write(format!("{d}/min.xml"), xml(&Settings { privacy: true, ..Default::default() }, None)).unwrap();
+            std::fs::write(format!("{d}/min.xml"), xml(&Settings { privacy: true, ..Default::default() }, None, false)).unwrap();
         }
     }
 

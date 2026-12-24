@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import logo from "./assets/brand/logo-light.svg";
+import { READY, READY_CATS } from "./ready";
 import { FY_STILL, Icon, Overlay, WinFields, useT, winErr, winSummary } from "./App";
 import * as api from "./api";
 
@@ -7,8 +8,8 @@ import * as api from "./api";
 const NAME = "Flashr-Deployer";
 const en = {
   nav: NAME, title: NAME, sub: "Everything for a new Windows PC in one place: your settings and your programs.",
-  t1: "Windows", t2: "Programs", t3: "On a stick", w1: "Answer the questions of Windows in advance", w1b: "Leave a field empty and Windows asks it itself. You always pick the disk on the PC.",
-  next1: "Next: programs", next2: "Next: on a stick", p1: "Put it on your sticks", p1b: "Works with Windows 10 and 11 (64-bit) on the stick. The Windows ISO itself is not changed.", putOn: "Put on the stick", upd: "Update", takeOff: "Take off", isOn: "On this stick", noStick: "No Flashr stick plugged in.", noSet: "Windows asks everything itself", noProg: "No programs", sum: "This goes along", busyS: "Writing…", wizT: "Use your Windows setup", wizOpen: "Change", add: "New package", see: "See what happens on the PC",
+  t1: "Windows", t2: "Programs", t3: "On a stick", all: "Popular", allB: "Always the newest version, straight from the maker.", addIt: "Add", added: "Added", own: "Own installer", find: "Search {n} programs", noHit: "Not found. Add it yourself with “Own installer”.", choice: "Your choice", choiceN: "{n} programs chosen", choice0: "Nothing chosen yet", showIt: "View", newest: "Newest version", everything: "All", noneYet: "Pick programs on the left, or add your own installer.", clear: "Clear all", catT: "Systems and tools", tabT: "Programs for Windows", w1: "Answer the questions of Windows in advance", w1b: "Leave a field empty and Windows asks it itself. You always pick the disk on the PC.",
+  next1: "Next: Windows", next2: "Next: on a stick", p1: "Put it on your sticks", p1b: "Works with Windows 10 and 11 (64-bit) on the stick. The Windows ISO itself is not changed.", putOn: "Put on the stick", upd: "Update", takeOff: "Take off", isOn: "On this stick", noStick: "No Flashr stick plugged in.", noSet: "Windows asks everything itself", noProg: "No programs", sum: "This goes along", busyS: "Writing…", wizT: "Use your Windows setup", wizOpen: "Change", add: "New package", see: "See what happens on the PC",
   how: "How it works", h1: "Pick an installer", h1b: "The .exe or .msi you normally double-click.", h2: "Flashr makes a package", h2b: "It finds out how the program installs without questions.", h3: "It installs by itself", h3b: "Right after Windows, while you do something else.",
   list: "Your packages", listB: "They install from top to bottom.", none: "No packages yet. Start with “New package”.", up: "Up", down: "Down", del: "Remove", on: "On the stick", total: "{n} packages, {g}",
   look: "This is what you see on the PC",
@@ -25,8 +26,8 @@ const en = {
 };
 const nl: typeof en = {
   nav: NAME, title: NAME, sub: "Alles voor een nieuwe Windows-pc bij elkaar: je instellingen en je programma's.",
-  t1: "Windows", t2: "Programma's", t3: "Op een stick", w1: "Beantwoord de vragen van Windows vooraf", w1b: "Laat je iets leeg, dan vraagt Windows het zelf. De schijf kies je altijd op de pc.",
-  next1: "Verder: programma's", next2: "Verder: op een stick", p1: "Zet het op je sticks", p1b: "Werkt met Windows 10 en 11 (64-bit) op de stick. De Windows-ISO zelf verandert niet.", putOn: "Op de stick zetten", upd: "Bijwerken", takeOff: "Eraf halen", isOn: "Staat op deze stick", noStick: "Geen Flashr-stick aangesloten.", noSet: "Windows vraagt alles zelf", noProg: "Geen programma's", sum: "Dit gaat mee", busyS: "Schrijven…", wizT: "Je Windows-instellingen gebruiken", wizOpen: "Aanpassen", add: "Nieuw pakket", see: "Bekijk wat er op de pc gebeurt",
+  t1: "Windows", t2: "Programma's", t3: "Op een stick", all: "Populair", allB: "Altijd de nieuwste versie, rechtstreeks van de maker.", addIt: "Toevoegen", added: "Toegevoegd", own: "Eigen installer", find: "Zoek in {n} programma's", noHit: "Niet gevonden. Voeg hem zelf toe met “Eigen installer”.", choice: "Je keuze", choiceN: "{n} programma's gekozen", choice0: "Nog niets gekozen", showIt: "Bekijken", newest: "Nieuwste versie", everything: "Alles", noneYet: "Kies links programma's, of voeg een eigen installer toe.", clear: "Alles wissen", catT: "Systemen en tools", tabT: "Programma's voor Windows", w1: "Beantwoord de vragen van Windows vooraf", w1b: "Laat je iets leeg, dan vraagt Windows het zelf. De schijf kies je altijd op de pc.",
+  next1: "Verder: Windows", next2: "Verder: op een stick", p1: "Zet het op je sticks", p1b: "Werkt met Windows 10 en 11 (64-bit) op de stick. De Windows-ISO zelf verandert niet.", putOn: "Op de stick zetten", upd: "Bijwerken", takeOff: "Eraf halen", isOn: "Staat op deze stick", noStick: "Geen Flashr-stick aangesloten.", noSet: "Windows vraagt alles zelf", noProg: "Geen programma's", sum: "Dit gaat mee", busyS: "Schrijven…", wizT: "Je Windows-instellingen gebruiken", wizOpen: "Aanpassen", add: "Nieuw pakket", see: "Bekijk wat er op de pc gebeurt",
   how: "Zo werkt het", h1: "Kies een installer", h1b: "De .exe of .msi waar je normaal op dubbelklikt.", h2: "Flashr maakt er een pakket van", h2b: "Het zoekt uit hoe het programma zonder vragen installeert.", h3: "Het installeert vanzelf", h3b: "Meteen na Windows, terwijl jij iets anders doet.",
   list: "Je pakketten", listB: "Ze installeren van boven naar beneden.", none: "Nog geen pakketten. Begin met “Nieuw pakket”.", up: "Omhoog", down: "Omlaag", del: "Verwijderen", on: "Op de stick", total: "{n} pakketten, {g}",
   look: "Dit zie je op de pc",
@@ -43,34 +44,55 @@ const nl: typeof en = {
 };
 export const useW = () => (useT().locale.startsWith("nl") ? nl : en);
 
-type Prog = { id: string; name: string; version: string; file: string; kind: string; args: string; found: string; mb: number; restart: boolean; off?: boolean };
-type State = { list: Prog[]; copy: boolean; reboot: boolean; win: api.WinSettings; useWin: boolean; sticks: Record<string, string> };
+type Prog = api.Pack;
+type State = api.Deploy;
 const TRY = ["/S", "/quiet /norestart", "/VERYSILENT /NORESTART", "/s"];
-const PF = "C:\\Program Files\\";
-const SAMPLES: Prog[] = [
-  { id: "7z", name: "7-Zip", version: "25.01", file: "7z2501-x64.msi", kind: "MSI", args: "/qn /norestart", found: PF + "7-Zip\\7zFM.exe", mb: 2, restart: false },
-  { id: "npp", name: "Notepad++", version: "8.8.8", file: "npp.8.8.8.Installer.x64.exe", kind: "NSIS", args: "/S", found: PF + "Notepad++\\notepad++.exe", mb: 7, restart: false },
-  { id: "git", name: "Git", version: "2.52.0", file: "Git-2.52.0-64-bit.exe", kind: "Inno Setup", args: "/VERYSILENT /NORESTART", found: PF + "Git\\git-cmd.exe", mb: 66, restart: false },
-  { id: "book", name: "Boekhouding", version: "4.2", file: "boekhouding-setup.exe", kind: "", args: "", found: PF + "Boekhouding\\app.exe", mb: 210, restart: true },
-];
-const PSADT: Prog = { id: "office", name: "Microsoft 365 Apps", version: "16.0", file: "Microsoft-365-Apps", kind: "PSADT", args: "", found: "", mb: 3200, restart: true };
-let state: State = { list: [SAMPLES[0], SAMPLES[2]], copy: true, reboot: true, win: api.WIN_EMPTY, useWin: true, sticks: {} };
+let state: State = api.isDemo ? { ...api.DEPLOY_EMPTY, list: [ready("Google.Chrome"), ready("7zip.7zip"), ready("VideoLAN.VLC")] } : api.DEPLOY_EMPTY;
+/** Kant-en-klaar programma uit de lijst van Microsoft; de bestanden komen pas als het naar een stick gaat. */
+function ready(id: string): Prog { const a = READY.find((x) => x.id === id)!; return { id, name: a.name, version: "", file: "", kind: "winget", args: "", found: "", bytes: 0, restart: false, off: false }; }
 const subs = new Set<() => void>();
-const put = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
+const put = (p: Partial<State>) => { state = { ...state, ...p }; void api.deploySave(state); subs.forEach((f) => f()); };
 const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => state);
-const size = (mb: number, loc: string) => (mb >= 1000 ? `${(mb / 1000).toLocaleString(loc, { maximumFractionDigits: 1 })} GB` : `${mb} MB`);
+const size = (b: number, loc: string) => { const mb = Math.max(1, Math.round(b / 1048576)); return mb >= 1000 ? `${(mb / 1000).toLocaleString(loc, { maximumFractionDigits: 1 })} GB` : `${mb} MB`; };
 export const winAppsLine = () => state.list.filter((p) => !p.off).map((p) => p.name).join(", ");
 
 export const useSetup = useStore;
 
-/** Eigen pagina in de linkerbalk: eerst Windows, dan programma's, dan op een stick. */
-export function ProgramsPage() {
+/* Tijdelijk, alleen voor de demo: plek en logo vergelijken */
+export type Look = { tab: boolean; logo: 1 | 2 | 3 };
+let look: Look = { tab: true, logo: 1 }; const looks = new Set<() => void>();
+export const useLook = () => useSyncExternalStore((f) => { looks.add(f); return () => { looks.delete(f); }; }, () => look);
+export function LookBar() {
+  const l = useLook(); const set = (p: Partial<Look>) => { look = { ...look, ...p }; looks.forEach((f) => f()); if ("tab" in p) setTimeout(() => window.dispatchEvent(new Event("flashr-programs")), 30); };
+  return <div className="lookbar"><span>Plek</span><div className="seg"><button className={l.tab ? "on" : ""} onClick={() => set({ tab: true })}>A · Tab in Catalogus</button><button className={l.tab ? "" : "on"} onClick={() => set({ tab: false })}>B · Eigen pagina</button></div>
+    <span>Logo</span><div className="seg">{([1, 2, 3] as const).map((n) => <button key={n} className={l.logo === n ? "on" : ""} onClick={() => set({ logo: n })}>{n}</button>)}</div></div>;
+}
+const DepLogo = () => { const l = useLook(); return <span className={"dep l" + l.logo}><img src={logo} alt="Flashr" /><b>{l.logo === 2 ? "Deployer" : "DEPLOYER"}</b></span>; };
+
+/** Eerst programma's kiezen, dan Windows, dan op een stick. `inside` = als tab in de Catalogus. */
+export function ProgramsPage({ inside }: { inside?: boolean }) {
   const w = useW(); const [tab, setTab] = useState(0);
-  return <div className="page wa-page">
-    <div className="wa-head"><div><h1>{w.title}</h1><p className="muted">{w.sub}</p></div></div>
-    <div className="seg nb-tabs">{[w.t1, w.t2, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} onClick={() => setTab(i)}>{i + 1}. {x}</button>)}</div>
-    {tab === 0 ? <WindowsTab next={() => setTab(1)} /> : tab === 1 ? <Programs next={() => setTab(2)} /> : <StickTab />}
+  const tabs = <div className="seg nb-tabs">{[w.t2, w.t1, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} onClick={() => setTab(i)}>{i + 1}. {x}</button>)}</div>;
+  return <div className={inside ? "wa-in-cat wa-page" : "page wa-page"}>
+    {inside ? tabs : <><div className="wa-head"><div><DepLogo /><p className="muted">{w.sub}</p></div></div>{tabs}</>}
+    {tab === 0 ? <Programs inside={inside} next={() => setTab(1)} /> : tab === 1 ? <WindowsTab next={() => setTab(2)} /> : <StickTab />}
   </div>;
+}
+
+/** Winkel met kant-en-klare programma's. */
+function Store({ add }: { add: () => void }) {
+  const w = useW(); const nl = useT().locale.startsWith("nl"); const s = useStore();
+  const [cat, setCat] = useState("all"); const [q, setQ] = useState("");
+  const n = q.trim().toLowerCase();
+  const hits = READY.filter((a) => (n || cat === "all" || a.cat === cat) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
+  const flip = (id: string) => put({ list: s.list.some((p) => p.id === id) ? s.list.filter((p) => p.id !== id) : [...s.list, ready(id)] });
+  return <section className="wa-store">
+    <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label><button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
+    <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{nl ? c.nl : c.en}</button>)}</div>
+    {!hits.length && <p className="muted">{w.noHit}</p>}
+    <div className="wa-apps">{hits.map((a) => { const on = s.list.some((p) => p.id === a.id); return <button key={a.id} className={"wa-app" + (on ? " on" : "")} aria-pressed={on} title={a.id} onClick={() => flip(a.id)}>
+      <i className={"wa-ic c-" + a.cat}>{a.name[0]}</i><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button>; })}</div>
+  </section>;
 }
 
 function WindowsTab({ next }: { next: () => void }) {
@@ -78,23 +100,27 @@ function WindowsTab({ next }: { next: () => void }) {
   return <><section className="card wa-win0"><div><strong>{w.w1}</strong><p className="muted small">{w.w1b}</p></div>
     <WinFields s={s.win} set={(p) => put({ win: { ...s.win, ...p } })} />
     {bad && <p className="warn">{winErr(t, bad)}</p>}</section>
-    <div className="wa-next"><button className="btn primary" disabled={!!bad} onClick={next}>{w.next1} <Icon name="arrow" /></button></div></>;
+    <div className="wa-next"><button className="btn primary" disabled={!!bad} onClick={next}>{w.next2} <Icon name="arrow" /></button></div></>;
 }
 
+/** Teksten voor het venster op de nieuwe pc, in de taal van de app. */
+export const helperTexts = (w: typeof en): api.DeployTexts => Object.fromEntries((["inst", "hello", "helloB", "packing", "copying", "busy", "run", "retry", "retryB", "fail", "failB", "okR", "s3w", "almost", "doneNow", "restart", "later", "nowRe", "start", "of", "out"] as const).map((k) => [k, w[k]]));
+
 function StickTab() {
-  const w = useW(); const t = useT(); const s = useStore();
-  const [disks, setDisks] = useState<api.UsbDisk[] | null>(null); const [busy, setBusy] = useState("");
-  useEffect(() => { api.listDisks().then((d) => setDisks(d.filter((x) => x.hasEngine))).catch(() => setDisks([])); }, []);
-  const win = winSummary(t, api.winTrim(s.win)); const progs = s.list.filter((p) => !p.off).map((p) => p.name).join(" · ");
-  const now = JSON.stringify([s.win, s.list, s.copy, s.reboot]); const bad = api.winCheck(s.win);
-  const write = async (id: string, on: boolean) => { setBusy(id); await api.winsetupSet(id, on ? s.win : api.WIN_EMPTY).catch(() => {}); await new Promise((r) => setTimeout(r, 900)); const k = { ...state.sticks }; if (on) k[id] = now; else delete k[id]; put({ sticks: k }); setBusy(""); };
+  const w = useW(); const t = useT(); const s = useStore(); const texts = helperTexts(w);
+  const [disks, setDisks] = useState<api.UsbDisk[] | null>(null); const [busy, setBusy] = useState<{ id: string; p: number; name: string } | null>(null);
+  const [has, setHas] = useState<Record<string, string>>({}); const [error, setError] = useState("");
+  const look = (l: api.UsbDisk[]) => Promise.all(l.map(async (d) => [d.id, await api.deployStatus(d.id, texts).catch(() => "")] as const)).then((x) => setHas(Object.fromEntries(x)));
+  useEffect(() => { api.listDisks().then((d) => { const l = d.filter((x) => x.hasEngine); setDisks(l); return look(l); }).catch(() => setDisks([])); }, []);
+  const win = winSummary(t, api.winTrim(s.win)); const go = s.list.filter((p) => !p.off); const bad = api.winCheck(s.win);
+  const write = async (id: string, on: boolean) => { setError(""); setBusy({ id, p: 0, name: "" }); try { await api.deployPut(id, on, texts, (p, name) => setBusy({ id, p, name })); } catch (e) { setError(String(e)); } await look(disks ?? []); setBusy(null); };
   return <div className="wa-cols"><section className="card"><div><strong>{w.p1}</strong><p className="muted small">{w.p1b}</p></div>
     {disks && !disks.length && <p className="muted">{w.noStick}</p>}
-    <ol className="wa-list wa-sticks">{disks?.map((d) => { const on = s.sticks[d.id]; return <li key={d.id}><i><Icon name="usb" /></i><div><b>{d.name}</b><span className="muted small">{on ? w.isOn : w.noSet}</span></div>
-      {on && <button className="btn small" disabled={!!busy} onClick={() => write(d.id, false)}>{w.takeOff}</button>}
-      {on !== now && <button className="btn small primary" disabled={!!busy || !!bad} onClick={() => write(d.id, true)}>{busy === d.id ? w.busyS : on ? w.upd : w.putOn}</button>}</li>; })}</ol>
-    {bad && <p className="warn">{winErr(t, bad)}</p>}</section>
-    <section className="card"><strong>{w.sum}</strong><dl className="wa-sum"><div><dt><Icon name="windows" /> {w.t1}</dt><dd>{win || w.noSet}</dd></div><div><dt><Icon name="monitor" /> {w.t2}</dt><dd>{progs || w.noProg}</dd></div></dl></section></div>;
+    <ol className="wa-list wa-sticks">{disks?.map((d) => { const on = has[d.id], b = busy?.id === d.id ? busy : null; return <li key={d.id}><i><Icon name="usb" /></i><div><b>{d.name}</b><span className="muted small">{b ? b.name || w.busyS : on ? w.isOn : w.noSet}</span>{b && <span className="fd-bar"><u style={{ width: `${b.p * 100}%` }} /></span>}</div>
+      {on && !b && <button className="btn small" disabled={!!busy} onClick={() => write(d.id, false)}>{w.takeOff}</button>}
+      {on !== "same" && !b && <button className="btn small primary" disabled={!!busy || !!bad || (!win && !go.length)} onClick={() => write(d.id, true)}>{on ? w.upd : w.putOn}</button>}</li>; })}</ol>
+    {bad && <p className="warn">{winErr(t, bad)}</p>}{error && <p className="warn">{error}</p>}</section>
+    <section className="card"><strong>{w.sum}</strong><dl className="wa-sum"><div><dt><Icon name="monitor" /> {w.t2}</dt><dd>{go.map((p) => p.name).join(" · ") || w.noProg}</dd></div><div><dt><Icon name="windows" /> {w.t1}</dt><dd>{win || w.noSet}</dd></div></dl></section></div>;
 }
 
 /** In de wizard alleen aan of uit, aanpassen doe je op de eigen pagina. */
@@ -104,34 +130,35 @@ export function WizSetup() {
   return <div className="card wa-wiz"><label className="check"><input type="checkbox" checked={s.useWin} onChange={(e) => put({ useWin: e.target.checked })} /><span><b>{w.wizT}</b><br /><span className="muted small">{line || w.noSet}</span></span></label><button className="btn" onClick={() => window.dispatchEvent(new Event("flashr-programs"))}>{w.wizOpen}</button></div>;
 }
 
-function Programs({ next }: { next: () => void }) {
-  const w = useW(); const loc = useT().locale; const s = useStore();
-  const [make, setMake] = useState(false); const [show, setShow] = useState(false);
-  const move = (i: number, d: number) => { const l = [...s.list]; [l[i], l[i + d]] = [l[i + d], l[i]]; put({ list: l }); };
-  const go = s.list.filter((p) => !p.off);
+function Programs({ next, inside }: { next: () => void; inside?: boolean }) {
+  const w = useW(); const s = useStore();
+  const [make, setMake] = useState(false); const [show, setShow] = useState(false); const [open, setOpen] = useState(false);
+  const n = s.list.filter((p) => !p.off).length;
+  const choice = <Choice show={() => setShow(true)} />;
   return <>
-    <ol className="wa-how" aria-label={w.how}>{([["download", w.h1, w.h1b], ["wrench", w.h2, w.h2b], ["monitor", w.h3, w.h3b]] as const).map(([i, a, b], n) => <li key={a}><i><Icon name={i} /></i><div><b>{n + 1}. {a}</b><span className="muted small">{b}</span></div></li>)}</ol>
-    <div className="wa-cols">
-      <section className="card"><div><strong>{w.list}</strong><p className="muted small">{s.list.length ? `${w.listB} ${w.total.replace("{n}", String(go.length)).replace("{g}", size(go.reduce((a, p) => a + p.mb, 0), loc))}` : w.none}</p></div>
-        <button className="btn primary wa-seeb" onClick={() => setMake(true)}><Icon name="plus" /> {w.add}</button>
-        <ol className="wa-list">{s.list.map((p, i) => <li key={p.id} className={p.off ? "off" : ""}>
-          <input type="checkbox" aria-label={`${w.on}: ${p.name}`} title={w.on} checked={!p.off} onChange={(e) => put({ list: s.list.map((q) => (q.id === p.id ? { ...q, off: !e.target.checked } : q)) })} />
-          <div><b>{p.name}</b><span className="muted small">{p.version} · {size(p.mb, loc)} · {p.kind || "EXE"}</span></div>
-          <button className="wa-b up" aria-label={w.up} title={w.up} disabled={!i} onClick={() => move(i, -1)}><Icon name="chevron" /></button>
-          <button className="wa-b" aria-label={w.down} title={w.down} disabled={i === s.list.length - 1} onClick={() => move(i, 1)}><Icon name="chevron" /></button>
-          <button className="wa-b x" aria-label={w.del} title={w.del} onClick={() => put({ list: s.list.filter((q) => q.id !== p.id) })}><Icon name="close" /></button>
-        </li>)}</ol>
-        <div className="wa-opts">{(["copy", "reboot"] as const).map((k) => <label key={k} className="check"><input type="checkbox" checked={s[k]} onChange={(e) => put({ [k]: e.target.checked })} /><span>{w[k]}</span></label>)}<p className="muted small">{w.again3}</p></div>
-      </section>
-      <section className="card"><strong>{w.look}</strong>
-        <div className="wa-mini">{go.length > 0 && <Panel at={(i) => (i === 0 && go.length > 1 ? 1 : i < 2 ? 0.5 : -1)} bad={-1} />}</div>
-        <button className="btn wa-seeb" disabled={!go.length} onClick={() => setShow(true)}><Icon name="play" /> {w.see}</button>
-      </section>
-    </div>
+    {inside ? <><Store add={() => setMake(true)} />
+      <div className="store-foot wa-foot"><span className="wa-pile">{s.list.slice(-5).map((p) => <Ic key={p.id} p={p} />)}</span><div className="grow"><strong>{n ? w.choiceN.replace("{n}", String(n)) : w.choice0}</strong></div>{n > 0 && <button className="btn" onClick={() => setOpen(true)}>{w.showIt}</button>}<button className="btn primary" onClick={next}>{w.next1} <Icon name="arrow" /></button></div></>
+      : <div className="wa-split"><Store add={() => setMake(true)} /><div className="wa-side">{choice}<button className="btn primary" onClick={next}>{w.next1} <Icon name="arrow" /></button></div></div>}
+    {open && <Overlay><div className="sheet-back center" onClick={() => setOpen(false)}><div className="dialog wa-maker" role="dialog" aria-label={w.choice} onClick={(e) => e.stopPropagation()}>{choice}<div className="dialog-actions"><button className="btn primary" onClick={() => setOpen(false)}>{w.close}</button></div></div></div></Overlay>}
     {make && <Maker onClose={() => setMake(false)} />}
     {show && <Play onClose={() => setShow(false)} />}
-    <div className="wa-next"><button className="btn primary" onClick={next}>{w.next2} <Icon name="arrow" /></button></div>
   </>;
+}
+
+const Ic = ({ p }: { p: Prog }) => <i className={"wa-ic c-" + (READY.find((a) => a.id === p.id)?.cat ?? "own")}>{p.name[0]}</i>;
+
+/** Wat er meegaat, in volgorde. */
+function Choice({ show }: { show: () => void }) {
+  const w = useW(); const loc = useT().locale; const s = useStore();
+  const move = (i: number, d: number) => { const l = [...s.list]; [l[i], l[i + d]] = [l[i + d], l[i]]; put({ list: l }); };
+  return <section className="card wa-choice"><div className="wa-ctop"><div><strong>{w.choice}</strong><p className="muted small">{s.list.length ? w.listB : w.noneYet}</p></div>{s.list.length > 0 && <button className="btn small" onClick={() => put({ list: [] })}>{w.clear}</button>}</div>
+    <ol className="wa-list">{s.list.map((p, i) => <li key={p.id}><Ic p={p} /><div><b>{p.name}</b><span className="muted small">{p.kind === "winget" ? w.newest : [p.version, size(p.bytes, loc), p.kind || "EXE"].filter(Boolean).join(" · ")}</span></div>
+      <button className="wa-b up" aria-label={w.up} title={w.up} disabled={!i} onClick={() => move(i, -1)}><Icon name="chevron" /></button>
+      <button className="wa-b" aria-label={w.down} title={w.down} disabled={i === s.list.length - 1} onClick={() => move(i, 1)}><Icon name="chevron" /></button>
+      <button className="wa-b x" aria-label={w.del} title={w.del} onClick={() => put({ list: s.list.filter((q) => q.id !== p.id) })}><Icon name="close" /></button></li>)}</ol>
+    {s.list.length > 0 && <><div className="wa-opts">{(["copy", "reboot"] as const).map((k) => <label key={k} className="check"><input type="checkbox" checked={s[k]} onChange={(e) => put({ [k]: e.target.checked })} /><span>{w[k]}</span></label>)}<p className="muted small">{w.again3}</p></div>
+      <button className="btn wa-seeb" onClick={show}><Icon name="play" /> {w.see}</button></>}
+  </section>;
 }
 
 /** Hulp die in vier stappen een pakket bouwt. */
@@ -140,10 +167,10 @@ function Maker({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0); const [p, setP] = useState<Prog | null>(null); const [seen, setSeen] = useState(0);
   const [test, setTest] = useState<"" | "busy" | "ok" | "bad">("");
   useEffect(() => { if (step !== 1) return; setSeen(0); const id = setInterval(() => setSeen((n) => n + 1), 550); return () => clearInterval(id); }, [step, p?.id]);
-  useEffect(() => { if (test !== "busy") return; const id = setTimeout(() => setTest(p!.id === "book" && p!.args !== TRY[1] ? "bad" : "ok"), 2600); return () => clearTimeout(id); }, [test, p]);
+  useEffect(() => { if (test !== "busy") return; const id = setTimeout(() => setTest(p!.id.startsWith("book") && p!.args !== TRY[1] ? "bad" : "ok"), 2600); return () => clearTimeout(id); }, [test, p]);
   const pick = (x: Prog) => { setP({ ...x }); setTest(""); setStep(1); };
   const ps = p?.kind === "PSADT"; const unknown = !!p && !p.kind;
-  const free = [...SAMPLES, PSADT].filter((x) => !s.list.some((q) => q.id === x.id));
+  const PSADT = api.DEMO_PACKS[4]; const free = api.DEMO_PACKS.filter((x) => !s.list.some((q) => q.id === x.id));
   const rows = p ? [[w.s1, p.kind === "PSADT" ? "PSADT" : p.kind || w.unk], [w.s2, `${p.name} ${p.version}`], [w.s3, ps ? "✓" : p.args || w.choose], [w.s4, p.restart ? w.yes : w.no]] : [];
   return <Overlay><div className="sheet-back center" onClick={onClose}><div className="dialog wa-maker" role="dialog" aria-label={w.add} onClick={(e) => e.stopPropagation()}>
     <ol className="wa-steps four">{[w.b1, w.b2, w.b3, w.b4].map((a, i) => <li key={a} className={i < step ? "done" : i === step ? "now" : ""}><i>{i < step ? <Icon name="check" /> : i + 1}</i><b>{a}</b></li>)}</ol>
@@ -176,10 +203,12 @@ function Panel({ at, bad, note, copy, reboot }: { at: (i: number) => number; bad
   const over = n > 0 && at(n - 1) >= 1, now = packs.findIndex((_, i) => i < n && at(i) >= 0 && at(i) < 1);
   const good = packs.filter((_, i) => i < n && at(i) >= 1 && i !== bad).length, failed = bad >= 0 && broke(bad);
   const part = packs.reduce((a, _, i) => a + (i < n ? Math.max(0, Math.min(1, at(i))) : 0), 0) / packs.length;
+  // Hooguit drie regels: het programma dat nu loopt en die eromheen; aan het eind wat mislukte
+  const from = Math.max(0, Math.min((over ? (failed ? bad : packs.length) : now < 0 ? 0 : now) - 1, packs.length - 3));
   const cur = packs[now], title = over ? (failed ? w.almost : w.s3w) : copy ? w.packing : cur ? cur.name : w.hello;
   const line = copy ?? (over ? note ?? w.doneNow : cur ? (again && now === bad ? w.retryB : w.busy) : w.helloB);
   return <div className={"fd" + (over ? " over" : "")} role="img" aria-label={`${NAME}: ${title}`}>
-    <div className="fd-tab"><img src={logo} alt="Flashr" /><b>Deployer</b></div><i className="fd-min" />
+    <div className="fd-tab"><DepLogo /></div><i className="fd-min" />
     <div className="fd-body">
       <div className="fd-scene">
         <i className="fd-sq a" /><i className="fd-sq b" /><i className="fd-sq c" /><i className="fd-sq d" />
@@ -188,7 +217,7 @@ function Panel({ at, bad, note, copy, reboot }: { at: (i: number) => number; bad
         <div className="fd-pc"><div className="fd-screen">{over && !failed ? <Icon name="check" /> : packs.slice(0, 8).map((p, i) => <u key={p.id} className={broke(i) ? "bad" : i < n && at(i) >= 1 ? "in" : ""}>{p.name[0]}</u>)}</div><i /></div>
       </div>
       <div className="fd-text"><b>{title}</b><p>{line}</p></div>
-      <ol className="fd-list">{packs.map((p, i) => { const q = i < n ? at(i) : -1; const f = broke(i), d = q >= 1 && !f;
+      <ol className="fd-list">{packs.map((p, i) => { if (packs.length > 3 && (i < from || i >= from + 3)) return null; const q = i < n ? at(i) : -1; const f = broke(i), d = q >= 1 && !f;
         return <li key={p.id} className={f ? "bad" : d ? "ok" : i === now ? "on" : ""}><i>{f ? "!" : d ? <Icon name="check" /> : p.name[0]}</i><span>{p.name}</span><em>{f ? w.fail : d ? (p.restart ? w.okR : "") : i === now ? (again && i === bad ? w.retry.replace("{n}", String(again)) : w.run) : ""}</em></li>; })}</ol>
       <div className="fd-foot">{over ? <><span className="grow">{reboot ? w.restart : ""}</span>{reboot && <span className="fd-btn alt">{w.later}</span>}<span className="fd-btn">{reboot ? w.nowRe : w.start}</span></>
         : <><div className="fd-bar"><u style={{ width: `${Math.max(3, part * 100)}%` }} /></div><em>{w.of.replace("{a}", String(good)).replace("{b}", String(packs.length))}</em></>}</div>

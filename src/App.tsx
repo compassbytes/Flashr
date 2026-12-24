@@ -15,7 +15,7 @@ import lookDark from "./assets/bootmenu/look-dark.webp";
 import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
-import { ProgramsPage, WizSetup, useSetup, useW } from "./WinApps";
+import { LookBar, ProgramsPage, WizSetup, helperTexts, useLook, useSetup, useW } from "./WinApps";
 import * as api from "./api";
 import { Select } from "./Select";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
@@ -73,9 +73,10 @@ const ProgramsBtn = ({ active, onClick }: { active: boolean; onClick: () => void
 
 function MainApp() {
   const [page, setPage] = useState<Page>("home");
+  const look = useLook();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   useEffect(() => { api.getCatalog().then(setCatalog); }, []);
-  useEffect(() => { const f = () => { setProfile(null); go("programs"); }; window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); });
+  useEffect(() => { const f = () => { setProfile(null); go(look.tab ? "catalog" : "programs"); }; window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); });
   // Start altijd licht; donker geldt alleen voor deze sessie.
   const [dark, setDark] = useState(false);
   useEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; }, [dark]);
@@ -167,7 +168,7 @@ function MainApp() {
           <NavBtn icon="home" label={t.navHome} active={page === "home"} onClick={() => go("home")} />
           <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} onClick={() => go("wizard")} />
           <NavBtn icon="store" label={t.navStore} active={page === "catalog"} onClick={() => go("catalog")} />
-          <ProgramsBtn active={page === "programs"} onClick={() => go("programs")} />
+          {!look.tab && <ProgramsBtn active={page === "programs"} onClick={() => go("programs")} />}
           <NavBtn icon="save" label="Backup" active={page === "backup"} onClick={() => go("backup")} />
           <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} onClick={() => go("repair")} />
           <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
@@ -235,6 +236,7 @@ function DemoFrame({ children, note }: { children: React.ReactNode; note: string
       {intro
         ? <StickSplash onDone={() => setIntro(false)} />
         : <div className="window" style={{ transform: `scale(${scale})` }}>{children}</div>}
+      <LookBar />
       <p className="desktop-note">{note}</p>
     </div>
   );
@@ -532,10 +534,10 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   };
   const chosen = catalog.items.filter((i) => selected.has(i.id));
   // Windows op maat: alleen als er een Windows 10 of 11 bij zit
-  const { win: winSet, useWin } = useSetup();
+  const { win: winSet, useWin, list: winApps } = useSetup(); const wText = useW();
   const hasWin = Object.keys(winPicks).length > 0 || custom.some((c) => api.winIso(baseName(c)));
   const winBad = hasWin && useWin ? api.winCheck(winSet) : null;
-  const winSetup = hasWin && useWin && !api.winSame(api.winTrim(winSet), api.WIN_EMPTY) ? api.winTrim(winSet) : undefined;
+  const deploy = hasWin && useWin && (winApps.some((p) => !p.off) || !api.winSame(api.winTrim(winSet), api.WIN_EMPTY)) ? helperTexts(wText) : undefined;
   // Ruimtebewaker in de wizard: OS'en + tools + eigen bestanden tegen de kleinste gekozen stick
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;
@@ -591,7 +593,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       try {
         // Windows haalt de app zelf op tijdens de downloadstap, in de volgorde van het stappenplan
         await api.startBuild(
-          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, winSetup, job: "wizard" },
+          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
           (p) => { setProgress((old) => ({ ...old, [p.step]: p })); track(p); },
         );
         api.addLog({ stick: disk.name, action: mode === "update" ? "add" : "make", detail, bytes: totalBytes });
@@ -620,7 +622,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       setCopies((c) => ({ ...c, [d.id]: { p: 0, state: "running", msg: t.sWaiting } }));
       delete meter.current[d.id];
       await api.startBuild(
-        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, winSetup, job: "wizard" },
+        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
         (p) => {
           if (d.id === targets[0].id) setProgress((old) => ({ ...old, [p.step]: p }));
           // Bytes op de stick: catalogus-downloads, daarna eigen bestanden en Windows
@@ -785,7 +787,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
               <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${fs.toUpperCase()} · ${gpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
               <Row k={t.rDownloads} v={chosen.length ? chosen.map((i) => i.name).join(", ") : t.none} />
               <Row k={t.rOwn} v={custom.length ? custom.map(baseName).join(", ") : t.none} />
-              {winSetup && <Row k={t.wsTitle} v={winSummary(t, winSetup)} />}
+              {deploy && <Row k={wText.nav} v={[winSummary(t, api.winTrim(winSet)), ...winApps.filter((p) => !p.off).map((p) => p.name)].filter(Boolean).join(" · ")} />}
               {!fits && <p className="warn">{t.tooBig}</p>}
               {fatBlock && <p className="warn">{t.fatBig}</p>}
             </div>
@@ -1624,7 +1626,11 @@ export function usePwGate(): [(diskId: string, stickName: string) => Promise<boo
   return [gate, ui];
 }
 
+/** Catalogus meteen bij de programma's openen. */
+let toApps = true;
+window.addEventListener("flashr-programs", () => { toApps = true; });
 function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () => void; onOwn: () => void }) {
+  const look = useLook(); const w = useW();
   const t = useT(); const gb = useGb();
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -1646,7 +1652,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [open, setOpen] = useState<Item | null>(null);
   const [rm, setRm] = useState<{ item: Item; phase: "ask" | "busy" | "error"; step: number; err?: string } | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: "ok" | "rm" } | null>(null);
-  const [src, setSrc] = useState<"official" | "community">("official");
+  const [src, setSrc] = useState<"official" | "community" | "programs">(look.tab && toApps ? "programs" : "official");
+  useEffect(() => { toApps = false; const f = () => setSrc("programs"); window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); }, []);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 4500); return () => clearTimeout(id); }, [toast]);
   const stickName = target === LIB ? t.libChip : sticks?.find((x) => x.id === target)?.name ?? "";
 
@@ -1820,13 +1827,14 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     <div className="store-head">
       <h1>{t.storeTitle}</h1>
       <div className="seg">
-        <button className={src === "official" ? "on" : ""} onClick={() => setSrc("official")}>{t.cOfficial}</button>
+        <button className={src === "official" ? "on" : ""} onClick={() => setSrc("official")}>{look.tab ? w.catT : t.cOfficial}</button>
+        {look.tab && <button className={src === "programs" ? "on" : ""} onClick={() => setSrc("programs")}>{w.tabT}</button>}
         <button className={src === "community" ? "on" : ""} onClick={() => setSrc("community")}>{t.cCommunity}</button>
       </div>
       <div className="head-right">
         {src === "official" && target && !isLib && <button className={"btn upd-btn" + (updCount ? " has" : "")} onClick={() => setUpdOpen(true)}><Icon name="refresh" /> {t.tasksTitle}{busy ? <span className="upd-busy" title={fill(t.ipBusy, { n: job?.names ?? "" })}><span className="upd-spin" />{pc(busy.p)}%{catQueue.length > 0 && ` +${catQueue.length}`}</span> : updCount > 0 && <span className="upd-count">{updCount}</span>}</button>}
         {src === "official" && <button className="btn primary" title={t.addOwnTitle} onClick={onOwn}><Icon name="plus" /> {t.ownShort}</button>}
-        <label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.searchPh} /></label>
+        {src !== "programs" && <label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.searchPh} /></label>}
       </div>
     </div>
   );
@@ -1868,6 +1876,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       </div>
     </div>, document.querySelector(".body") ?? document.body);
   const winUi = win && target && <WinDialog item={win} target={target} stick={stickName} onClose={() => { if (queuedIds().has(win.id) || (catJob?.state === "busy" && catJob.ids.includes(win.id))) openWatch([win.id]); setWin(null); }} />;
+  if (src === "programs" && look.tab) return <div className="page store">{head}<ProgramsPage inside /></div>;
   if (src === "community") return <div className="page store">{head}<div className="card prose com-later"><span className="action-icon big"><Icon name="users" /></span><h2>{t.comLater}</h2><p className="muted">{t.comLaterSub}</p></div></div>;
 
   return (
