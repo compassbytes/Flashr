@@ -2,13 +2,14 @@
 """Packs the setup as a .intunewin file for Microsoft Intune (Win32 app).
 
 Usage: intunewin.py <setup.exe> <output.intunewin>
+Inside the package the setup always has the same name, so the install command in Intune never changes.
 Same layout as the Win32 Content Prep Tool: zip, AES-256-CBC, HMAC-SHA256 in front, plus Detection.xml.
 """
 import base64, hashlib, hmac, io, os, subprocess, sys, zipfile
 from xml.sax.saxutils import escape
 
 setup, out = sys.argv[1:3]
-name = os.path.basename(setup)
+name = "Flashr_Intune_x64-setup.exe"
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z: z.write(setup, name)
 plain = buf.getvalue()
