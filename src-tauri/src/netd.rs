@@ -101,6 +101,8 @@ struct Srv {
     smb_pass: String,
     host: String,
     mounted: Mutex<Vec<String>>,
+    /// Gedeelde map (reserve voor Windows Setup) is in gebruik: gebruiker en poort 445 weer opruimen bij stoppen.
+    smb: std::sync::atomic::AtomicBool,
     /// Pc's die een ISO als dvd-station hebben (sinds wanneer).
     discs: Mutex<HashMap<(String, usize), Instant>>,
     blocked: Mutex<std::collections::HashSet<String>>,
@@ -173,7 +175,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), discs: Mutex::new(HashMap::new()), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
@@ -196,6 +198,7 @@ pub fn main() -> i32 {
     { let s = srv.clone(); std::thread::spawn(move || firewall_watch(s)); }
     let guard = own.map(|o| { let s = srv.clone(); std::thread::spawn(move || direct_guard(s, o)) });
     srv.ev(serde_json::json!({"ev":"ready","ip":srv.cfg.ip,"port":srv.cfg.port}));
+    let _awake = stay_awake();
     // Commando's van de app
     for l in lines {
         let Ok(l) = l else { break };
@@ -223,6 +226,20 @@ pub fn main() -> i32 {
     0
 }
 
+/// Deze pc niet laten slapen zolang de server draait: een slapende laptop laat een installatie op een andere pc halverwege hangen.
+#[cfg(windows)]
+fn stay_awake() {
+    use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+    // Geldt zolang deze thread bestaat
+    unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED); }
+}
+#[cfg(not(windows))]
+fn stay_awake() -> Option<std::process::Child> {
+    // Stopt vanzelf als dit proces stopt: dan sluit de invoer van cat
+    std::process::Command::new("systemd-inhibit").args(["--what=sleep:idle", "--who=Flashr", "--why=FlashrNet is running", "cat"])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().ok()
+}
+
 fn start(s: &Arc<Srv>) -> Result<(), String> {
     let ip: Ipv4Addr = s.cfg.ip.parse().map_err(|_| "Invalid network address".to_string())?;
     // HTTP eerst: als de poort bezet is, is dat de meest voorkomende fout
@@ -231,7 +248,6 @@ fn start(s: &Arc<Srv>) -> Result<(), String> {
         // Windows geeft een kaart pas een adres als de kabel erin zit: elke lus luistert zodra het kan
         #[cfg(windows)]
         if s.cfg.firewall { firewall(s, true); }
-        if s.cfg.items.iter().any(|i| i.windows) { win_user(s); }
         for port in [67, 4011, 69] {
             let s = s.clone();
             std::thread::spawn(move || if let Some(k) = udp_wait(&s, ip, port) { if port == 69 { tftp_loop(s, k, ip) } else { dhcp_loop(s, k, ip, port == 4011) } });
@@ -246,7 +262,6 @@ fn start(s: &Arc<Srv>) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     lx::stale();
     if s.cfg.firewall { firewall(s, true); }
-    if s.cfg.items.iter().any(|i| i.windows) && cfg!(windows) { win_user(s); }
     { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d67, ip, false)); }
     { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d4011, ip, true)); }
     { let s = s.clone(); std::thread::spawn(move || tftp_loop(s, tftp, ip)); }
@@ -900,10 +915,25 @@ fn win_prepare(s: &Srv, n: usize, path: &str) -> Result<Boot, String> {
     let sdi = find(&["boot/boot.sdi"]).ok_or("No boot.sdi")?;
     if find(&["setup.exe"]).is_none() { return Ok(Boot::WinPe { root: Some(root), wim, bcd, sdi }); } // eigen WinPE: geen installatie, dus geen share nodig
     let share = format!("flashrwin{n}");
+    smb_on(s);
     let _ = ps(&format!("Remove-SmbShare -Name {share} -Force -ErrorAction SilentlyContinue; New-SmbShare -Name {share} -Path '{root}' -ReadAccess '{}\\flashrnet' -Temporary | Out-Null", s.host));
     Ok(Boot::Windows { root, wim, bcd, sdi })
 }
 
+/// Gebruiker en poort 445 voor de gedeelde map, pas als er echt een Windows-ISO is (ook een eigen).
+#[cfg(any(windows, target_os = "linux"))]
+fn smb_on(s: &Srv) {
+    if s.smb.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+    #[cfg(windows)]
+    {
+        win_user(s);
+        if s.cfg.firewall { let _ = ps("netsh advfirewall firewall delete rule name='FlashrNet SMB' | Out-Null; netsh advfirewall firewall add rule name='FlashrNet SMB' dir=in action=allow protocol=TCP localport=445 profile=any remoteip=localsubnet | Out-Null"); }
+    }
+    #[cfg(target_os = "linux")]
+    if s.cfg.firewall { lx::smb_port(true); }
+}
+
+#[cfg(windows)]
 fn win_user(s: &Srv) {
     let _ = ps(&format!("net user flashrnet /delete 2>$null | Out-Null; net user flashrnet '{}' /add /y /expires:never /passwordchg:no | Out-Null; \
         reg add 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' /v flashrnet /t REG_DWORD /d 0 /f | Out-Null", s.smb_pass));
@@ -938,7 +968,6 @@ fn firewall(s: &Srv, on: bool) {
             let r = ps(&format!("netsh advfirewall firewall add rule name='FlashrNet' dir=in action=allow program='{exe}' enable=yes profile=any remoteip=localsubnet | Out-Null"));
             // Een pc die net start heeft nog geen adres (0.0.0.0) en hoort dus niet bij "localsubnet"
             let _ = ps(&format!("netsh advfirewall firewall add rule name='FlashrNet DHCP' dir=in action=allow program='{exe}' protocol=UDP localport=67 enable=yes profile=any | Out-Null"));
-            if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='FlashrNet SMB' dir=in action=allow protocol=TCP localport=445 profile=any remoteip=localsubnet | Out-Null"); }
             if r.is_ok() { s.log("Firewall: Flashr allowed (removed again when you stop)"); }
         }
     }
@@ -946,7 +975,7 @@ fn firewall(s: &Srv, on: bool) {
     {
         let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
         let ufw = |a: &[&str]| std::process::Command::new("ufw").args(a).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())).unwrap_or((false, String::new()));
-        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.push("68/udp".into()); } if s.cfg.items.iter().any(|i| i.windows) { p.push("445/tcp".into()); } p };
+        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.push("68/udp".into()); } p };
         if !fw(&["--state"]) {
             // Ubuntu/Mint: ufw in plaats van firewalld
             if ufw(&["status"]).1.contains("Status: active") {
@@ -959,7 +988,6 @@ fn firewall(s: &Srv, on: bool) {
         let flag = if on { "--add-port" } else { "--remove-port" };
         let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
         if s.cfg.direct { ports.push("68/udp".into()); } // antwoord van een router, om te zien of die er is
-        if s.cfg.items.iter().any(|i| i.windows) { ports.push("445/tcp".into()); }
         for p in &ports { fw(&[&format!("{flag}={p}")]); }
         if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
     }
@@ -985,7 +1013,7 @@ fn firewall_watch(s: Arc<Srv>) {
         if let Ok(now) = ps(&ask) {
             if now != last && !now.is_empty() {
                 let blocked = now != "ok";
-                if blocked { s.log(format!("The firewall policy of this PC ignores the rules of apps on the {now} profile, so other PCs cannot reach this server. Set this connection to Private, or have your administrator allow {} (and TCP port 445 for Windows installs).", exe.replace("''", "'"))); }
+                if blocked { s.log(format!("The firewall policy of this PC ignores the rules of apps on the {now} profile, so other PCs cannot reach this server. Set this connection to Private, or have your administrator allow {}.", exe.replace("''", "'"))); }
                 else if !last.is_empty() { s.log("The firewall lets other PCs through now"); }
                 s.ev(serde_json::json!({"ev":"firewall","blocked":if blocked { now.as_str() } else { "" }}));
                 last = now;
@@ -999,9 +1027,12 @@ fn cleanup(s: &Srv) {
     if s.cfg.firewall { firewall(s, false); }
     #[cfg(target_os = "linux")]
     lx::cleanup(s);
-    if cfg!(windows) && s.cfg.items.iter().any(|i| i.windows) {
-        let _ = ps("Get-SmbShare -Name 'flashrwin*' -ErrorAction SilentlyContinue | Remove-SmbShare -Force; net user flashrnet /delete 2>$null | Out-Null; \
-            reg delete 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' /v flashrnet /f 2>$null | Out-Null");
+    let smb = s.smb.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(target_os = "linux")]
+    if smb && s.cfg.firewall { lx::smb_port(false); }
+    if cfg!(windows) {
+        if smb { let _ = ps("Get-SmbShare -Name 'flashrwin*' -ErrorAction SilentlyContinue | Remove-SmbShare -Force; net user flashrnet /delete 2>$null | Out-Null; \
+            reg delete 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' /v flashrnet /f 2>$null | Out-Null"); }
         for p in s.mounted.lock().unwrap().iter() { let _ = ps(&format!("Dismount-DiskImage -ImagePath '{}' | Out-Null", p.replace('\'', "''"))); }
     }
 }
@@ -1013,7 +1044,7 @@ fn idle_watch(s: Arc<Srv>) {
         {
             let mut it = s.items.lock().unwrap();
             for (i, x) in it.iter_mut().enumerate() {
-                if matches!(x.st, St::Ready(_)) && x.active == 0 && !x.told_idle && x.last.elapsed() > IDLE { x.told_idle = true; idle.push(i); }
+                if matches!(x.st, St::Ready(_)) && x.active == 0 && !x.told_idle && x.last.elapsed() > if s.smb.load(std::sync::atomic::Ordering::Relaxed) && matches!(&x.st, St::Ready(r) if matches!(r.boot, Boot::Windows { .. })) { IDLE * 12 } else { IDLE } { x.told_idle = true; idle.push(i); }
             }
         }
         for i in idle { s.ev(serde_json::json!({"ev":"idle","n":i})); }
@@ -1768,20 +1799,10 @@ mod lx {
         Some(cur.to_string_lossy().to_string())
     }
 
-    /// Samba installeren als het er niet is (de server draait al als root).
-    fn ensure_samba(s: &Srv) -> Result<String, String> {
-        if let Some(p) = which("smbd") { return Ok(p); }
-        s.log("Installing Samba (needed for Windows over the network)...");
-        let tries: [(&str, &[&str]); 4] = [("dnf", &["install", "-y", "samba"]), ("apt-get", &["install", "-y", "samba"]), ("zypper", &["--non-interactive", "install", "samba"]), ("pacman", &["-S", "--noconfirm", "samba"])];
-        for (pm, args) in tries {
-            if which(pm).is_none() { continue; }
-            if pm == "apt-get" { let _ = run("apt-get", &["update"]); }
-            run(pm, args)?;
-            // Debian/Ubuntu starten Samba meteen als dienst: die bezet poort 445, dus uitzetten.
-            let _ = run("systemctl", &["disable", "--now", "smbd", "nmbd"]);
-            if let Some(p) = which("smbd") { s.log("Samba installed"); return Ok(p); }
-        }
-        Err("Samba could not be installed. Install the package \"samba\" yourself and start the server again.".into())
+    /// Poort 445 openen of sluiten (firewalld of ufw).
+    pub fn smb_port(on: bool) {
+        if run("firewall-cmd", &["--state"]).is_ok() { let _ = run("firewall-cmd", &[if on { "--add-port=445/tcp" } else { "--remove-port=445/tcp" }]); }
+        else if run("ufw", &["status"]).is_ok_and(|x| x.contains("Status: active")) { let _ = if on { run("ufw", &["allow", "445/tcp"]) } else { run("ufw", &["delete", "allow", "445/tcp"]) }; }
     }
 
     fn write_conf(s: &Srv) -> Result<String, String> {
@@ -1833,6 +1854,15 @@ mod lx {
         Ok(())
     }
 
+    fn share(s: &Srv, n: usize, mp: &str, smbd: &str) -> Result<(), String> {
+        { let mut sh = SHARES.lock().unwrap(); let name = format!("flashrwin{n}"); sh.retain(|x| x.0 != name); sh.push((name, mp.to_string())); }
+        let conf = write_conf(s)?;
+        ensure_user(s, &conf)?;
+        start_or_reload(s, smbd, &conf)?;
+        smb_on(s);
+        Ok(())
+    }
+
     pub fn prepare(s: &Srv, n: usize, path: &str) -> Result<Boot, String> {
         let mp = format!("{BASE}/win{n}");
         std::fs::create_dir_all(&mp).map_err(|e| e.to_string())?;
@@ -1847,11 +1877,10 @@ mod lx {
         let bcd = rel(&["boot/bcd", "efi/microsoft/boot/bcd"]).ok_or("No BCD")?;
         let sdi = rel(&["boot/boot.sdi"]).ok_or("No boot.sdi")?;
         if rel(&["setup.exe"]).is_none() { return Ok(Boot::WinPe { root: Some(root), wim, bcd, sdi }); }
-        let smbd = ensure_samba(s)?;
-        { let mut sh = SHARES.lock().unwrap(); let name = format!("flashrwin{n}"); sh.retain(|x| x.0 != name); sh.push((name, mp.clone())); }
-        let conf = write_conf(s)?;
-        ensure_user(s, &conf)?;
-        start_or_reload(s, &smbd, &conf)?;
+        // Setup krijgt de ISO als dvd-station. Staat Samba op deze pc, dan is een gedeelde map de reserve.
+        if let Some(smbd) = which("smbd") {
+            if let Err(e) = share(s, n, &mp, &smbd) { s.log(format!("No shared folder as a fallback for Windows Setup: {e}")); }
+        }
         Ok(Boot::Windows { root, wim, bcd, sdi })
     }
 
