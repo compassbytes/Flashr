@@ -11,7 +11,7 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 | You make or update a stick | `github.com` | Download the official Ventoy release |
 | You choose a system, tool or driver | The official source of that item | Download it and its checksum |
 | You choose Windows 10 or 11 | Microsoft | Request the download link and download Windows |
-| You turn on the network server for a stick | `flashr.compassbytes.com` | Download the server image |
+| You turn on the Netboot server for a stick | `flashr.compassbytes.com` | Download the server image |
 | WebView2 is missing (Windows) | Microsoft | Install the component that shows Flashr's window; Flashr tells you first |
 | You ask to install QEMU, or Netboot on Linux needs Samba | Your system's package manager | Install that package |
 

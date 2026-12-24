@@ -12,13 +12,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 THEME, NETBOOT, LOOKS = ROOT / "src-tauri/theme", ROOT / "src-tauri/netboot", ROOT / "src/assets/skins"
 CHROME = sys.argv[1] if len(sys.argv) > 1 else "google-chrome"
 BLUE = (11, 99, 229)
-INTER = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"  # Debian/Ubuntu: fonts-inter
 # folder, text, muted text, card, card edge, version chip, scrollbar track and thumb, accent
 STYLES = {
     "light": ("flashr", "#0A1020", "#566176", "#FFFFFF", "#E1E7EF", "#116A45", "#E8EDF4", "#B9C7DB", "#0B63E5"),
@@ -28,6 +27,7 @@ STYLES = {
 SKINS = json.JSONDecoder().raw_decode((ROOT / "tools/boot-background/skins.js").read_text(encoding="utf-8").split("const SKINS = ", 1)[1])[0]
 ONLY = sys.argv[2:] or [*STYLES, *SKINS]
 TXT = """# Flashr boot menu ({style}), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel {sel} track {track}
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "{card}"
@@ -110,6 +110,22 @@ def shot(name, out, size=(1920, 1080)):
     picture(name, size).save(out, optimize=True)
 
 
+def text_screen(name, out):
+    """The picture behind the Netboot text screen of iPXE, which is 1024x768 and gets stretched by a wide screen."""
+    img = picture(name + "-text").resize((1024, 768), Image.LANCZOS)
+    img.save(out / "netboot.webp", quality=90, method=6)
+    return img
+
+
+def server_screen(name, out):
+    """The screen of the Netboot server on the stick is the boot menu picture with another title and other keys.
+    Only those two pieces, below each other; the app puts them in place (SERVER_PARTS in builder.rs)."""
+    img, both = picture(name + "-server"), Image.new("RGB", (980, 368))
+    both.paste(img.crop((520, 76, 1500, 212)), (0, 0))
+    both.paste(img.crop((64, 600, 488, 832)), (0, 136))
+    both.save(out / "netserver.webp", quality=92, method=6)
+
+
 def selection(out, color=BLUE, shape="flow"):
     """The selected row. The left and right piece are as high as a row (item_height) and hold the round corners;
     the other edges are 1 pixel and empty, because GRUB moves the row down by the height of the top edge.
@@ -151,7 +167,7 @@ def nine_slice(out, prefix, size, radius, fill, edge=None):
 
 
 def badge(out, color=BLUE, shape="flow"):
-    """Netboot only: "Network Boot" with a network icon in the colour of the selected row. The address goes next to it.
+    """Netboot only: a network icon in the colour of the selected row. GRUB writes "Netboot" with the version in it and the address next to it.
     The size is also in netd.rs (net_badge) and in netboot-image/rootfs/lib/flashr/gfx.sh."""
     w, h, k = 212, 40, 4
     big = Image.new("RGBA", (w * k, h * k), (*color, 0))
@@ -162,10 +178,9 @@ def badge(out, color=BLUE, shape="flow"):
         d.rectangle([x * k, y * k, x2 * k - 1, y2 * k - 1], fill=white)
     for x, y in ((22, 9), (14, 24), (30, 24)):
         d.rounded_rectangle([x * k, y * k, (x + 10) * k - 1, (y + 8) * k - 1], radius=2 * k, fill=white)
-    d.text((52 * k, h * k / 2), "Network Boot", font=ImageFont.truetype(INTER, 22 * k), fill=white, anchor="lm")
-    big.resize((w, h), Image.LANCZOS).save(out / "netbadge.png")
+    big.resize((w, h), Image.LANCZOS).save(out / "netpill.png")
     # GRUB does not scale an image component: a small one for the safe screen mode
-    big.resize((148, 28), Image.LANCZOS).save(out / "netbadge-small.png")
+    big.resize((148, 28), Image.LANCZOS).save(out / "netpill-small.png")
 
 
 def boxes(out, card, line, track, thumb):
@@ -181,10 +196,14 @@ for style, (folder, ink, mute, card, line, chip, track, thumb, accent) in STYLES
     shot(style, out / "background.png")
     selection(out)
     badge(out)
+    text_screen(style, out)
+    server_screen(style, out)
     boxes(out, card, line, track, thumb)
-    (out / "theme.txt").write_text(TXT.format(style=style, ink=ink, mute=mute, card=card, chip=chip, accent=accent), encoding="utf-8")
+    (out / "theme.txt").write_text(TXT.format(style=style, ink=ink, mute=mute, card=card, chip=chip, accent=accent, track=track, sel="#0B63E5"), encoding="utf-8")
 if ONLY == [*STYLES, *SKINS]:
-    shot("text", NETBOOT / "bg.png", (1024, 768))
+    text_screen("light", THEME / "flashr").save(NETBOOT / "bg.png", optimize=True)
+    # For a stick with a theme from before the server screen
+    shot("light-server", ROOT / "netboot-image/rootfs/lib/flashr/screen/server.png")
 
 LOOKS.mkdir(exist_ok=True)
 for name, s in SKINS.items():
@@ -200,6 +219,8 @@ for name, s in SKINS.items():
     picture(name + "-net").crop((1524, 72, 1840, 128)).save(out / "netchip.webp", lossless=True)
     selection(out, rgb(s["sel"]), s["shape"])
     badge(out, rgb(s["sel"]), s["shape"])
+    text_screen(name, out)
+    server_screen(name, out)
     boxes(out, s["card"], s["line"], s["track"], s["thumb"])
-    (out / "theme.txt").write_text(TXT.format(style=name, ink=s["ink"], mute=s["mute"], card=s["card"], chip=s["chipText"], accent=s["accent"]), encoding="utf-8")
+    (out / "theme.txt").write_text(TXT.format(style=name, ink=s["ink"], mute=s["mute"], card=s["card"], chip=s["chipText"], accent=s["accent"], track=s["track"], sel=s["sel"]), encoding="utf-8")
     (out / "skin.json").write_text(json.dumps({"base": s["base"], "mute": s["mute"]}) + "\n", encoding="utf-8")

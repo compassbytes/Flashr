@@ -71,7 +71,7 @@ The app reads `src-tauri/catalog.json` from `main`, so a change there reaches us
 | `src-tauri/src/` | Application (Rust) |
 | `src-tauri/catalog.json` | Built-in catalog |
 | `src-tauri/theme/` | Boot menu themes |
-| `netboot-image/` | Sources of the network server image for a stick |
+| `netboot-image/` | Sources of the Netboot server image for a stick |
 | `tools/` | Scripts for the version, themes, icons and QR code |
 | `brand/` | Source images for the logo and app icon |
 | `licenses/` | License texts of third-party parts |

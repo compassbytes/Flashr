@@ -1,4 +1,5 @@
 # Flashr boot menu (aurora), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #0B7A66 track #12364A
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#0A2230"

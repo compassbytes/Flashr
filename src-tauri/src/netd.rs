@@ -27,6 +27,9 @@ static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!
 static GRUB_PXE: &[u8] = include_bytes!("../netboot/core.0");
 static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
 
+/// Versie van Netboot, dezelfde als van de server op de stick.
+static NETBOOT: &str = include_str!("../../netboot-image/rootfs/lib/flashr/version");
+
 /// Stap: GRUB is verstuurd, maar vroeg zelf nog niets op.
 const GRUB_SENT: &str = "GRUB downloaded";
 /// Stap (UEFI): het hele menu is verstuurd. Daarna hoort de server pas weer iets bij een keuze.
@@ -250,13 +253,13 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
             if seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
                 seen.insert(mac.clone(), Instant::now());
                 let what = match arch { 6 => "32-bit UEFI", 10 | 11 => "ARM", _ => "this type of PC" };
-                s.log(format!("PC {mac} asks for network boot, but {what} (architecture {arch}) is not supported. Switch that PC to 64-bit UEFI or Legacy/CSM if it can."));
+                s.log(format!("PC {mac} asks for Netboot, but {what} (architecture {arch}) is not supported. Switch that PC to 64-bit UEFI or Legacy/CSM if it can."));
             }
             continue } };
         if !is4011 && seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
             seen.insert(mac.clone(), Instant::now());
             let kind = if arch == 0 { "BIOS" } else { "UEFI" };
-            s.log(format!("PC {mac} asks for network boot ({kind})"));
+            s.log(format!("PC {mac} asks for Netboot ({kind})"));
             s.ev(serde_json::json!({"ev":"pxe","mac":mac,"arch":kind}));
         }
         if !is4011 { s.offered.lock().unwrap().entry(mac.clone()).or_insert_with(Instant::now); }
@@ -749,7 +752,7 @@ fn diag_watch(s: Arc<Srv>) {
             false
         });
         for mac in gone {
-            s.log(format!("PC {mac} asked for network boot but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
+            s.log(format!("PC {mac} asked for Netboot but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
         }
         // GRUB verstuurd, maar na een minuut geen menu opgehaald: hij hangt. Volgende start krijgt het tekstmenu.
         let mut hung = vec![];
@@ -843,7 +846,7 @@ fn not_found(c: &mut TcpStream) -> std::io::Result<()> { write!(c, "HTTP/1.1 404
 fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<(u64, Option<u64>)>, head: bool) -> std::io::Result<()> {
     let p = path.trim_start_matches('/');
     if p == "menu.ipxe" { return send_bytes(c, "text/plain", menu(s, &peer).as_bytes(), head); }
-    if p == "bg.png" { return send_bytes(c, "image/png", BG, head); }
+    if p == "bg.png" { return send_bytes(c, "image/png", &text_background(s), head); }
     if p == "wimboot" { return send_bytes(c, "application/octet-stream", WIMBOOT, head); }
     if p == "after.ipxe" { return send_bytes(c, "text/plain", after_script(s, peer, None).as_bytes(), head); }
     if let Some(x) = p.strip_prefix("after/") { return send_bytes(c, "text/plain", after_script(s, peer, Some(x)).as_bytes(), head); }
@@ -1004,7 +1007,7 @@ fn menu(s: &Srv, peer: &str) -> String {
             _ => { let _ = i; n }
         }
     };
-    o += ":top\nmenu Flashr network boot\n";
+    o += ":top\nmenu Flashr Netboot\n";
     if !op.banner.trim().is_empty() { o += &format!("item --gap {}\nitem --gap\n", clean(op.banner.trim())); }
     let dt = default_for(s, peer, it.len());
     let def = dt.map(|x| x.0);
@@ -1040,13 +1043,41 @@ const RESET: &str = "console ||\n";
 
 /// Flashr-achtergrond en kleuren voor alles wat iPXE zelf op het scherm zet (tekstmenu, laden, meldingen).
 fn screen(s: &Srv) -> String {
-    let mut o = format!("console --x 1024 --y 768 --picture http://{}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo\n", s.srv());
-    for l in ["colour --rgb 0x0b1020 0", "colour --rgb 0x0b63e5 4", "colour --rgb 0xffffff 7", "colour --rgb 0x7a8499 6", "colour --rgb 0xd64545 1",
-        "cpair --foreground 0 --background 9 0", "cpair --foreground 0 --background 9 1", "cpair --foreground 7 --background 4 2", "cpair --foreground 4 --background 9 3", "cpair --foreground 1 --background 9 5"] {
-        o += &format!("{l} ||\n");
-    }
+    let c = colours(s);
+    let mut o = format!("console --x 1024 --y 768 --picture http://{}/bg.png --left 292 --right 58 --top 208 --bottom 150 || console --x 800 --y 600 || echo\n", s.srv());
+    for (n, rgb) in [(0, &c.ink), (4, &c.sel), (7, &"FFFFFF".to_string()), (6, &c.mute), (2, &c.card), (1, &"D64545".to_string())] { o += &format!("colour --rgb 0x{rgb} {n} ||\n"); }
+    for l in ["0 --background 9 0", "0 --background 9 1", "7 --background 4 2", "0 --background 9 3", "1 --background 9 5"] { o += &format!("cpair --foreground {l} ||\n"); }
     o
 }
+
+/// Kleuren van het gekozen uiterlijk (RRGGBB), uit theme.txt.
+struct Colours { ink: String, mute: String, card: String, sel: String, track: String }
+fn colours(s: &Srv) -> Colours {
+    let txt = String::from_utf8_lossy(look(s).file("theme.txt").unwrap_or_default()).to_string();
+    let get = |after: &str, other: &str| txt.split(after).nth(1).and_then(|x| x.split('#').nth(1)).and_then(|x| x.get(..6)).unwrap_or(other).to_string();
+    Colours { ink: get("item_color = ", "0A1020"), mute: get("@VTOY_HOTKEY_TIP@", "566176"), card: get("desktop-color: ", "FFFFFF"), sel: get("text screen: sel ", "0B63E5"), track: get(" track ", "E8EDF4") }
+}
+/// Achtergrond van het tekstscherm in het gekozen uiterlijk; één keer omgezet en dan bewaard.
+fn text_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
+    static LAST: Mutex<Option<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(None);
+    let name = s.opts.lock().unwrap().look.clone();
+    let mut last = LAST.lock().unwrap();
+    if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
+    let png = std::sync::Arc::new(crate::builder::look(&name).text_background().unwrap_or_else(|_| BG.to_vec()));
+    *last = Some((name, png.clone()));
+    png
+}
+
+/// Tekst van het wachtscherm. De balk bestaat uit tekens in dezelfde kleur als hun achtergrond, want iPXE kent alleen tekst.
+fn wait_text(c: &Colours, name: &str, what: &str, pct: Option<u32>, ip: &str) -> String {
+    let rgb = |h: &str| { let v = u32::from_str_radix(h, 16).unwrap_or(0); format!("{};{};{}", v >> 16, v >> 8 & 255, v & 255) };
+    let line = |colour: &str, text: &str| format!("echo ${{esc:string}}[38;2;{}m{text}\n", rgb(colour));
+    let block = |colour: &str, n: usize| if n == 0 { String::new() } else { format!("${{esc:string}}[38;2;{0}m${{esc:string}}[48;2;{0}m{1}", rgb(colour), "#".repeat(n)) };
+    let bar = pct.map(|p| { let on = (p.min(100) as usize * WAIT_BAR + 50) / 100; format!("echo {}{}${{esc:string}}[49m\n", block(&c.sel, on), block(&c.track, WAIT_BAR - on)) }).unwrap_or_else(|| line(&c.ink, ""));
+    format!("{}echo\n{}echo\n{bar}echo\n{}echo\n{}", line(&c.ink, name), line(&c.ink, what), line(&c.mute, "It starts by itself. Ctrl+C = back to the menu"),
+        line(&c.mute, &format!("Netboot v{} on {ip}", NETBOOT.trim())))
+}
+const WAIT_BAR: usize = 72;
 
 /// netboot.xyz is zelf een iPXE: die start rechtstreeks van hun site, een hele ISO via het netwerk blijft hangen.
 fn is_nbxyz(c: &CItem) -> bool { c.icon.as_deref() == Some("netbootxyz") || c.name.to_lowercase().starts_with("netboot.xyz") }
@@ -1064,6 +1095,8 @@ fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
     // Eerste keer: het scherm opbouwen. Daarna alleen de tekst overschrijven (ANSI: wissen en/of naar linksboven),
     // want opnieuw opbouwen geeft op echte pc's elke keer een zwarte flits.
     let ansi = |code: &str| format!("set esc:hex 1b\ncpair --foreground 0 --background 9 0 ||\necho -n {code}\n");
+    let col = colours(s);
+    let ip = s.cfg.ip.to_string();
     let fresh = if old.is_some() { ansi("${esc:string}[2J${esc:string}[H") } else { screen(s) };
     // Losse scripts eerst uit het geheugen, die komen anders in de initrd.
     let clean_up = format!("imgfree autoexec.ipxe ||\n{fresh}");
@@ -1082,7 +1115,8 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
             fail.replace("echo Starting failed.", &format!("echo Starting failed. This needs internet.{sb}")));
     }
     let same = old.is_some_and(|o| o <= 100);
-    let wait = |step: u32, msg: String| format!("#!ipxe\n{}echo {msg}\necho\necho It starts by itself. Ctrl+C = back to the menu\necho\nsleep 1 || goto back\ncpair --foreground 7 --background 9 0 ||\nchain --replace http://{srv}/boot/{n}/{step} || goto back\n{back}", if same && step <= 100 { ansi("${esc:string}[H") } else { fresh.clone() });
+    let wait = |step: u32, what: String| format!("#!ipxe\n{}set esc:hex 1b\necho -n ${{esc:string}}[?25l\n{}sleep 1 || goto back\ncpair --foreground 2 --background 9 0 ||\nchain --replace http://{srv}/boot/{n}/{step} || goto back\n{back}",
+        if same && step <= 100 { ansi("${esc:string}[H${esc:string}[?25l") } else { fresh.clone() }, wait_text(&col, &name, &what, Some(step).filter(|p| *p <= 100), &ip));
     match &x.st {
         St::Ready(r) => {
             drop_log(s, format!("{peer} starts {}", x.c.name));
@@ -1109,8 +1143,8 @@ initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitr
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
             }
         }
-        St::Checking => wait(101, format!("The Flashr server is checking {name}...")),
-        St::Down(p) => { let p = *p; let step = wait_step(&x.st).unwrap_or(0); drop(it); seen(s, peer, &format!("{name} (server downloading {:.0}%)", p * 100.0)); wait(step, format!("The Flashr server is downloading {name}: {:.0}%", p * 100.0)) }
+        St::Checking => wait(101, "The Flashr server is checking the download...".into()),
+        St::Down(p) => { let p = *p; let step = wait_step(&x.st).unwrap_or(0); drop(it); seen(s, peer, &format!("{name} (server downloading {:.0}%)", p * 100.0)); wait(step, format!("The Flashr server is downloading it: {step}%")) }
         St::Failed(m) => {
             let m = clean(m);
             x.st = St::Missing;
@@ -1122,7 +1156,7 @@ initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sd
             s.log(format!("{peer} asks for {}: downloading it first", name));
             s.ev(serde_json::json!({"ev":"need","n":n}));
             seen(s, peer, &format!("{name} (server downloading 0%)"));
-            wait(0, format!("The Flashr server is downloading {name}: 0%"))
+            wait(0, "The Flashr server is downloading it: 0%".into())
         }
     }
 }
@@ -1233,7 +1267,7 @@ fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
     let mut files: Vec<(String, Vec<u8>)> = vec![("menu.cfg".into(), cfg.clone().into_bytes())];
     for f in crate::builder::THEME.files() {
         let Some(n) = f.path().file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
-        if n.starts_with("background.") { continue; }
+        if n.starts_with("background.") || n.ends_with(".webp") { continue; }
         let Some(d) = lk.file(&n) else { continue };
         files.push((format!("theme/{n}"), if n == "theme.txt" { net_theme(s, peer, &String::from_utf8_lossy(d)).into_bytes() } else { d.to_vec() }));
     }
@@ -1245,7 +1279,7 @@ fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
     fill_menu(&room, &pack(&net_background(s))).or_else(|| fill_menu(&room, &pack(plain)))
 }
 
-const PAUSED: &str = "#!ipxe\necho\necho Flashr network boot is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
+const PAUSED: &str = "#!ipxe\necho\necho Flashr Netboot is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
 
 /// Standaardkeuze voor deze pc: eigen vaste keuze, anders die van de server.
 fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
@@ -1267,16 +1301,18 @@ fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
 }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
-/// Rechtsonder: netbadge.png (icoon en "Network Boot", 212x40, veilige stand 148x28, zie tools/build_theme.py) met het adres ernaast.
+/// Rechtsonder: "Netboot v1.6" op netpill.png (vlak met icoon, 212x40, veilige stand 148x28, zie tools/build_theme.py) met het adres ernaast.
 /// GRUB kan een plaatje niet naast rechts uitgelijnde tekst zetten, dus de breedte van het adres wordt hier geteld.
 fn net_badge(ip: &str, ink: &str, safe: bool) -> String {
     let (one, dot, digit, w, h, gap, font) = if safe { (7, 5, 11, 148, 28, 10, 16) } else { (10, 8, 16, 212, 40, 14, 24) };
     let text: i32 = ip.chars().map(|c| match c { '1' => one, '.' => dot, _ => digit }).sum();
+    let (icon, lh) = if safe { (36, 22) } else { (50, 34) };
     let (left, top) = (text + gap + w, if safe { 5 } else { 4 });
-    format!("\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"netbadge{}.png\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n", if safe { "-small" } else { "" }, text + 4, if safe { 22 } else { 34 })
+    // GRUB tekent van achter naar voren: wat eerst staat, ligt bovenop. Dus de tekst vóór het vlak.
+    format!("\n+ label {{ left = 94%-{} top = 87%+9 width = {} height = {lh} text = \"Netboot v{}\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {lh} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"netpill{}.png\" }}\n", left - icon, w - icon, NETBOOT.trim(), text + 4, if safe { "-small" } else { "" })
 }
 
-/// Stickthema voor het netwerk: rechtsonder "Network Boot" met het adres, en in de veilige schermstand kleiner.
+/// Stickthema voor het netwerk: rechtsonder "Netboot" met versie en adres, en in de veilige schermstand kleiner.
 fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
     let safe = safe_gfx(s, peer);
     let ink = txt.split("item_color = \"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("#0A1020").to_string();

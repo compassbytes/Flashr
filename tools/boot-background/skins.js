@@ -256,14 +256,15 @@ async function skin(id) {
   const layer = (f, z) => { const e = document.createElement("canvas"); e.width = W; e.height = H; e.style.cssText = `position:absolute;left:0;top:0;z-index:${z}`; b.prepend(e); if (f) { seed = 7 + id.length * 131 + id.charCodeAt(0); f(e.getContext("2d")); } };
   layer(TOP[id], 5); layer(DRAW[id], -1);
   /* Behind the menu text the card is solid, further to the right the drawing shows through */
-  const g = `<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="508" x2="1848" y1="0" y2="0"><stop offset=".38" stop-color="${s.card}" stop-opacity=".95"/><stop offset=".72" stop-color="${s.card}" stop-opacity="${s.see + .25}"/><stop offset="1" stop-color="${s.card}" stop-opacity="${s.see + .1}"/></linearGradient></defs>`;
+  const see = b.classList.contains("text") ? .65 : s.see;  // iPXE writes small letters over the whole width
+  const g = `<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="508" x2="1848" y1="0" y2="0"><stop offset=".38" stop-color="${s.card}" stop-opacity=".95"/><stop offset=".72" stop-color="${s.card}" stop-opacity="${see + .25}"/><stop offset="1" stop-color="${s.card}" stop-opacity="${see + .1}"/></linearGradient></defs>`;
   const all = s.shape === "flow" ? [...svg.querySelectorAll("path")].map((p) => p.getAttribute("d")) : cards(s.shape), menu = 3;
   /* The title row keeps a solid background */
   svg.innerHTML = g + all.map((d, i) => `<path d="${d}" style="fill:${i === menu ? "url(#fade)" : s.card};${i === menu ? "" : "fill-opacity:.95"}"/>`).join("");
+  css.setProperty("--sel", s.sel);
   /* "demo": a few rows, for the examples in the app */
   if (b.classList.contains("demo")) {
-    const rows = [["Windows", "#0b63e5"], ["Linux", "#e95420"], ["Server & NAS", "#0a7f8f"], ["Tools & rescue", "#c98212"], ["My files", "#5d6878"], ["Network boot", "#2f8f5b"]];
+    const rows = [["Windows", "#0b63e5"], ["Linux", "#e95420"], ["Server & NAS", "#0a7f8f"], ["Tools & rescue", "#c98212"], ["My files", "#5d6878"], ["Netboot", "#2f8f5b"]];
     b.insertAdjacentHTML("beforeend", rows.map(([n, k], i) => `<div class="row${i === 1 ? " on" : ""}" style="top:${284 + i * 84}px"><i style="background:${k}"></i>${n}</div>`).join(""));
-    css.setProperty("--sel", s.sel);
   }
 }

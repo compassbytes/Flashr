@@ -137,19 +137,27 @@ shim_of() {
 }
 # Flashr-achtergrond en kleuren voor alles wat iPXE zelf op het scherm zet
 screen_lines() {
-  echo 'console --x 1024 --y 768 --picture http://${srv}/bg.png --left 96 --right 96 --top 150 --bottom 60 || console --x 800 --y 600 || echo'
-  printf '%s ||\n' 'colour --rgb 0x0b1020 0' 'colour --rgb 0x0b63e5 4' 'colour --rgb 0xffffff 7' 'colour --rgb 0x7a8499 6' 'colour --rgb 0xd64545 1' \
-    'cpair --foreground 0 --background 9 0' 'cpair --foreground 0 --background 9 1' 'cpair --foreground 7 --background 4 2' 'cpair --foreground 4 --background 9 3' 'cpair --foreground 1 --background 9 5'
+  echo 'console --x 1024 --y 768 --picture http://${srv}/bg.png --left 292 --right 58 --top 208 --bottom 150 || console --x 800 --y 600 || echo'
+  printf '%s ||\n' "colour --rgb 0x$(theme_colour 'item_color = ' 0A1020) 0" "colour --rgb 0x$(theme_colour 'text screen: sel ' 0B63E5) 4" 'colour --rgb 0xffffff 7' \
+    "colour --rgb 0x$(theme_colour 'HOTKEY_TIP@" color = ' 566176) 6" 'colour --rgb 0xd64545 1' \
+    'cpair --foreground 0 --background 9 0' 'cpair --foreground 0 --background 9 1' 'cpair --foreground 7 --background 4 2' 'cpair --foreground 0 --background 9 3' 'cpair --foreground 1 --background 9 5'
+}
+# Kleur (RRGGBB) uit het thema van de stick: $1 = tekst ervoor, $2 = als het er niet staat.
+# Zonder netboot/text.png (ouder thema) blijft het tekstscherm licht, met de kleuren die daarbij horen.
+theme_colour() {
+  c=; [ -f /stick/ventoy/theme/flashr/netboot/text.png ] && c=$(sed -n "s/.*$1\"\{0,1\}#\([0-9A-Fa-f]\{6\}\).*/\1/p" /stick/ventoy/theme/flashr/theme.txt | head -n 1)
+  echo ${c:-$2}
 }
 # $1 = sb: menu voor pc's met Secure Boot aan (menu-sb.ipxe)
 write_ipxe() {
+  [ -f /stick/ventoy/theme/flashr/netboot/text.png ] && cp /stick/ventoy/theme/flashr/netboot/text.png /srv/www/bg.png
   SB=$1; o=/srv/www/menu${SB:+-sb}.ipxe; mkdir -p /srv/www/boot
   {
     echo '#!ipxe'
     echo "set srv $SRV"
     screen_lines
     echo ':top'
-    echo 'menu Flashr network boot'
+    echo 'menu Flashr Netboot'
     for fo in Windows Linux Server Tools Own Other; do
       c=$(grep -c "^$fo|" /run/items); [ "$c" -gt 0 ] || continue
       echo "item dir_$fo $(folder_title $fo)  ($c)"

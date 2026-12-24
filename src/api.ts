@@ -608,7 +608,7 @@ function demoTick() {
   const client = (ip: string) => s.clients.find((x) => x.ip === ip) ?? (s.clients.push({ ip, name: "", bytes: 0, file: "", ago: 0 }), s.clients[s.clients.length - 1]);
   const pc1 = "192.168.1.57";
   const ubu = s.items.find((i) => i.name.startsWith("Ubuntu Desktop"));
-  if (t > 5) { say("PC 3c:52:82:4a:10:7e asks for network boot (UEFI)"); s.requests = Math.max(s.requests, 1); }
+  if (t > 5) { say("PC 3c:52:82:4a:10:7e asks for Netboot (UEFI)"); s.requests = Math.max(s.requests, 1); }
   if (t > 6) say(`${pc1} loaded the Flashr menu`);
   if (t > 9 && ubu) {
     say(`${pc1} starts ${ubu.name}`);
@@ -616,7 +616,7 @@ function demoTick() {
     Object.assign(client(pc1), { name: ubu.name, bytes: b, file: b < 80e6 ? "casper/initrd" : b >= ubu.size ? "" : "ISO", ago: b >= ubu.size ? 300 : 0 });
     if (b >= ubu.size) demoNote(s, "boot", pc1, ubu.name, Math.round(ubu.size / 95e6), ubu.size);
   }
-  if (t > 3) { say("PC 00:d8:61:9e:22:b1 asks for network boot (BIOS)"); s.requests = Math.max(s.requests, 2); }
+  if (t > 3) { say("PC 00:d8:61:9e:22:b1 asks for Netboot (BIOS)"); s.requests = Math.max(s.requests, 2); }
   if (t > 4) { say("192.168.1.63 loaded the Flashr menu"); if (!d.pick) client("192.168.1.63"); }
   const pk = d.pick; if (!pk) return;
   const it = s.items[pk.n]; const e = (Date.now() - pk.t) / 1000;

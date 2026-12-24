@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- Letters for the screen of the Netboot server: tools/build_screen_font.py reads what this page writes. -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(../../src/assets/bootmenu/inter-Regular.woff2);font-weight:400}
+@font-face{font-family:Inter;src:url(../../src/assets/bootmenu/inter-SemiBold.woff2);font-weight:600}
+</style></head><body><pre id="out"></pre><script>
+const SIZES = [[400, 20], [400, 26], [600, 23], [600, 28], [600, 44], [600, 116]];
+(async () => {
+  await document.fonts.load("400 20px Inter"); await document.fonts.load("600 20px Inter");
+  const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true }), out = [];
+  SIZES.forEach(([weight, size], n) => {
+    const h = Math.ceil(size * 1.3), base = Math.round(size);
+    for (let code = 32; code < 127; code++) {
+      if (size > 100 && !/[0-9. ]/.test(String.fromCharCode(code))) continue;  // only the address is this large
+      const ch = String.fromCharCode(code), font = `${weight} ${size}px Inter`;
+      g.font = font; const adv = g.measureText(ch).width, w = Math.ceil(adv) + 4;
+      c.width = w; c.height = h; g.font = font; g.fillStyle = "#fff"; g.fillText(ch, 2, base);
+      const d = g.getImageData(0, 0, w, h).data; let hex = "";
+      for (let i = 3; i < d.length; i += 4) hex += d[i].toString(16).padStart(2, "0");
+      out.push([n, code, Math.round(adv * 64), w, h, hex].join(" "));
+    }
+  });
+  document.getElementById("out").textContent = out.join("\n") + "\nend";
+})();
+</script></body></html>

@@ -16,18 +16,19 @@ case "$CMDLINE" in *flashr.debug*) setsid sh -c 'exec sh </dev/tty2 >/dev/tty2 2
 case "$CMDLINE" in *flashr.testdhcp*) . /lib/flashr/testdhcp.sh ;; esac
 
 ui_init
-ui_step "Starting network server" "Loading drivers..."
+ui_step "Starting Netboot server" "Loading drivers..."
 load_drivers
 
-ui_step "Starting network server" "Looking for your Flashr stick..."
+ui_step "Starting Netboot server" "Looking for your Flashr stick..."
 if ! find_stick; then
   ui_fail "Flashr stick not found" "Restart the PC with the Flashr stick plugged in."
 fi
+[ "$GFX" = 1 ] && gfx_theme
 
-ui_step "Starting network server" "Reading the systems on your stick..."
+ui_step "Starting Netboot server" "Reading the systems on your stick..."
 build_menu
 
-ui_step "Starting network server" "Waiting for a network cable..."
+ui_step "Starting Netboot server" "Waiting for a network cable..."
 net_up || ui_fail "No network connection" "Plug in a network cable and restart."
 start_services
 ui_loop

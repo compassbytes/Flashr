@@ -1,4 +1,5 @@
 # Flashr boot menu (holland), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #C9450C track #E6EFF6
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#FFFFFF"

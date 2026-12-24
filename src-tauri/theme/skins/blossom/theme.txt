@@ -1,4 +1,5 @@
 # Flashr boot menu (blossom), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #2F7361 track #F4E6E6
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#FFFDFB"

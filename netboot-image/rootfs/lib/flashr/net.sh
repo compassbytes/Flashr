@@ -32,10 +32,10 @@ net_up() {
       [ "$(cat $i/carrier 2>/dev/null)" = 1 ] && { IF=$n; break; }; done
     [ -n "$IF" ] && break
     t=$((t+1)); [ $t -gt 600 ] && return 1
-    [ $t = 3 ] && ui_step "Starting network server" "Plug in a network cable (no Wi-Fi)..."
+    [ $t = 3 ] && ui_step "Starting Netboot server" "Plug in a network cable (no Wi-Fi)..."
     sleep 1
   done
-  ui_step "Starting network server" "Connecting to the network ($IF)..."
+  ui_step "Starting Netboot server" "Connecting to the network ($IF)..."
   rm -f /run/lease
   udhcpc -i $IF -n -q -t 5 -T 2 -s /lib/flashr/udhcpc.sh >>/run/flashr.log 2>&1
   if [ -f /run/lease ]; then
@@ -88,10 +88,10 @@ start_services() {
     echo "dhcp-userclass=set:ipxe,iPXE"
     if [ "$MODE" = proxy ]; then
       echo "dhcp-range=$NET,proxy"
-      echo 'pxe-service=x86PC,"Flashr network boot",undionly.kpxe'
+      echo 'pxe-service=x86PC,"Flashr Netboot",undionly.kpxe'
       for a in X86-64_EFI BC_EFI; do
-        echo "pxe-service=tag:!sb,$a,\"Flashr network boot\",snponly.efi"
-        echo "pxe-service=tag:sb,$a,\"Flashr network boot\",sb/snponly-shim.efi"
+        echo "pxe-service=tag:!sb,$a,\"Flashr Netboot\",snponly.efi"
+        echo "pxe-service=tag:sb,$a,\"Flashr Netboot\",sb/snponly-shim.efi"
       done
     else
       echo "dhcp-range=10.42.0.100,10.42.0.200,255.255.255.0,2h"

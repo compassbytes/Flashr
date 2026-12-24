@@ -1,4 +1,5 @@
 # Flashr boot menu (christmas), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #B9252F track #1A4237
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#0E2B24"

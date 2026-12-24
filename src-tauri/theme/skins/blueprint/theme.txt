@@ -1,4 +1,5 @@
 # Flashr boot menu (blueprint), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #0C2F57 track #28609C
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#1B4B80"

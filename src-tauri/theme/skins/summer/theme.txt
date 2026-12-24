@@ -1,4 +1,5 @@
 # Flashr boot menu (summer), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #CC4A1F track #E4F1F0
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#FFFEF8"

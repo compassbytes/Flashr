@@ -257,7 +257,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     #[cfg(not(windows))]
     let mut cmd = { let mut c = std::process::Command::new("pkexec"); c.arg(&exe); c };
     cmd.arg("--netserver").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
-    let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { *P.lock().unwrap() = None; return Err(format!("Could not start the network server: {e}")); } };
+    let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { *P.lock().unwrap() = None; return Err(format!("Could not start the Netboot server: {e}")); } };
     let mut stdin = child.stdin.take().unwrap();
     let _ = writeln!(stdin, "{cfg}"); let _ = stdin.flush();
     let stdout = child.stdout.take().unwrap();

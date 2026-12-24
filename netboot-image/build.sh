@@ -26,17 +26,19 @@ zcat /usr/share/consolefonts/Uni2-TerminusBold32x16.psf.gz > $R/lib/flashr/font3
 zcat /usr/share/consolefonts/Uni2-TerminusBold24x12.psf.gz > $R/lib/flashr/font24.psf
 # eigen kleine webserver (rustup target add x86_64-unknown-linux-musl)
 rustc -O -C panic=abort -C strip=symbols --edition 2021 --target x86_64-unknown-linux-musl $S/httpd.rs -o $R/bin/flashr-httpd
+# tekent het scherm van de server in het thema van de stick
+rustc -O -C panic=abort -C strip=symbols --edition 2021 --target x86_64-unknown-linux-musl $S/screen.rs -o $R/bin/flashr-screen
 # iPXE en menu-achtergrond
 # zelfde iPXE en GRUB als de app (src-tauri/netboot), plus achtergronden en kleine letters voor het grafische menu
 N=$S/../src-tauri/netboot
 cp $N/undionly.kpxe $N/ipxe.efi $N/snponly.efi $R/lib/flashr/ipxe/
 mkdir -p $R/lib/flashr/ipxe/sb; cp $N/sb/shimx64.efi $R/lib/flashr/ipxe/sb/snponly-shim.efi; cp $N/sb/snponly.efi $R/lib/flashr/ipxe/sb/
 mkdir -p $R/lib/flashr/grub
-cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/netbadge*.png $R/lib/flashr/grub/
+cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/netpill*.png $R/lib/flashr/grub/
 # UEFI: GRUB zonder netwerk; roomoff = plek waar gfx.sh het hele menu (tar) in zet
 gunzip -c $N/grubmenu.efi.gz > $R/lib/flashr/grub/grubmenu.efi
 grep -obUa FLASHRMENUDISK__ $R/lib/flashr/grub/grubmenu.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/roomoff
-mkdir -p $R/srv/www; cp $S/assets/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot
+mkdir -p $R/srv/www; cp $N/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot
 sed -i 's/\r*$/\r/' $R/lib/flashr/flashr.cmd
 chmod +x $R/init $R/lib/flashr/*.sh $R/srv/www/cgi-bin/*
 # ISO
@@ -47,8 +49,10 @@ cat > $I/boot/grub/grub.cfg <<'G'
 set timeout=0
 set default=0
 insmod all_video
-menuentry "Flashr network server" {
-  linux /boot/vmlinuz quiet loglevel=3 vt.global_cursor_default=0
+set modes=1920x1080,1600x900,1440x900,1366x768,1280x1024,1280x800,1024x768
+if [ $grub_platform = efi ]; then set gfxpayload=$modes,auto; else set gfxpayload=$modes,text; fi
+menuentry "Flashr Netboot server" {
+  linux /boot/vmlinuz quiet loglevel=3 fbcon=nodefer vt.global_cursor_default=0
   initrd /boot/initrd.zst
 }
 G

@@ -1,4 +1,5 @@
 # Flashr boot menu (synthwave), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
+# Netboot text screen: sel #CE2A74 track #241A3E
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "#120E26"
