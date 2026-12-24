@@ -28,6 +28,8 @@ pub struct NbState {
     pub since: u64,
     /// Server stopt vanzelf op dit moment (unix-tijd), 0 = nooit.
     pub stop_at: u64,
+    /// Zonder router: "link" (geen kabel), "wait" (zoekt router), "on" (deelt adressen uit), "foreign" (er is een router). Anders leeg.
+    pub dhcp: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -66,25 +68,18 @@ fn send(p: &mut Panel, v: serde_json::Value) {
 }
 
 #[derive(Serialize)]
-pub struct Iface { pub name: String, pub ip: String }
+pub struct Iface { pub name: String, pub ip: String, /** Geen router: deze pc deelt zelf adressen uit. */ pub direct: bool, pub up: bool }
 
-/// Netwerkkaarten met een IPv4-adres; de eerste is de beste gok (geen virtuele kaarten bovenaan).
+/// Netwerkkaarten om uit te kiezen; de eerste is de beste gok: eerst met een gewoon adres, dan een losse kabel, virtueel onderaan.
 #[tauri::command]
 pub async fn nb_interfaces() -> Vec<Iface> {
-    let mut v: Vec<Iface> = vec![];
-    #[cfg(windows)]
-    if let Ok(o) = crate::util::powershell("Get-NetIPAddress -AddressFamily IPv4 | ?{ $_.IPAddress -ne '127.0.0.1' -and $_.PrefixOrigin -ne 'WellKnown' } | %{ \"$($_.InterfaceAlias)|$($_.IPAddress)\" }").await {
-        for l in o.lines() { if let Some((a, b)) = l.trim().split_once('|') { v.push(Iface { name: a.into(), ip: b.into() }); } }
-    }
-    #[cfg(target_os = "linux")]
-    if let Ok(o) = tokio::process::Command::new("ip").args(["-4", "-o", "addr", "show"]).output().await {
-        for l in String::from_utf8_lossy(&o.stdout).lines() {
-            let w: Vec<&str> = l.split_whitespace().collect();
-            if w.len() > 3 && w[2] == "inet" && w[1] != "lo" { v.push(Iface { name: w[1].into(), ip: w[3].split('/').next().unwrap_or("").into() }); }
-        }
-    }
-    let virt = |n: &str| { let n = n.to_lowercase(); ["vethernet", "docker", "virbr", "virtualbox", "vmware", "br-", "veth", "tailscale", "zt", "wg", "tun", "tap"].iter().any(|p| n.starts_with(p) || n.contains(p)) };
-    v.sort_by_key(|i| virt(&i.name));
+    let all = tokio::task::spawn_blocking(crate::netcard::cards).await.unwrap_or_default();
+    let mut v: Vec<Iface> = all.iter().filter_map(|c| match c.ip() {
+        Some(ip) if c.up => Some(Iface { name: c.name.clone(), ip: ip.to_string(), direct: false, up: true }),
+        _ if c.direct() => Some(Iface { name: c.name.clone(), ip: String::new(), direct: true, up: c.up }),
+        _ => None,
+    }).collect();
+    v.sort_by_key(|i| (crate::netcard::is_virtual(&i.name), i.direct, !i.up));
     v
 }
 
@@ -180,7 +175,7 @@ pub async fn nb_items(app: AppHandle, disk_id: Option<String>, whole: bool, win:
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartOpts {
-    pub ip: String, pub iface: Option<String>, pub port: u16,
+    pub ip: String, pub iface: Option<String>, #[serde(default)] pub direct: bool, pub port: u16,
     pub keys: Option<Vec<String>>, pub default_key: Option<String>, pub timeout: u32,
     pub macs: Vec<String>, pub firewall: bool, pub disk_id: Option<String>, pub whole: bool, pub offline: bool,
     pub notify: Notify,
@@ -240,7 +235,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     }).collect();
     let default = opts.default_key.as_ref().and_then(|k| list.iter().position(|o| &o.0.key == k));
     let macs: Vec<String> = opts.macs.iter().map(|m| m.trim().to_lowercase().replace('-', ":")).filter(|m| m.len() == 17).collect();
-    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall,
+    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall,
         "opts": menu_json(&list.iter().map(|x| x.0.key.clone()).collect::<Vec<_>>(), &opts.menu) });
     let tmpdir = builder::cache_dir(&app)?.join("netboot");
     let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {
@@ -287,9 +282,10 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
     let mut g = P.lock().unwrap();
     let Some(p) = g.as_mut() else { return };
     match v["ev"].as_str().unwrap_or("") {
-        "ready" => { p.st.running = true; p.st.starting = false; p.st.error = None; p.st.since = now(); }
+        "ready" => { p.st.running = true; if let Some(ip) = v["ip"].as_str() { p.st.ip = ip.into(); } p.st.starting = false; p.st.error = None; p.st.since = now(); }
         "error" => { p.st.error = v["msg"].as_str().map(String::from); p.st.starting = false; }
         "log" => push_log(p, v["msg"].as_str().unwrap_or("").into()),
+        "dhcp" => p.st.dhcp = v["state"].as_str().unwrap_or("").into(),
         "pxe" => { p.st.requests += 1; }
         "item" => if let Some(i) = p.st.items.get_mut(n) { i.status = v["kind"].as_str().unwrap_or("ready").into(); },
         "boot" => {

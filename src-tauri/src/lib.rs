@@ -15,6 +15,7 @@ mod update;
 mod health;
 mod isoinfo;
 mod netserver;
+mod netcard;
 mod netd;
 mod netpanel;
 

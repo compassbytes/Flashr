@@ -8,6 +8,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use crate::netcard;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,6 +43,8 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 struct Cfg {
     ip: String,
     #[serde(default)] iface: Option<String>,
+    /// Geen router op deze kaart: zelf een adres nemen en adressen uitdelen.
+    #[serde(default)] direct: bool,
     port: u16,
     items: Vec<CItem>,
     #[serde(default)] default: Option<usize>,
@@ -120,7 +123,17 @@ struct Srv {
     /// Pc's (IP) die met de ondertekende iPXE draaien (Secure Boot aan).
     sb: Mutex<std::collections::HashSet<String>>,
     last_tftp: Mutex<Option<Instant>>,
+    /// Zonder router: stand van het adressen uitdelen (LINK..FOREIGN), uitgedeelde adressen (MAC, laatste deel) en het MAC-adres van deze pc.
+    dhcp: std::sync::atomic::AtomicU8,
+    leases: Mutex<Vec<(String, u8)>>,
+    own_mac: String,
+    /// Gaat omhoog als de kabel er (weer) in zit: dan opnieuw luisteren.
+    link_no: std::sync::atomic::AtomicU32,
 }
+const LINK: u8 = 0;
+const WAIT: u8 = 1;
+const ON: u8 = 2;
+const FOREIGN: u8 = 3;
 
 impl Srv {
     fn ev(&self, v: serde_json::Value) {
@@ -137,11 +150,24 @@ pub fn main() -> i32 {
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
     let Some(Ok(first)) = lines.next() else { return 2 };
-    let cfg: Cfg = match serde_json::from_str(&first) { Ok(c) => c, Err(e) => { println!("{}", serde_json::json!({"ev":"error","msg":format!("bad config: {e}")})); return 2 } };
+    let mut cfg: Cfg = match serde_json::from_str(&first) { Ok(c) => c, Err(e) => { println!("{}", serde_json::json!({"ev":"error","msg":format!("bad config: {e}")})); return 2 } };
+    let fail = |e: String| { println!("{}", serde_json::json!({"ev":"error","msg":e})); 1 };
+    let mut own = None;
+    let mut own_mac = String::new();
+    if cfg.direct {
+        netcard::clean_up();
+        let all = netcard::cards();
+        let Some(c) = all.iter().find(|c| Some(&c.name) == cfg.iface.as_ref()) else { return fail("This network card is not there any more.".into()) };
+        own_mac = mac_text(&c.mac);
+        let ip = netcard::free_net(&all);
+        cfg.ip = ip.to_string();
+        own = match netcard::OwnAddress::set(c, ip) { Ok(o) => Some(o), Err(e) => return fail(e) };
+    }
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
         stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
@@ -159,6 +185,7 @@ pub fn main() -> i32 {
     }); }
     { let s = srv.clone(); std::thread::spawn(move || idle_watch(s)); }
     { let s = srv.clone(); std::thread::spawn(move || diag_watch(s)); }
+    let guard = own.map(|o| { let s = srv.clone(); std::thread::spawn(move || direct_guard(s, o)) });
     srv.ev(serde_json::json!({"ev":"ready","ip":srv.cfg.ip,"port":srv.cfg.port}));
     // Commando's van de app
     for l in lines {
@@ -181,6 +208,7 @@ pub fn main() -> i32 {
         }
     }
     srv.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(g) = guard { let _ = g.join(); } // zet de netwerkkaart terug zoals hij was
     cleanup(&srv);
     srv.ev(serde_json::json!({"ev":"stopped"}));
     0
@@ -190,6 +218,19 @@ fn start(s: &Arc<Srv>) -> Result<(), String> {
     let ip: Ipv4Addr = s.cfg.ip.parse().map_err(|_| "Invalid network address".to_string())?;
     // HTTP eerst: als de poort bezet is, is dat de meest voorkomende fout
     let http = TcpListener::bind(("0.0.0.0", s.cfg.port)).map_err(|e| format!("Port {} is already in use ({e}). Pick another port.", s.cfg.port))?;
+    if s.cfg.direct && cfg!(windows) {
+        // Windows geeft een kaart pas een adres als de kabel erin zit: elke lus luistert zodra het kan
+        #[cfg(windows)]
+        if s.cfg.firewall { firewall(s, true); }
+        if s.cfg.items.iter().any(|i| i.windows) { win_user(s); }
+        for port in [67, 4011, 69] {
+            let s = s.clone();
+            std::thread::spawn(move || if let Some(k) = udp_wait(&s, ip, port) { if port == 69 { tftp_loop(s, k, ip) } else { dhcp_loop(s, k, ip, port == 4011) } });
+        }
+        serve_http(s, http);
+        s.log(format!("Server started on {}:{}, without a router", s.cfg.ip, s.cfg.port));
+        return Ok(());
+    }
     let d67 = udp(ip, 67, s.cfg.iface.as_deref()).map_err(|e| format!("Port 67 (DHCP) is in use by another program ({e}). Is another DHCP or PXE server running on this PC?"))?;
     let d4011 = udp(ip, 4011, s.cfg.iface.as_deref()).map_err(|e| format!("Port 4011 is in use ({e})"))?;
     let tftp = udp(ip, 69, s.cfg.iface.as_deref()).map_err(|e| format!("Port 69 (TFTP) is in use by another program ({e})"))?;
@@ -200,11 +241,128 @@ fn start(s: &Arc<Srv>) -> Result<(), String> {
     { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d67, ip, false)); }
     { let s = s.clone(); std::thread::spawn(move || dhcp_loop(s, d4011, ip, true)); }
     { let s = s.clone(); std::thread::spawn(move || tftp_loop(s, tftp, ip)); }
-    { let s = s.clone(); std::thread::spawn(move || {
-        for c in http.incoming().flatten() { let s = s.clone(); std::thread::spawn(move || { let _ = http_conn(&s, c); }); }
-    }); }
-    s.log(format!("Server started on {}:{}", s.cfg.ip, s.cfg.port));
+    serve_http(s, http);
+    s.log(format!("Server started on {}:{}{}", s.cfg.ip, s.cfg.port, if s.cfg.direct { ", without a router" } else { "" }));
     Ok(())
+}
+
+fn serve_http(s: &Arc<Srv>, http: TcpListener) {
+    let s = s.clone();
+    std::thread::spawn(move || {
+        for c in http.incoming().flatten() { let s = s.clone(); std::thread::spawn(move || { let _ = http_conn(&s, c); }); }
+    });
+}
+
+/// Luisteren zodra de kaart een adres heeft (Windows, kabel er misschien nog niet in).
+fn udp_wait(s: &Srv, ip: Ipv4Addr, port: u16) -> Option<UdpSocket> {
+    let mut told = false;
+    while !s.stopped() {
+        match udp(ip, port, s.cfg.iface.as_deref()) {
+            Ok(k) => return Some(k),
+            Err(e) if e.kind() != std::io::ErrorKind::AddrNotAvailable && !told => { told = true; s.log(format!("Port {port} is in use by another program ({e}). Is another DHCP or PXE server running on this PC?")); }
+            Err(_) => {}
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    None
+}
+
+/// Kabel er opnieuw in: op Windows is het adres dan even weg geweest, dus opnieuw beginnen met luisteren.
+fn relink(s: &Srv, sock: &mut UdpSocket, ip: Ipv4Addr, port: u16, no: &mut u32) {
+    if !cfg!(windows) || !s.cfg.direct { return; }
+    let now = s.link_no.load(std::sync::atomic::Ordering::Relaxed);
+    if now == *no { return; }
+    if let Some(k) = udp_wait(s, ip, port) { *sock = k; *no = now; }
+}
+
+// ---------- Zonder router: zelf adressen uitdelen ----------
+
+fn mac_text(m: &[u8]) -> String { m.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":") }
+
+/// Houdt het eigen adres op de kaart en deelt alleen adressen uit zolang er geen andere DHCP-server op de kabel zit.
+fn direct_guard(s: Arc<Srv>, own: netcard::OwnAddress) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let ip: Ipv4Addr = s.cfg.ip.parse().unwrap_or(Ipv4Addr::UNSPECIFIED);
+    let name = s.cfg.iface.clone().unwrap_or_default();
+    let say = |v: u8| if s.dhcp.swap(v, Relaxed) != v { s.ev(serde_json::json!({"ev":"dhcp","state":(["link", "wait", "on", "foreign"][v as usize])})); };
+    s.ev(serde_json::json!({"ev":"dhcp","state":"link"}));
+    let mut up_at: Option<Instant> = None;
+    let mut checked: Option<Instant> = None;
+    let mut told = LINK;
+    while !s.stopped() {
+        std::thread::sleep(Duration::from_millis(500));
+        own.keep();
+        let Some(c) = netcard::card(&name).filter(|c| c.up) else { up_at = None; checked = None; say(LINK); continue };
+        let since = *up_at.get_or_insert_with(|| { s.link_no.fetch_add(1, Relaxed); Instant::now() });
+        if checked.is_none() { say(WAIT); }
+        // Windows vraagt zelf ook steeds om een adres: kreeg het er een, dan is er een router
+        let leased = c.ips.iter().find(|x| x.1 && x.0 != ip && !x.0.is_link_local()).map(|x| x.0);
+        if leased.is_none() && checked.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) { continue; }
+        let found = match leased {
+            Some(a) => Some(a),
+            None => match netcard::find_dhcp(&c, ip) {
+                Ok(f) => f,
+                // Kan zelf niet vragen: wacht tot Windows ruim de tijd heeft gehad
+                Err(_) if since.elapsed() < Duration::from_secs(8) => continue,
+                Err(_) => None,
+            },
+        };
+        if s.stopped() { break; }
+        checked = Some(Instant::now());
+        let now = if found.is_some() { FOREIGN } else { ON };
+        if now != told {
+            told = now;
+            match found {
+                Some(f) => s.log(format!("There is a router or other DHCP server on this cable ({f}). This PC does not hand out addresses. Stop the server and start it again to use that network.")),
+                None => s.log(format!("No router on this cable: this PC hands out addresses itself ({}100 to 200)", &s.cfg.ip[..s.cfg.ip.len() - 1])),
+            }
+        }
+        say(now);
+    }
+}
+
+/// Vast adres per pc zolang de server draait. Alles op? Dan het oudste opnieuw.
+fn lease(l: &mut Vec<(String, u8)>, mac: &str) -> u8 {
+    if let Some(x) = l.iter().find(|x| x.0 == mac) { return x.1; }
+    let n = (100..=200).find(|n| !l.iter().any(|x| x.1 == *n)).unwrap_or_else(|| l.remove(0).1);
+    l.push((mac.to_string(), n));
+    n
+}
+
+/// Antwoord als gewone DHCP-server: adres, en voor een pc die van het netwerk start ook het bootbestand. None = niet voor ons.
+fn direct_reply(p: &[u8], opts: &HashMap<u8, Vec<u8>>, ip: Ipv4Addr, give: Ipv4Addr, file: Option<&str>) -> Option<Vec<u8>> {
+    let mtype = opts.get(&53)?.first().copied()?;
+    let kind = match mtype {
+        1 => 2,
+        3 => {
+            if opts.get(&54).is_some_and(|v| v[..] != ip.octets()) { return None; }
+            let want = opts.get(&50).map(|v| v.to_vec()).unwrap_or(p[12..16].to_vec());
+            if want[..] == give.octets() { 5 } else { 6 }
+        }
+        _ => return None,
+    };
+    let mut r = vec![0u8; 240];
+    r[0] = 2; r[1..3].copy_from_slice(&p[1..3]);
+    r[4..8].copy_from_slice(&p[4..8]); r[10..12].copy_from_slice(&p[10..12]);
+    r[28..44].copy_from_slice(&p[28..44]);
+    r[236..240].copy_from_slice(&[99, 130, 83, 99]);
+    r.extend_from_slice(&[53, 1, kind, 54, 4]); r.extend_from_slice(&ip.octets());
+    if kind != 6 {
+        if kind == 5 { r[12..16].copy_from_slice(&p[12..16]); }
+        r[16..20].copy_from_slice(&give.octets());
+        r.extend_from_slice(&[51, 4]); r.extend_from_slice(&7200u32.to_be_bytes());
+        r.extend_from_slice(&[1, 4, 255, 255, 255, 0]);
+        if let Some(f) = file {
+            r[20..24].copy_from_slice(&ip.octets());
+            r[108..108 + f.len()].copy_from_slice(f.as_bytes());
+            let a = ip.to_string();
+            r.extend_from_slice(&[66, a.len() as u8]); r.extend_from_slice(a.as_bytes());
+            r.extend_from_slice(&[67, f.len() as u8]); r.extend_from_slice(f.as_bytes());
+        }
+    }
+    r.push(255);
+    r.resize(r.len().max(300), 0);
+    Some(r)
 }
 
 fn udp(ip: Ipv4Addr, port: u16, _iface: Option<&str>) -> std::io::Result<UdpSocket> {
@@ -228,23 +386,39 @@ fn udp(ip: Ipv4Addr, port: u16, _iface: Option<&str>) -> std::io::Result<UdpSock
 
 // ---------- Proxy-DHCP ----------
 
-fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
+fn dhcp_loop(s: Arc<Srv>, mut sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
     let mut buf = [0u8; 1500];
+    let mut link = s.link_no.load(std::sync::atomic::Ordering::Relaxed);
     let mut seen: HashMap<String, Instant> = HashMap::new();
     while !s.stopped() {
+        relink(&s, &mut sock, ip, if is4011 { 4011 } else { 67 }, &mut link);
         let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
         let p = &buf[..n];
         if n < 240 || p[0] != 1 || p[236..240] != [99, 130, 83, 99] { continue; }
         let opts = dhcp_opts(&p[240..]);
         let class = opts.get(&60).map(|v| String::from_utf8_lossy(v).to_string()).unwrap_or_default();
-        if !class.starts_with("PXEClient") { continue; }
+        let pxe = class.starts_with("PXEClient");
+        if !pxe && (!s.cfg.direct || is4011) { continue; }
         let mtype = opts.get(&53).and_then(|v| v.first().copied()).unwrap_or(0);
         if !(mtype == 1 || mtype == 3) { continue; }
-        let mac = p[28..34].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
+        let mac = mac_text(&p[28..34]);
+        if s.cfg.direct {
+            if mac == s.own_mac { continue; }
+            // Pas adressen uitdelen als zeker is dat er geen router is; een pc die er al een heeft hoeft niet te wachten
+            match s.dhcp.load(std::sync::atomic::Ordering::Relaxed) { ON => {}, FOREIGN => continue, _ => if !s.leases.lock().unwrap().iter().any(|l| l.0 == mac) { continue } }
+        }
         if !s.cfg.macs.is_empty() && !s.cfg.macs.iter().any(|m| m.eq_ignore_ascii_case(&mac)) {
             if seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(30)).unwrap_or(true) {
                 s.log(format!("Ignored {mac}: not on the allowed list")); seen.insert(mac.clone(), Instant::now());
             }
+            continue;
+        }
+        let give = s.cfg.direct.then(|| { let mut o = ip.octets(); o[3] = lease(&mut s.leases.lock().unwrap(), &mac); Ipv4Addr::from(o) });
+        let to: SocketAddr = if is4011 || !from.ip().is_unspecified() && from.port() != 68 { from }
+            else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
+        // Het systeem dat via het netwerk start (Linux, Windows Setup) vraagt zelf nog eens om een adres
+        if let (Some(g), false) = (give, pxe) {
+            if let Some(r) = direct_reply(p, &opts, ip, g, None) { let _ = sock.send_to(&r, to); }
             continue;
         }
         let arch = opts.get(&93).filter(|v| v.len() >= 2).map(|v| u16::from_be_bytes([v[0], v[1]])).unwrap_or(0);
@@ -263,6 +437,10 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
             s.ev(serde_json::json!({"ev":"pxe","mac":mac,"arch":kind}));
         }
         if !is4011 { s.offered.lock().unwrap().entry(mac.clone()).or_insert_with(Instant::now); }
+        if let (Some(g), false) = (give, is4011) {
+            if let Some(r) = direct_reply(p, &opts, ip, g, Some(file)) { let _ = sock.send_to(&r, to); }
+            continue;
+        }
         let mut r = vec![0u8; 240];
         r[0] = 2; r[1] = p[1]; r[2] = p[2]; r[4..8].copy_from_slice(&p[4..8]);
         r[10..12].copy_from_slice(&p[10..12]);
@@ -278,8 +456,6 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
         r.extend_from_slice(&[43, 3, 6, 1, 8]);
         r.push(67); r.push(fb.len() as u8); r.extend_from_slice(fb);
         r.push(255);
-        let to: SocketAddr = if is4011 || !from.ip().is_unspecified() && from.ip() != std::net::IpAddr::V4(Ipv4Addr::UNSPECIFIED) && from.port() != 68 { from }
-            else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
         let _ = sock.send_to(&r, to);
     }
 }
@@ -362,9 +538,11 @@ fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn tftp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr) {
+fn tftp_loop(s: Arc<Srv>, mut sock: UdpSocket, ip: Ipv4Addr) {
     let mut buf = [0u8; 1500];
+    let mut link = s.link_no.load(std::sync::atomic::Ordering::Relaxed);
     while !s.stopped() {
+        relink(&s, &mut sock, ip, 69, &mut link);
         let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
         if n < 4 || buf[1] != 1 { continue; }
         let parts: Vec<String> = buf[2..n].split(|b| *b == 0).map(|x| String::from_utf8_lossy(x).to_string()).collect();
@@ -695,7 +873,7 @@ fn firewall(s: &Srv, on: bool) {
     {
         let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
         let ufw = |a: &[&str]| std::process::Command::new("ufw").args(a).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())).unwrap_or((false, String::new()));
-        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.items.iter().any(|i| i.windows) { p.push("445/tcp".into()); } p };
+        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.push("68/udp".into()); } if s.cfg.items.iter().any(|i| i.windows) { p.push("445/tcp".into()); } p };
         if !fw(&["--state"]) {
             // Ubuntu/Mint: ufw in plaats van firewalld
             if ufw(&["status"]).1.contains("Status: active") {
@@ -707,6 +885,7 @@ fn firewall(s: &Srv, on: bool) {
         }
         let flag = if on { "--add-port" } else { "--remove-port" };
         let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
+        if s.cfg.direct { ports.push("68/udp".into()); } // antwoord van een router, om te zien of die er is
         if s.cfg.items.iter().any(|i| i.windows) { ports.push("445/tcp".into()); }
         for p in &ports { fw(&[&format!("{flag}={p}")]); }
         if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
@@ -1577,6 +1756,25 @@ mod tests {
         assert_eq!(m.len(), 2);
         menu_loaded(&mut m, "a");
         assert!(m.contains_key("b") && m.len() == 1);
+    }
+    #[test]
+    fn gives_addresses_without_router() {
+        let me = Ipv4Addr::new(10, 42, 0, 1); let give = Ipv4Addr::new(10, 42, 0, 100);
+        let mut p = vec![0u8; 240]; p[0] = 1; p[1] = 1; p[2] = 6; p[28] = 7;
+        let o = |v: &[(u8, &[u8])]| v.iter().map(|(k, x)| (*k, x.to_vec())).collect::<HashMap<u8, Vec<u8>>>();
+        let r = direct_reply(&p, &o(&[(53, &[1])]), me, give, Some("snponly.efi")).unwrap();
+        let a = dhcp_opts(&r[240..]);
+        assert_eq!((r[16..20].to_vec(), r[20..24].to_vec(), &a[&53][..], &a[&1][..]), (give.octets().to_vec(), me.octets().to_vec(), &[2u8][..], &[255u8, 255, 255, 0][..]));
+        assert!(r[108..].starts_with(b"snponly.efi\0"));
+        // Kiest hij een andere server, dan zwijgen; vraagt hij een ander adres, dan weigeren
+        assert!(direct_reply(&p, &o(&[(53, &[3]), (54, &[1, 2, 3, 4])]), me, give, None).is_none());
+        let kind = |r: Vec<u8>| dhcp_opts(&r[240..])[&53][0];
+        assert_eq!(kind(direct_reply(&p, &o(&[(53, &[3]), (50, &[192, 168, 1, 9])]), me, give, None).unwrap()), 6);
+        assert_eq!(kind(direct_reply(&p, &o(&[(53, &[3]), (50, &give.octets())]), me, give, None).unwrap()), 5);
+        let mut l = vec![];
+        for i in 0..150 { lease(&mut l, &i.to_string()); }
+        assert_eq!(l.len(), 101);
+        assert_eq!(lease(&mut l, "149"), lease(&mut l, "149"));
     }
     #[test]
     fn menu_fits_in_grub() {

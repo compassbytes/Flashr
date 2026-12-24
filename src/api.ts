@@ -551,12 +551,12 @@ export async function hashFile(path: string, algo: "md5" | "sha256" | "sha512", 
 export interface NbOffer { key: string; name: string; folder: string; present: boolean; size: number; windows: boolean; source: string }
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
 export interface NbClient { ip: string; name: string; bytes: number; file: string; ago: number }
-export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; blocked: string[]; since: number; stopAt: number }
+export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; blocked: string[]; since: number; stopAt: number; dhcp?: string }
 export interface NbNote { kind: "boot" | "dl" | "stuck"; ip: string; name: string; at: number }
 export interface NbSession { ip: string; name: string; start: number; secs: number; bytes: number; result: string }
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
-export interface NbIface { name: string; ip: string }
-export interface NbStart { ip: string; iface: string | null; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
+export interface NbIface { name: string; ip: string; /** Kabel zonder router: Flashr deelt zelf adressen uit. */ direct?: boolean; up?: boolean }
+export interface NbStart { ip: string; iface: string | null; direct: boolean; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
 export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look?: string }
 export interface NbHealth { free: number | null; portFree: boolean; cache: string }
 export interface NbWin { product: "win10" | "win11"; lang: string }
@@ -636,7 +636,7 @@ function demoTick() {
   }
 }
 export async function nbInterfaces(): Promise<NbIface[]> {
-  if (isDemo) return [{ name: "Ethernet", ip: "192.168.1.20" }, { name: "Wi-Fi", ip: "192.168.1.34" }];
+  if (isDemo) return [{ name: "Ethernet", ip: "192.168.1.20" }, { name: "Wi-Fi", ip: "192.168.1.34" }, { name: "Ethernet 2", ip: "", direct: true, up: true }];
   return invoke("nb_interfaces");
 }
 export async function nbItems(diskId: string | null, whole: boolean, win: NbWin[]): Promise<NbOffer[]> {
@@ -647,7 +647,7 @@ export async function nbStart(opts: NbStart): Promise<void> {
   if (isDemo) {
     demoWin = opts.win;
     const list = demoOffers().filter((o) => (opts.whole || o.present || o.key.startsWith("win:")) && (!opts.keys || opts.keys.includes(o.key)));
-    demoNb = { t0: Date.now(), offline: opts.offline, pick: null, menu: opts.menu, st: { running: false, starting: true, ip: opts.ip, port: opts.port, error: null, clients: [], log: [], requests: 0, notes: [], blocked: [], since: Date.now() / 1000 + 1.5,
+    demoNb = { t0: Date.now(), offline: opts.offline, pick: null, menu: opts.menu, st: { running: false, starting: true, ip: opts.direct ? "10.42.0.1" : opts.ip, dhcp: opts.direct ? "on" : "", port: opts.port, error: null, clients: [], log: [], requests: 0, notes: [], blocked: [], since: Date.now() / 1000 + 1.5,
       stopAt: opts.stopAfter ? Date.now() / 1000 + opts.stopAfter * 60 : 0,
       items: list.map((o) => ({ key: o.key, name: o.name, folder: o.folder, status: o.present ? "checking" : "missing", pct: 0, temp: false, size: o.size })) } };
     return;

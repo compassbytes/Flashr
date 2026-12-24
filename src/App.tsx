@@ -3604,7 +3604,9 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
     if (lastTot.current !== null) { const d = Math.max(0, tot - lastTot.current); setRate((r) => [...r.slice(-59), d]); }
     lastTot.current = tot;
   }, [st]);
-  useEffect(() => { api.nbInterfaces().then((l) => { setNics(l); if (l.length && !l.some((x) => x.name === pr.nic)) set({ nic: l[0].name }); }); api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {}); api.platform().then(setPlatform).catch(() => {}); }, []);
+  // Kabel erin of eruit: de lijst met netwerkkaarten blijft bij zolang de server uit staat
+  useEffect(() => { if (on) return; let live = true; const f = () => api.nbInterfaces().then((l) => { if (live) setNics((o) => JSON.stringify(o) === JSON.stringify(l) ? o : l); }).catch(() => {}); f(); const id = setInterval(f, 4000); return () => { live = false; clearInterval(id); }; }, [on]);
+  useEffect(() => { api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {}); api.platform().then(setPlatform).catch(() => {}); }, []);
   const loadOffers = () => api.nbItems(pr.disk, pr.whole, pr.win).then(setOffers);
   useEffect(() => { loadOffers(); }, [pr.disk, pr.whole, JSON.stringify(pr.win)]);
   useEffect(() => { let live = true; const f = () => api.nbState().then((s) => live && setSt(s)); f(); const id = setInterval(f, 1000); return () => { live = false; clearInterval(id); }; }, []);
@@ -3619,10 +3621,12 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
     setErr(null);
     if (!nic) { setErr(n.noNic); return; }
     try {
-      await api.nbStart({ ip: nic.ip, iface: nic.name, port: pr.port, keys: shown.map((o) => o.key), defaultKey: pr.def, timeout: pr.timeout, macs: pr.macs.split(/[\s,;]+/).filter(Boolean), firewall: pr.fw, diskId: pr.disk, whole: pr.whole, offline: offline(), notify: pr.notify, win: pr.win, menu: nbMenuOf(pr), stopAfter: pr.stopAfter });
+      await api.nbStart({ ip: nic.ip, iface: nic.name, direct: !!nic.direct, port: pr.port, keys: shown.map((o) => o.key), defaultKey: pr.def, timeout: pr.timeout, macs: pr.macs.split(/[\s,;]+/).filter(Boolean), firewall: pr.fw, diskId: pr.disk, whole: pr.whole, offline: offline(), notify: pr.notify, win: pr.win, menu: nbMenuOf(pr), stopAfter: pr.stopAfter });
     } catch (e) { setErr(String(e)); }
   };
-  const addr = st?.running ? `${st.ip}` : nic?.ip ?? "—";
+  const nicIp = (x: api.NbIface) => x.direct ? n.dNic : x.ip;
+  const addr = st?.running ? `${st.ip}` : nic ? (nic.direct ? n.dIp : nic.ip) : "—";
+  const dhcp = st?.running ? ({ link: [n.dLink, "blue"], wait: [n.dWait, "blue"], on: [n.dOn, "ok"] } as Record<string, [string, string]>)[st.dhcp ?? ""] : undefined;
   const copy = () => { navigator.clipboard?.writeText(addr).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   const items = on && st ? st.items : null;
   const ready = items ? items.filter((i) => ["linux", "try", "windows", "sanboot"].includes(i.status)).length : shown.filter((o) => o.present).length;
@@ -3656,20 +3660,22 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
             <span className={"nb-dot" + (st?.running ? " on" : on ? " wait" : "")} />
             <strong>{st?.running ? n.running : on ? n.starting : n.stopped}</strong>
             {st?.running && <span className="muted small">· {n.up} {hms(upFor)}</span>}
+            {dhcp && <span className={"nb-chip " + dhcp[1]}>{dhcp[0]}</span>}
             {st?.running && pr.paused && <span className="nb-chip warn">{n.paused}</span>}
             {st?.running && st.stopAt > 0 && <span className="nb-chip blue">{fill(n.autoAt, { t: new Date(st.stopAt * 1000).toLocaleTimeString(t.locale, { timeStyle: "short" }) })}</span>}
           </div>
           <div className="nb-ip">
             <span className="nb-ipnum">{addr}</span>
-            <button className="round-btn" title={n.copy} onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>
+            {(st?.running || !nic?.direct) && <button className="round-btn" title={n.copy} onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>}
           </div>
-          <span className="muted small">{st?.running ? `${n.port} ${st.port} · ${nic?.name ?? ""}` : n.how}</span>
+          <span className="muted small">{st?.running ? `${n.port} ${st.port} · ${nic?.name ?? ""}` : nic?.direct ? n.dHow : n.how}</span>
           <button className={"btn " + (on ? "danger" : "primary") + " nb-go"} onClick={on ? () => api.nbStop() : start} disabled={!!st?.starting}>
             <Icon name={on ? "close" : "share"} /> {on ? n.stop : n.start}</button>
         </div>
         <NetMap st={st} names={names} />
       </div>
       {(err || st?.error) && <p className="warn">{err ?? st?.error}</p>}
+      {st?.running && st.dhcp === "foreign" && <p className="warn">{n.dForeign}</p>}
       <div className="seg nb-ptabs">{tabsN.map(([k, l, ic]) => <button key={k} className={ptab === k ? "on" : ""} onClick={() => setPtab(k)}><Icon name={ic} /> {l}</button>)}</div>
       {ptab === "over" && <>
         <div className="nb-stats nb-stats5">
@@ -3765,7 +3771,7 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
         <div className="panel-head wide"><strong className="grow">{n.settings}</strong>{on && <span className="muted small">{n.locked}</span>}</div>
         <div className="nb-form">
           <label>{n.nic}<Select value={nic?.name ?? ""} disabled={on} onChange={(v) => set({ nic: v })}>
-            {nics.map((x) => <option key={x.name} value={x.name}>{x.name} · {x.ip}</option>)}</Select></label>
+            {nics.map((x) => <option key={x.name} value={x.name}>{x.name} · {nicIp(x)}</option>)}</Select></label>
           <label>{n.port}<input type="number" min={1} max={65535} value={pr.port} disabled={on} onChange={(e) => set({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 8080)) })} /></label>
           <label>{n.stick}<Select value={pr.disk ?? ""} disabled={on} onChange={(v) => set({ disk: v || null })}>
             <option value="">{n.none}</option>{sticks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></label>
@@ -3867,10 +3873,10 @@ function NbControl(p: { st: api.NbState | null; pr: NbPrefs; set: (x: Partial<Nb
   useEffect(() => { check(); }, [p.port, st?.running]);
   const ready = st?.items.filter((i) => ["linux", "try", "windows", "sanboot"].includes(i.status)).length ?? 0;
   const failed = st?.items.filter((i) => i.status === "failed").length ?? 0;
-  const ip = st?.running ? st.ip : p.nic?.ip ?? "";
+  const ip = st?.running ? st.ip : p.nic?.direct ? "10.42.0.1" : p.nic?.ip ?? "";
   const checks: [boolean, string][] = [
     [!!st?.running, st?.running ? n.hRun : n.hRunNo],
-    [!!p.nic, p.nic ? fill(n.hNic, { nic: p.nic.name, ip: p.nic.ip }) : t.nb.noNic],
+    [!!p.nic, p.nic ? p.nic.direct ? `${p.nic.name}: ${t.nb.dNic}` : fill(n.hNic, { nic: p.nic.name, ip: p.nic.ip }) : t.nb.noNic],
     [!!h?.portFree, fill(h?.portFree ? n.hPort : n.hPortNo, { p: p.port })],
     [(h?.free ?? 0) > 10 * 1_073_741_824, fill((h?.free ?? 0) > 10 * 1_073_741_824 ? n.hSpace : n.hSpaceLow, { s: h?.free != null ? p.fmtB(h.free) : "?" })],
     [pr.fw, pr.fw ? n.hFw : n.hFwNo],

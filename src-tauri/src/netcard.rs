@@ -1,0 +1,225 @@
+//! Netwerkkaarten: welke er zijn, en een kaart tijdelijk een eigen adres geven als er geen router is.
+
+use std::net::{Ipv4Addr, UdpSocket};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Default)]
+pub struct Card {
+    pub name: String, pub mac: [u8; 6], pub up: bool,
+    /// Echte bekabelde kaart (geen wifi, bluetooth of virtuele kaart).
+    pub wired: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub index: u32,
+    /// Adressen, met erbij of ze van een DHCP-server komen (alleen op Windows bekend).
+    pub ips: Vec<(Ipv4Addr, bool)>,
+}
+
+pub fn is_virtual(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["vethernet", "docker", "virbr", "virtualbox", "vmware", "br-", "veth", "tailscale", "zt", "wg", "tun", "tap", "bluetooth"].iter().any(|p| n.contains(p))
+}
+
+/// Het adres dat Flashr zelf op een kaart zette. Blijft bewaard als de server hard is afgesloten.
+fn marker() -> PathBuf { if cfg!(target_os = "linux") { "/run/flashrnet-direct".into() } else { std::env::temp_dir().join("flashrnet-direct") } }
+fn marked() -> Option<(String, Ipv4Addr)> {
+    let t = std::fs::read_to_string(marker()).ok()?;
+    let (n, ip) = t.trim().rsplit_once('|')?;
+    Some((n.to_string(), ip.parse().ok()?))
+}
+
+impl Card {
+    /// Gewoon adres van de router (of vast ingesteld). Geen 169.254.x.x en niet het adres dat Flashr er zelf op zette.
+    pub fn ip(&self) -> Option<Ipv4Addr> {
+        let own = marked().filter(|m| m.0 == self.name).map(|m| m.1);
+        self.ips.iter().map(|x| x.0).find(|i| !i.is_link_local() && !i.is_loopback() && !i.is_unspecified() && Some(*i) != own)
+    }
+    /// Zonder router te gebruiken: bekabeld en zonder gewoon adres.
+    pub fn direct(&self) -> bool { self.wired && self.ip().is_none() }
+}
+
+#[cfg(target_os = "linux")]
+pub fn cards() -> Vec<Card> {
+    let read = |p: String| std::fs::read_to_string(p).unwrap_or_default().trim().to_string();
+    let addrs = std::process::Command::new("ip").args(["-4", "-o", "addr", "show"]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    let mut v = vec![];
+    for e in std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name == "lo" { continue; }
+        let dir = format!("/sys/class/net/{name}");
+        let mut mac = [0u8; 6];
+        for (i, x) in read(format!("{dir}/address")).split(':').take(6).enumerate() { mac[i] = u8::from_str_radix(x, 16).unwrap_or(0); }
+        let there = |f: &str| std::path::Path::new(&format!("{dir}/{f}")).exists();
+        let ips = addrs.lines().filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            if w.len() > 3 && w[1] == name && w[2] == "inet" { Some((w[3].split('/').next()?.parse().ok()?, false)) } else { None }
+        }).collect();
+        v.push(Card { up: read(format!("{dir}/carrier")) == "1", wired: read(format!("{dir}/type")) == "1" && there("device") && !there("wireless") && !there("phy80211") && !is_virtual(&name), name, mac, index: 0, ips });
+    }
+    v.sort_by(|a, b| a.name.cmp(&b.name));
+    v
+}
+
+#[cfg(windows)]
+pub fn cards() -> Vec<Card> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::*;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    let mut size = 32 * 1024u32;
+    for _ in 0..4 {
+        let mut buf = vec![0u64; size as usize / 8 + 1];
+        let first = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+        // SAFETY: buf is groot genoeg (size) en leeft zolang we de lijst lezen
+        let r = unsafe { GetAdaptersAddresses(AF_INET as u32, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, std::ptr::null(), first, &mut size) };
+        if r == 111 { continue; } // te klein: size is nu de juiste maat
+        if r != 0 { return vec![]; }
+        let mut v = vec![];
+        let mut p = first as *const IP_ADAPTER_ADDRESSES_LH;
+        while !p.is_null() {
+            let a = unsafe { &*p };
+            p = a.Next;
+            if a.IfType == 24 { continue; }
+            let name = unsafe { let mut n = 0; while *a.FriendlyName.add(n) != 0 { n += 1; } String::from_utf16_lossy(std::slice::from_raw_parts(a.FriendlyName, n)) };
+            let mut mac = [0u8; 6];
+            mac.copy_from_slice(&a.PhysicalAddress[..6]);
+            let mut ips = vec![];
+            let mut u = a.FirstUnicastAddress as *const IP_ADAPTER_UNICAST_ADDRESS_LH;
+            while !u.is_null() {
+                let x = unsafe { &*u };
+                u = x.Next;
+                if x.Address.lpSockaddr.is_null() || unsafe { (*x.Address.lpSockaddr).sa_family } != AF_INET { continue; }
+                let raw = unsafe { (*(x.Address.lpSockaddr as *const SOCKADDR_IN)).sin_addr.S_un.S_addr };
+                ips.push((Ipv4Addr::from(raw.to_ne_bytes()), x.PrefixOrigin == 3));
+            }
+            v.push(Card { up: a.OperStatus == 1, wired: a.IfType == 6 && !is_virtual(&name), index: unsafe { a.Anonymous1.Anonymous.IfIndex }, name, mac, ips });
+        }
+        return v;
+    }
+    vec![]
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn cards() -> Vec<Card> { vec![] }
+
+pub fn card(name: &str) -> Option<Card> { cards().into_iter().find(|c| c.name == name) }
+
+/// Eigen adres voor deze pc, in een reeks die nog op geen enkele kaart voorkomt.
+pub fn free_net(all: &[Card]) -> Ipv4Addr {
+    for n in [[10, 42, 0], [10, 43, 7], [172, 29, 42], [192, 168, 242]] {
+        if !all.iter().flat_map(|c| &c.ips).any(|(i, _)| i.octets()[..3] == n) { return Ipv4Addr::new(n[0], n[1], n[2], 1); }
+    }
+    Ipv4Addr::new(10, 44, 9, 1)
+}
+
+fn run(c: &str, a: &[&str]) -> bool { output(c, a).is_some() }
+fn output(c: &str, a: &[&str]) -> Option<String> {
+    let mut p = std::process::Command::new(c);
+    p.args(a).env("LC_ALL", "C");
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; p.creation_flags(crate::util::CREATE_NO_WINDOW); }
+    let o = p.output().ok()?;
+    if o.status.success() { Some(String::from_utf8_lossy(&o.stdout).trim().to_string()) } else { None }
+}
+
+/// Een kaart zolang de server draait een eigen adres geven. Weg bij drop, en in elk geval na opnieuw opstarten van de pc.
+pub struct OwnAddress { name: String, ip: Ipv4Addr }
+impl OwnAddress {
+    pub fn set(c: &Card, ip: Ipv4Addr) -> Result<OwnAddress, String> {
+        clean_up();
+        let _ = std::fs::write(marker(), format!("{}|{ip}", c.name));
+        // NetworkManager blijft anders om een router vragen en haalt ons adres steeds weg
+        let nm = cfg!(target_os = "linux") && output("nmcli", &["-g", "GENERAL.STATE", "device", "show", &c.name]).is_some_and(|s| !s.starts_with("10")) && run("nmcli", &["device", "set", &c.name, "managed", "no"]);
+        if nm { let _ = std::fs::write(marker().with_extension("nm"), &c.name); std::thread::sleep(Duration::from_millis(400)); }
+        let o = OwnAddress { name: c.name.clone(), ip };
+        o.keep();
+        if cfg!(windows) && !card(&c.name).is_some_and(|c| c.ips.iter().any(|x| x.0 == ip)) && c.up {
+            return Err(format!("Could not give network card {} an address.", c.name));
+        }
+        Ok(o)
+    }
+    /// Adres (weer) zetten als het er niet is.
+    pub fn keep(&self) {
+        let Some(c) = card(&self.name) else { return };
+        if c.ips.iter().any(|x| x.0 == self.ip) { return; }
+        #[cfg(target_os = "linux")]
+        {
+            run("ip", &["link", "set", &self.name, "up"]);
+            run("ip", &["addr", "add", &format!("{}/24", self.ip), "broadcast", "+", "dev", &self.name]);
+        }
+        #[cfg(windows)]
+        {
+            // store=active: niets blijvends, en DHCP blijft aan zodat een echte router meteen opvalt
+            let i = c.index.to_string();
+            run("netsh", &["interface", "ipv4", "set", "interface", &i, "dhcpstaticipcoexistence=enabled", "dadtransmits=0", "store=active"]);
+            run("netsh", &["interface", "ipv4", "add", "address", &i, &self.ip.to_string(), "255.255.255.0", "store=active"]);
+        }
+    }
+}
+impl Drop for OwnAddress { fn drop(&mut self) { clean_up(); } }
+
+/// Ons adres weghalen, ook als de vorige keer hard is afgesloten.
+pub fn clean_up() {
+    let Some((name, ip)) = marked() else { return };
+    #[cfg(target_os = "linux")]
+    {
+        run("ip", &["addr", "del", &format!("{ip}/24"), "dev", &name]);
+        let nm = marker().with_extension("nm");
+        if nm.exists() { run("nmcli", &["device", "set", &name, "managed", "yes"]); let _ = std::fs::remove_file(nm); }
+    }
+    #[cfg(windows)]
+    if let Some(c) = card(&name) {
+        let i = c.index.to_string();
+        run("netsh", &["interface", "ipv4", "delete", "address", &i, &ip.to_string(), "store=active"]);
+        run("netsh", &["interface", "ipv4", "set", "interface", &i, "dhcpstaticipcoexistence=disabled", "dadtransmits=3", "store=active"]);
+    }
+    let _ = (ip, std::fs::remove_file(marker()));
+}
+
+/// Vraagt op deze kaart om een adres. Some(server) = er is al een router; None = niemand antwoordde.
+pub fn find_dhcp(c: &Card, ip: Ipv4Addr) -> std::io::Result<Option<Ipv4Addr>> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let sk = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    sk.set_reuse_address(true)?;
+    sk.set_broadcast(true)?;
+    #[cfg(target_os = "linux")]
+    { sk.bind_device(Some(c.name.as_bytes()))?; sk.bind(&std::net::SocketAddr::from(([0, 0, 0, 0], 68)).into())?; }
+    #[cfg(not(target_os = "linux"))]
+    sk.bind(&std::net::SocketAddr::from((ip, 68)).into())?;
+    let sk: UdpSocket = sk.into();
+    sk.set_read_timeout(Some(Duration::from_millis(250)))?;
+    let id = [0x46, 0x4c, c.mac[4], c.mac[5]];
+    let mut q = vec![0u8; 240];
+    q[..3].copy_from_slice(&[1, 1, 6]); q[4..8].copy_from_slice(&id); q[10] = 0x80; q[28..34].copy_from_slice(&c.mac);
+    q[236..].copy_from_slice(&[99, 130, 83, 99]);
+    q.extend_from_slice(&[53, 1, 1, 55, 2, 1, 3, 255]);
+    q.resize(300, 0);
+    let mut b = [0u8; 1500];
+    for _ in 0..2 {
+        sk.send_to(&q, (Ipv4Addr::BROADCAST, 67))?;
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_millis(1300) {
+            let Ok((n, from)) = sk.recv_from(&mut b) else { continue };
+            // Een echt aanbod heeft een adres; een PXE-server naast de router niet
+            if n >= 240 && b[0] == 2 && b[4..8] == id && b[16..20] != [0; 4] {
+                if let std::net::IpAddr::V4(f) = from.ip() { if f != ip { return Ok(Some(f)); } }
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn own_range_is_not_in_use() {
+        let c = |a: [u8; 4]| Card { ips: vec![(a.into(), false)], ..Default::default() };
+        assert_eq!(free_net(&[c([192, 168, 1, 5])]), Ipv4Addr::new(10, 42, 0, 1));
+        assert_eq!(free_net(&[c([10, 42, 0, 1])]), Ipv4Addr::new(10, 43, 7, 1));
+    }
+    #[test]
+    fn only_a_cable_without_router_is_direct() {
+        let c = |wired, a: [u8; 4]| Card { name: "test".into(), wired, ips: vec![(a.into(), false)], ..Default::default() };
+        assert!(c(true, [169, 254, 3, 4]).direct());
+        assert!(!c(true, [192, 168, 1, 5]).direct());
+        assert!(!c(false, [169, 254, 3, 4]).direct());
+    }
+}

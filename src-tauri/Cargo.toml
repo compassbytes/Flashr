@@ -40,6 +40,9 @@ bzip2 = "0.6"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "gif", "bmp"] }
 age = { version = "0.13.0", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 
 

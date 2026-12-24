@@ -4,7 +4,7 @@ name: Systems
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/systems.yml, tools/try_app.mjs, tools/try_scale.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
+    paths: [.github/workflows/systems.yml, tools/try_app.mjs, tools/try_scale.mjs, tools/try_direct.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
 
 concurrency:
   group: systems-${{ github.ref }}
@@ -67,6 +67,22 @@ jobs:
             $env:SHOW = 1; node tools/try_scale.mjs $s; if ($LASTEXITCODE) { $bad = 1 }
             Get-Process flashr-app, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
           }
+          exit $bad
+      # One card with only a cable (no router), and the real network of this machine, which has one
+      - name: FlashrNet without a router
+        if: always()
+        shell: pwsh
+        run: |
+          $bad = 0; $exe = "src-tauri/target/debug/flashr-app.exe"
+          New-VMSwitch -Name cable -SwitchType Internal | Out-Null
+          Get-NetAdapter | Where-Object Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
+          Start-Sleep 5; Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias, IPAddress, PrefixOrigin, AddressState
+          $real = (Get-NetRoute 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceAlias
+          node tools/try_direct.mjs $exe Cable on; if ($LASTEXITCODE) { $bad = 1 }
+          node tools/try_direct.mjs $exe $real foreign; if ($LASTEXITCODE) { $bad = 1 }
+          Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias, IPAddress, PrefixOrigin, AddressState
+          if (Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -like "10.4?.*.1") { "FAIL own address left behind"; $bad = 1 }
+          if ((Get-NetIPInterface -AddressFamily IPv4 -InterfaceAlias $real).Dhcp -ne "Enabled") { "FAIL DHCP is off"; $bad = 1 }
           exit $bad
       # As on a PC at work: someone without rights is signed in and Flashr starts with a separate administrator account
       - name: Start the app with another administrator account
