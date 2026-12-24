@@ -3,6 +3,7 @@ mod persist;
 mod clean;
 mod catalog;
 mod deploy;
+mod winget;
 mod disks;
 mod engine;
 mod portable;

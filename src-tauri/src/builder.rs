@@ -274,16 +274,22 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     // 3. Direct het Flashr-uiterlijk erop, zodat de stick al opstart met Flashr-menu
     r.send("theme", "running", 0.5, "Adding the Flashr boot menu and theme");
     if let Some(st) = req.boot_style.as_deref().filter(|s| !s.is_empty()) { set_style(&root, st); }
+    let mut left_out = String::new();
     if let Some(t) = &req.deploy {
         let done = crate::deploy::with_build(&app, &root, t, |p, m| r.send("theme", "running", 0.5 + p * 0.4, format!("Programs for the new PC · {m}"))).await;
-        done.map_err(|e| fail(&mut r, "theme", e))?;
+        left_out = match done {
+            Ok(s) => s.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", "),
+            // Zonder internet gaat de stick gewoon door; de programma's kunnen er later bij
+            Err(e) if crate::util::is_net(&e) => "all programs".into(),
+            Err(e) => return Err(fail(&mut r, "theme", e)),
+        };
     }
     write_theme(&root).map_err(|e| fail(&mut r, "theme", e))?;
     write_config(&root, &cat).map_err(|e| fail(&mut r, "theme", e))?;
     if let Some(x) = req.extra_dir.as_deref().map(str::trim).filter(|x| !x.is_empty() && x.len() < 40 && !x.contains(['/', '\\', ':', '.'])) {
         let _ = std::fs::create_dir_all(root.join(x));
     }
-    r.send("theme", "done", 1.0, "Stick now boots into the Flashr menu");
+    r.send("theme", "done", 1.0, if left_out.is_empty() { "Stick now boots into the Flashr menu".into() } else { format!("Could not be downloaded now, add later: {left_out}") });
 
     // 4. Downloads met checksum-controle (of kopiëren van de bronstick bij klonen)
     let src_root = match &req.clone_from {

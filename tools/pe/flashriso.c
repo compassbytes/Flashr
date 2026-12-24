@@ -36,6 +36,9 @@ static void reach(const char *ip, int port) {
   }
 }
 
+/* Text in these structures starts with its length in bytes. */
+static void counted(WCHAR *to, const WCHAR *t) { wcscpy(to + 1, t); to[0] = (WCHAR)(wcslen(t) * 2); }
+
 static int instance(WCHAR *name, int max) {
   static UCHAR buf[65536]; HANDLE h; ULONG n = sizeof buf, e = WmiOpenBlock(&hba, 1, &h);
   if (e) { printf("open info %lu\n", e); return 0; }
@@ -108,11 +111,10 @@ int main(int c, char **v) {
     memset(&l, 0, sizeof l);
     l.port = 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1;
     l.portal.addr.type = 1; l.portal.addr.v4 = a | b << 8 | d << 16 | f << 24;
-    MultiByteToWideChar(CP_ACP, 0, v[1], -1, l.portal.addr.text, 257);
-    if (i > 3) wcscpy(l.me, L"iqn.1991-05.com.microsoft:winpe");
-    if (i & 1) l.portal.addr.v4 = a << 24 | b << 16 | d << 8 | f;
-    if (i & 2) l.portal.port = (USHORT)(l.portal.port << 8 | l.portal.port >> 8);
-    MultiByteToWideChar(CP_ACP, 0, v[3], -1, l.target, 224);
+    WCHAR tx[224]; MultiByteToWideChar(CP_ACP, 0, v[1], -1, tx, 224); if (i & 1) counted(l.portal.addr.text, tx);
+    if (i < 4) counted(l.me, L"iqn.1991-05.com.microsoft:winpe");
+    if (i & 2) l.isid = 0;
+    MultiByteToWideChar(CP_ACP, 0, v[3], -1, tx, 224); counted(l.target, tx);
     l.map.bus = l.map.target = 0xffffffff;
     ULONG t = GetTickCount(); e = WmiExecuteMethodW(h, name, 30, sizeof l, &l, &n, &r);
     printf("login %d: error %lu status %lx session %llx size %lu, %lu ms\n", i, e, r.status, r.session, n, GetTickCount() - t);

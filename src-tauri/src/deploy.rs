@@ -30,7 +30,13 @@ pub struct Pack {
     pub restart: bool,
     /// Staat in de lijst, maar gaat niet mee.
     pub off: bool,
+    /// Uitkomsten die ook goed zijn, met komma's ertussen.
+    pub codes: String,
+    /// Wil niet als beheerder gestart worden.
+    pub user: bool,
 }
+/// Kant-en-klaar programma uit de lijst van Microsoft: `id` is de naam daar, de bestanden komen pas bij het schrijven.
+pub const READY: &str = "winget";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
@@ -43,18 +49,19 @@ fn home(app: &AppHandle) -> Result<PathBuf, String> { Ok(crate::builder::data_di
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 
 /// Alleen eigen namen: een id wordt een mapnaam.
-fn good_id(id: &str) -> bool { !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') }
+fn good_id(id: &str) -> bool { !id.is_empty() && id.len() <= 60 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') }
 
 fn check(p: &Pack) -> Result<(), String> {
     let line = |s: &str| !s.chars().any(char::is_control);
+    if p.kind == READY { return if !p.id.is_empty() && p.id.len() <= 128 && p.id.chars().all(|c| c.is_ascii_alphanumeric() || ".-_+".contains(c)) && p.name.len() <= 200 && line(&p.name) { Ok(()) } else { Err("This package is not complete.".into()) }; }
     let inside = !p.file.is_empty() && Path::new(&p.file).components().all(|c| matches!(c, Component::Normal(_)));
     if good_id(&p.id) && inside && !p.name.trim().is_empty() && p.name.len() <= 200 && p.args.len() <= 800 && p.found.len() <= 400
-        && [&p.name, &p.version, &p.file, &p.args, &p.found].into_iter().all(|s| line(s)) { Ok(()) } else { Err("This package is not complete.".into()) }
+        && p.codes.chars().all(|c| c.is_ascii_digit() || ",-".contains(c)) && [&p.name, &p.version, &p.file, &p.args, &p.found].into_iter().all(|s| line(s)) { Ok(()) } else { Err("This package is not complete.".into()) }
 }
 
 fn read(dir: &Path) -> Deploy {
     let mut d: Deploy = std::fs::read_to_string(dir.join("deploy.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    d.list.retain(|p| check(p).is_ok() && dir.join("packages").join(&p.id).join(&p.file).is_file());
+    d.list.retain(|p| check(p).is_ok() && (p.kind == READY || dir.join("packages").join(&p.id).join(&p.file).is_file()));
     d
 }
 
@@ -202,12 +209,11 @@ struct Step { progress: f64, message: String }
 /// Waarde in deploy.ini; het streepje houdt aanhalingstekens en spaties aan de randen heel.
 fn ini(k: &str, v: &str) -> String { format!("{k}=|{}\r\n", v.replace(['\r', '\n'], " ")) }
 
-fn config(d: &Deploy, texts: &HashMap<String, String>) -> String {
-    let on: Vec<&Pack> = d.list.iter().filter(|p| !p.off).collect();
+fn config(d: &Deploy, on: &[&Pack], texts: &HashMap<String, String>) -> String {
     let mut o = String::from("[deploy]\r\n") + &ini("count", &on.len().to_string()) + &ini("copy", if d.copy { "1" } else { "0" }) + &ini("reboot", if d.reboot { "1" } else { "0" });
     for (i, p) in on.iter().enumerate() {
         o += &format!("[{}]\r\n", i + 1);
-        for (k, v) in [("id", p.id.as_str()), ("name", &p.name), ("file", &p.file.replace('/', "\\")), ("kind", &p.kind), ("args", &p.args), ("found", &p.found), ("restart", if p.restart { "1" } else { "0" })] { o += &ini(k, v); }
+        for (k, v) in [("id", p.id.as_str()), ("name", &p.name), ("file", &p.file.replace('/', "\\")), ("kind", &p.kind), ("args", &p.args), ("found", &p.found), ("restart", if p.restart { "1" } else { "0" }), ("codes", &p.codes), ("user", if p.user { "1" } else { "0" })] { o += &ini(k, v); }
     }
     o += "[text]\r\n";
     let mut t: Vec<_> = texts.iter().filter(|(k, _)| k.chars().all(|c| c.is_ascii_alphanumeric())).collect(); t.sort();
@@ -220,33 +226,78 @@ fn utf16(s: &str) -> Vec<u8> { let mut b = vec![0xff, 0xfe]; b.extend(wide(s)); 
 fn stamp(d: &Deploy, texts: &HashMap<String, String>) -> String {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
-    h.update(EXE); h.update(config(d, texts)); for p in &d.list { if !p.off { h.update(format!("{}{}", p.id, p.bytes)); } }
+    h.update(EXE); h.update(config(d, &d.list.iter().filter(|p| !p.off).collect::<Vec<_>>(), texts)); for p in &d.list { if !p.off { h.update(format!("{}{}", p.id, p.bytes)); } }
     h.update(serde_json::to_string(&d.win).unwrap_or_default());
     hex::encode(&h.finalize()[..12])
 }
 
 pub fn on_stick(root: &Path) -> bool { root.join(DIR).join(CONFIG).is_file() }
 
+/// Een pakket met de map waar het vandaan komt; `with` zijn onderdelen die Windows tegelijk wil hebben.
+struct Source { pack: Pack, from: PathBuf, with: Vec<PathBuf> }
+
+/// Programma dat nu niet mee kon, met de reden.
+#[derive(Serialize, Clone, Debug)]
+pub struct Skipped { pub name: String, pub why: String }
+
+/// Zoekt bij elk kant-en-klaar programma de nieuwste versie en downloadt wat hier nog niet staat.
+async fn gather(dir: &Path, d: &Deploy, on: &mut impl FnMut(f64, &str)) -> Result<(Vec<Source>, Vec<Skipped>), String> {
+    use crate::winget;
+    let want: Vec<&Pack> = d.list.iter().filter(|p| !p.off).collect(); let store = dir.join("ready");
+    let ids: Vec<String> = want.iter().filter(|p| p.kind == READY).map(|p| p.id.clone()).collect();
+    let name_of = |id: &str| want.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| id.to_string());
+    let (mut out, mut skipped, mut keep) = (vec![], vec![], vec![]);
+    let (plans, bad) = if ids.is_empty() { (vec![], vec![]) } else { on(0.0, ""); winget::plans(&ids).await };
+    // Geen internet: dan helpt overslaan niet
+    if !ids.is_empty() && plans.is_empty() && !bad.iter().any(|b| ["NOT_LISTED", "NO_INSTALLER"].contains(&b.1.as_str())) { return Err(bad.into_iter().next().map(|b| b.1).unwrap_or_default()); }
+    for (id, why) in bad { skipped.push(Skipped { name: name_of(&id), why }); }
+    let total = plans.iter().map(|p| 1 + p.1.len()).sum::<usize>().max(1) as f64; let mut at = 0.0;
+    let mut got: HashMap<String, Source> = HashMap::new(); let mut order = vec![];
+    for (p, with) in plans {
+        let name = if ids.contains(&p.id) { name_of(&p.id) } else { p.name.clone() }; let mut parts = vec![]; let mut fail = None;
+        for x in &with {
+            match winget::fetch(&store, x, |a, b| on((at + a as f64 / b.max(1) as f64) / total, &name)).await { Ok(k) => { parts.push(store.join(&k.id).join("files")); keep.push(k.id); } Err(e) => fail = Some(e) }
+            at += 1.0;
+        }
+        let r = match fail { Some(e) => Err(e), None => winget::fetch(&store, &p, |a, b| on((at + a as f64 / b.max(1) as f64) / total, &name)).await }; at += 1.0;
+        match r {
+            Ok(k) => { keep.push(k.id.clone()); let from = store.join(&k.id).join("files"); order.push(p.id.clone()); got.insert(p.id.clone(), Source { pack: Pack { name, ..k }, from, with: parts }); }
+            Err(e) if crate::util::stops_all(&e) => return Err(e),
+            Err(why) => skipped.push(Skipped { name, why }),
+        }
+    }
+    // Volgorde van de gebruiker; wat een programma nodig heeft komt er direct voor
+    for p in want {
+        if p.kind != READY { out.push(Source { pack: p.clone(), from: dir.join("packages").join(&p.id), with: vec![] }); continue; }
+        let Some(end) = order.iter().position(|i| *i == p.id) else { continue };
+        for i in order.drain(..=end).collect::<Vec<_>>() { if let Some(s) = got.remove(&i) { out.push(s); } }
+    }
+    for e in std::fs::read_dir(&store).into_iter().flatten().flatten() { if !keep.iter().any(|k| *k == e.file_name().to_string_lossy()) { let _ = std::fs::remove_dir_all(e.path()); } }
+    Ok((out, skipped))
+}
+
 /// Zet de pakketten op de stick, of haalt ze eraf als er geen meegaan. Leest alles terug.
-async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String>, mut on: impl FnMut(f64, &str)) -> Result<(), String> {
+async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String>, mut on: impl FnMut(f64, &str)) -> Result<Vec<Skipped>, String> {
     let to = root.join(DIR);
+    let part = if d.list.iter().any(|p| !p.off && p.kind == READY) { 0.6 } else { 0.0 };
+    let (list, skipped) = gather(dir, d, &mut |p, m| on(p * part, m)).await?;
     // Zonder deploy.ini start er niets: een halve kopie doet dus geen kwaad
     let _ = std::fs::remove_file(to.join(CONFIG));
-    let list: Vec<&Pack> = d.list.iter().filter(|p| !p.off).collect();
     for e in std::fs::read_dir(to.join("packages")).into_iter().flatten().flatten() {
-        if !list.iter().any(|p| p.id == e.file_name().to_string_lossy()) { std::fs::remove_dir_all(e.path()).map_err(err)?; }
+        if !list.iter().any(|p| p.pack.id == e.file_name().to_string_lossy()) { std::fs::remove_dir_all(e.path()).map_err(err)?; }
     }
     if list.is_empty() {
         for f in [HELPER, "stamp", ".ventoyignore"] { let _ = std::fs::remove_file(to.join(f)); }
         let _ = std::fs::remove_dir(to.join("packages")); let _ = std::fs::remove_dir(&to);
-        return Ok(());
+        return Ok(skipped);
     }
     let mut todo = vec![];
-    for p in &list {
-        check(p)?;
-        let from = dir.join("packages").join(&p.id); let mut files = vec![];
-        walk(&from, &from, &mut files)?;
-        for (f, n) in files { todo.push((from.join(&f), to.join("packages").join(&p.id).join(&f), n, p.name.clone())); }
+    for s in &list {
+        check(&s.pack)?;
+        let base = to.join("packages").join(&s.pack.id); let mut files = vec![];
+        walk(&s.from, &s.from, &mut files)?;
+        for (f, n) in files { todo.push((s.from.join(&f), base.join(&f), n, s.pack.name.clone())); }
+        for w in &s.with { let mut files = vec![]; walk(w, w, &mut files)?; for (f, n) in files { todo.push((w.join(&f), base.join("deps").join(&f), n, s.pack.name.clone())); } }
     }
     // Zelfde naam en grootte staat er al: alleen nalezen
     let need: u64 = todo.iter().filter(|t| std::fs::metadata(&t.1).map(|m| m.len() != t.2).unwrap_or(true)).map(|t| t.2).sum();
@@ -258,6 +309,7 @@ async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String
     // Installers in deze map horen niet in het bootmenu
     std::fs::write(to.join(".ventoyignore"), b"").map_err(err)?;
     let total = todo.iter().map(|t| t.2).sum::<u64>().max(1) as f64; let mut done = 0u64;
+    let mut on = |p: f64, m: &str| on(part + p * (1.0 - part), m);
     for (from, dest, n, name) in &todo {
         on(done as f64 / total, name);
         let same = std::fs::metadata(dest).map(|m| m.len() == *n).unwrap_or(false);
@@ -271,13 +323,13 @@ async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String
     std::fs::write(to.join(HELPER), EXE).map_err(err)?;
     std::fs::write(to.join("stamp"), stamp(d, texts)).map_err(err)?;
     let mut f = std::fs::File::create(to.join(CONFIG)).map_err(err)?;
-    std::io::Write::write_all(&mut f, &utf16(&config(d, texts))).map_err(err)?; f.sync_all().map_err(err)?;
+    std::io::Write::write_all(&mut f, &utf16(&config(d, &list.iter().map(|s| &s.pack).collect::<Vec<_>>(), texts))).map_err(err)?; f.sync_all().map_err(err)?;
     on(1.0, "");
-    Ok(())
+    Ok(skipped)
 }
 
 /// Bij het maken van een stick: instellingen en programma's meteen mee.
-pub async fn with_build(app: &AppHandle, root: &Path, texts: &HashMap<String, String>, on: impl FnMut(f64, &str)) -> Result<(), String> {
+pub async fn with_build(app: &AppHandle, root: &Path, texts: &HashMap<String, String>, on: impl FnMut(f64, &str)) -> Result<Vec<Skipped>, String> {
     let dir = home(app)?; let d = read(&dir);
     crate::unattend::save(root, &d.win)?;
     put(&dir, root, &d, texts, on).await
@@ -370,7 +422,7 @@ pub async fn deploy_status(app: AppHandle, disk_id: String, texts: HashMap<Strin
 
 /// Zet alles op de stick (`on`) of haalt het eraf.
 #[tauri::command]
-pub async fn deploy_put(app: AppHandle, disk_id: String, on: bool, texts: HashMap<String, String>) -> Result<(), String> {
+pub async fn deploy_put(app: AppHandle, disk_id: String, on: bool, texts: HashMap<String, String>) -> Result<Vec<Skipped>, String> {
     let _busy = crate::builder::BusyGuard::take(&disk_id)?;
     crate::tools::ensure_usb(&disk_id).await?;
     let root = crate::builder::stick_root(&disk_id).await?;
@@ -416,7 +468,7 @@ mod tests {
         let t = HashMap::from([("busy".to_string(), "Even geduld".to_string())]);
         put(&pc, &stick, &d, &t, |_, _| {}).await.unwrap();
         assert!(on_stick(&stick) && stick.join(DIR).join("packages/git-1/Files/a.bin").metadata().unwrap().len() == 9_000_000);
-        let c = config(&d, &t);
+        let c = config(&d, &d.list.iter().collect::<Vec<_>>(), &t);
         assert!(c.contains("args=|/S \"x\"\r\n") && c.contains("busy=|Even geduld") && std::fs::read(stick.join(DIR).join(CONFIG)).unwrap() == utf16(&c));
         d.list[0].off = true;
         put(&pc, &stick, &d, &t, |_, _| {}).await.unwrap();

@@ -10,6 +10,8 @@ Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Recurse -Include
 Get-ChildItem "$env:WINDIR\System32\wbem" -Include *iscsi* -Recurse | ForEach-Object { "MOF $($_.FullName)" }
 $h = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Recurse -Include iscsiop.h -ErrorAction Ignore | Select-Object -First 1
 if ($h) { Get-Content $h.FullName | Select-String -Pattern "LoginToTarget" -Context 2, 60 | Select-Object -First 3 | ForEach-Object { "H $_" } }
+foreach ($f in "msiscsi.mof", "iscsihba.mof") { $m = Get-Content "$env:WINDIR\System32\wbem\$f"; for ($i = 0; $i -lt $m.Count; $i++) { if ($m[$i] -match "WmiMethodId|^class|guid\(") { "MOF $($m[$i].Trim())" } } }
+reg query HKLM\SYSTEM\CurrentControlSet\Services\MSiSCSI /s | ForEach-Object { "REG $_" }; reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\iSCSI" /s | ForEach-Object { "REG $_" }
 fsutil file createnew "$w\x.iso" 20971520 | Out-Null
 New-VMSwitch -Name cable -SwitchType Internal | Out-Null; Get-NetAdapter | Where-Object Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
 Start-Sleep 3

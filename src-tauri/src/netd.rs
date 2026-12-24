@@ -1152,7 +1152,7 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
     }
 }
 
-fn pct_decode(p: &str) -> String {
+pub fn pct_decode(p: &str) -> String {
     // Werkt op bytes: een % met daarna een vreemd teken mag de server nooit laten stoppen.
     let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     let b = p.as_bytes(); let mut o = vec![]; let mut i = 0;
