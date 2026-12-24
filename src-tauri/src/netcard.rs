@@ -173,6 +173,110 @@ pub fn clean_up() {
     let _ = (ip, std::fs::remove_file(marker()));
 }
 
+/// Luistert op één poort van één netwerkkaart.
+/// Windows: met de firewall aan komen broadcasts niet binnen op een socket die aan het adres van de kaart vastzit. Daarom luistert
+/// die op alle adressen en gooit alles weg wat niet via deze kaart kwam; antwoorden gaan ook altijd via deze kaart.
+pub struct Port {
+    sk: UdpSocket,
+    #[cfg(windows)] ip: Ipv4Addr,
+    #[cfg(windows)] index: u32,
+    #[cfg(windows)] recv: windows_sys::Win32::Networking::WinSock::LPFN_WSARECVMSG,
+}
+
+#[cfg(not(windows))]
+impl Port {
+    pub fn open(ip: Ipv4Addr, port: u16, card: Option<&str>) -> std::io::Result<Port> {
+        let sk = plain(port)?;
+        // Linux: op 0.0.0.0 luisteren (anders geen broadcasts), vastgezet op de gekozen netwerkkaart.
+        #[cfg(target_os = "linux")]
+        if let Some(i) = card { let _ = sk.bind_device(Some(i.as_bytes())); }
+        let _ = (ip, card);
+        sk.bind(&std::net::SocketAddr::from(([0, 0, 0, 0], port)).into())?;
+        Ok(Port { sk: sk.into() })
+    }
+    pub fn recv_from(&self, b: &mut [u8]) -> std::io::Result<(usize, std::net::SocketAddr)> { self.sk.recv_from(b) }
+    pub fn send_to(&self, b: &[u8], to: std::net::SocketAddr) -> std::io::Result<usize> { self.sk.send_to(b, to) }
+}
+
+fn plain(_port: u16) -> std::io::Result<socket2::Socket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let sk = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    sk.set_reuse_address(true)?;
+    sk.set_broadcast(true)?;
+    sk.set_read_timeout(Some(Duration::from_millis(500)))?;
+    Ok(sk)
+}
+
+#[cfg(windows)]
+impl Port {
+    pub fn open(ip: Ipv4Addr, port: u16, _card: Option<&str>) -> std::io::Result<Port> {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::*;
+        // Het adres moet er al zijn, anders kunnen antwoorden niet weg
+        let index = cards().iter().find(|c| c.ips.iter().any(|x| x.0 == ip)).map(|c| c.index).ok_or(std::io::ErrorKind::AddrNotAvailable)?;
+        let sk = plain(port)?;
+        let raw = sk.as_raw_socket() as SOCKET;
+        let on = 1u32;
+        let mut recv: LPFN_WSARECVMSG = None;
+        let mut n = 0u32;
+        // SAFETY: gewone Winsock-aanroepen; alle verwijzingen blijven geldig tijdens de aanroep
+        unsafe {
+            if setsockopt(raw, IPPROTO_IP, IP_PKTINFO, &on as *const u32 as *const u8, 4) != 0 { return Err(std::io::Error::last_os_error()); }
+            if WSAIoctl(raw, SIO_GET_EXTENSION_FUNCTION_POINTER, &WSAID_WSARECVMSG as *const _ as *const _, 16,
+                &mut recv as *mut _ as *mut _, std::mem::size_of::<LPFN_WSARECVMSG>() as u32, &mut n, std::ptr::null_mut(), None) != 0 { return Err(std::io::Error::last_os_error()); }
+        }
+        sk.bind(&std::net::SocketAddr::from(([0, 0, 0, 0], port)).into())?;
+        Ok(Port { sk: sk.into(), ip, index, recv })
+    }
+    pub fn recv_from(&self, b: &mut [u8]) -> std::io::Result<(usize, std::net::SocketAddr)> {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::*;
+        let Some(recv) = self.recv else { return Err(std::io::ErrorKind::Unsupported.into()) };
+        let until = Instant::now() + Duration::from_millis(500);
+        loop {
+            let mut from: SOCKADDR_IN = unsafe { std::mem::zeroed() };
+            let mut ctl = [0u64; 16];
+            let mut buf = WSABUF { len: b.len() as u32, buf: b.as_mut_ptr() };
+            let mut m = WSAMSG { name: &mut from as *mut _ as *mut SOCKADDR, namelen: std::mem::size_of::<SOCKADDR_IN>() as i32, lpBuffers: &mut buf, dwBufferCount: 1,
+                Control: WSABUF { len: 128, buf: ctl.as_mut_ptr() as *mut u8 }, dwFlags: 0 };
+            let mut n = 0u32;
+            // SAFETY: m wijst naar buffers die hierboven staan en tot na de aanroep blijven bestaan
+            if unsafe { recv(self.sk.as_raw_socket() as SOCKET, &mut m, &mut n, std::ptr::null_mut(), None) } != 0 { return Err(std::io::Error::last_os_error()); }
+            // Eén bericht erbij: CMSGHDR (16 bytes op 64-bits) met daarna IN_PKTINFO (adres, kaart)
+            let hdr = unsafe { std::ptr::read(ctl.as_ptr() as *const CMSGHDR) };
+            let at = std::mem::size_of::<CMSGHDR>();
+            let index = if m.Control.len as usize >= at + 8 && hdr.cmsg_level == IPPROTO_IP && hdr.cmsg_type == IP_PKTINFO {
+                unsafe { std::ptr::read_unaligned((ctl.as_ptr() as *const u8).add(at) as *const IN_PKTINFO) }.ipi_ifindex } else { 0 };
+            if index == self.index {
+                let a = Ipv4Addr::from(unsafe { from.sin_addr.S_un.S_addr }.to_ne_bytes());
+                return Ok((n as usize, (a, u16::from_be(from.sin_port)).into()));
+            }
+            if Instant::now() > until { return Err(std::io::ErrorKind::TimedOut.into()); }
+        }
+    }
+    pub fn send_to(&self, b: &[u8], to: std::net::SocketAddr) -> std::io::Result<usize> {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::*;
+        let std::net::SocketAddr::V4(t) = to else { return Err(std::io::ErrorKind::Unsupported.into()) };
+        let addr = |i: &Ipv4Addr| IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes(i.octets()) } };
+        let mut name = SOCKADDR_IN { sin_family: AF_INET, sin_port: t.port().to_be(), sin_addr: addr(t.ip()), sin_zero: [0; 8] };
+        let at = std::mem::size_of::<CMSGHDR>();
+        let mut ctl = [0u64; 4];
+        // SAFETY: ctl is 32 bytes: ruimte voor CMSGHDR (16) en IN_PKTINFO (8)
+        unsafe {
+            std::ptr::write(ctl.as_mut_ptr() as *mut CMSGHDR, CMSGHDR { cmsg_len: at + 8, cmsg_level: IPPROTO_IP, cmsg_type: IP_PKTINFO });
+            std::ptr::write_unaligned((ctl.as_mut_ptr() as *mut u8).add(at) as *mut IN_PKTINFO, IN_PKTINFO { ipi_addr: addr(&self.ip), ipi_ifindex: self.index });
+        }
+        let mut buf = WSABUF { len: b.len() as u32, buf: b.as_ptr() as *mut u8 };
+        let m = WSAMSG { name: &mut name as *mut _ as *mut SOCKADDR, namelen: std::mem::size_of::<SOCKADDR_IN>() as i32, lpBuffers: &mut buf, dwBufferCount: 1,
+            Control: WSABUF { len: (at + 8) as u32, buf: ctl.as_mut_ptr() as *mut u8 }, dwFlags: 0 };
+        let mut n = 0u32;
+        // SAFETY: alles waar m naar wijst bestaat tot na de aanroep
+        if unsafe { WSASendMsg(self.sk.as_raw_socket() as SOCKET, &m, 0, &mut n, std::ptr::null_mut(), None) } != 0 { return Err(std::io::Error::last_os_error()); }
+        Ok(n as usize)
+    }
+}
+
 /// Vraagt op deze kaart om een adres. Some(server) = er is al een router; None = niemand antwoordde.
 pub fn find_dhcp(c: &Card, ip: Ipv4Addr) -> std::io::Result<Option<Ipv4Addr>> {
     use socket2::{Domain, Protocol, Socket, Type};

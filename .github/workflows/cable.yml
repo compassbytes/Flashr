@@ -1,34 +1,33 @@
 name: Cable
+
+# FlashrNet between network cards on Windows, with the firewall on and without a router
 on:
+  workflow_dispatch:
   push:
-    paths: [.github/workflows/cable.yml]
+    paths: [.github/workflows/cable.yml, tools/try_cable.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs]
+
+concurrency:
+  group: cable-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 6
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --locked
+        working-directory: src-tauri
       - shell: pwsh
-        run: |
-          New-VMSwitch -Name cable -SwitchType Internal | Out-Null
-          Get-NetAdapter | ? Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
-          Add-VMNetworkAdapter -ManagementOS -SwitchName cable -Name other
-          Get-NetAdapter | ? Name -like "*other*" | Rename-NetAdapter -NewName "Other"
-          Get-NetAdapter | ft Name, Status, MacAddress, ifIndex
-          $i = (Get-NetAdapter Cable).ifIndex
-          netsh interface ipv4 set interface $i dhcpstaticipcoexistence=enabled dadtransmits=0 store=active
-          netsh interface ipv4 add address $i 10.42.0.1 255.255.255.0 store=active
-          Start-Sleep 6; Get-NetIPAddress -AddressFamily IPv4 | ft InterfaceAlias, IPAddress, AddressState
-          $node = (Get-Command node).Source
-          function T($what, $mode) { "== $what"; $p = Start-Process node "tools/x.mjs $mode" -NoNewWindow -PassThru; Start-Sleep 1; $r = Start-Process ipconfig "/renew Other" -NoNewWindow -PassThru -RedirectStandardOutput x.txt; $p.WaitForExit(20000) | Out-Null; if (-not $r.HasExited) { $r.Kill() } }
-          netsh advfirewall firewall add rule name=T dir=in action=allow program="$node" enable=yes profile=any remoteip=localsubnet | Out-Null
-          T "localsubnet" "ip"; T "localsubnet" "any"
-          netsh advfirewall firewall delete rule name=T | Out-Null
-          netsh advfirewall firewall add rule name=T dir=in action=allow program="$node" enable=yes profile=any | Out-Null
-          T "any remote" "ip"; T "any remote" "any"
-          Set-NetFirewallProfile -All -Enabled False
-          T "firewall off" "ip"; T "firewall off" "any"
+        timeout-minutes: 8
+        run: ./tools/try_cable.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"

@@ -3675,6 +3675,7 @@ function NetbootPage({ catalog }: { catalog: Catalog }) {
         <NetMap st={st} names={names} />
       </div>
       {(err || st?.error) && <p className="warn">{err ?? st?.error}</p>}
+      {st?.running && st.fwBlocked && st.requests === 0 && <p className="warn">{fill(n.dFw, { p: ({ Private: n.fwPrivate, Domain: n.fwDomain } as Record<string, string>)[st.fwBlocked] ?? n.fwPublic })}</p>}
       {st?.running && st.dhcp === "foreign" && <p className="warn">{n.dForeign}</p>}
       <div className="seg nb-ptabs">{tabsN.map(([k, l, ic]) => <button key={k} className={ptab === k ? "on" : ""} onClick={() => setPtab(k)}><Icon name={ic} /> {l}</button>)}</div>
       {ptab === "over" && <>

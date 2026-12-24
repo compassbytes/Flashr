@@ -30,6 +30,8 @@ pub struct NbState {
     pub stop_at: u64,
     /// Zonder router: "link" (geen kabel), "wait" (zoekt router), "on" (deelt adressen uit), "foreign" (er is een router). Anders leeg.
     pub dhcp: String,
+    /// Profiel (Public, Private, Domain) waarop beleid de firewallregel van Flashr negeert. Anders leeg.
+    pub fw_blocked: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -286,6 +288,7 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
         "error" => { p.st.error = v["msg"].as_str().map(String::from); p.st.starting = false; }
         "log" => push_log(p, v["msg"].as_str().unwrap_or("").into()),
         "dhcp" => p.st.dhcp = v["state"].as_str().unwrap_or("").into(),
+        "firewall" => p.st.fw_blocked = v["blocked"].as_str().unwrap_or("").into(),
         "pxe" => { p.st.requests += 1; }
         "item" => if let Some(i) = p.st.items.get_mut(n) { i.status = v["kind"].as_str().unwrap_or("ready").into(); },
         "boot" => {

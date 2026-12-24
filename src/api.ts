@@ -551,7 +551,7 @@ export async function hashFile(path: string, algo: "md5" | "sha256" | "sha512", 
 export interface NbOffer { key: string; name: string; folder: string; present: boolean; size: number; windows: boolean; source: string }
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
 export interface NbClient { ip: string; name: string; bytes: number; file: string; ago: number }
-export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; blocked: string[]; since: number; stopAt: number; dhcp?: string }
+export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; blocked: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string }
 export interface NbNote { kind: "boot" | "dl" | "stuck"; ip: string; name: string; at: number }
 export interface NbSession { ip: string; name: string; start: number; secs: number; bytes: number; result: string }
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }

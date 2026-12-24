@@ -75,7 +75,8 @@ enum Boot {
     Linux { kernel: String, initrds: Vec<String>, args: String, sure: bool },
     Windows { root: String, wim: String, bcd: String, sdi: String },
     /// Windows PE (zoals Hiren's): wimboot rechtstreeks uit de ISO, zonder Setup of netwerkmap
-    WinPe { wim: String, bcd: String, sdi: String },
+    /// root: map waar de ISO gekoppeld is; leeg = rechtstreeks uit de ISO lezen (kan niet bij UDF, zoals zelfgemaakte WinPE meestal is).
+    WinPe { root: Option<String>, wim: String, bcd: String, sdi: String },
     San,
 }
 enum St { Missing, Down(f64), Failed(String), Checking, Ready(Box<Ready>) }
@@ -185,6 +186,8 @@ pub fn main() -> i32 {
     }); }
     { let s = srv.clone(); std::thread::spawn(move || idle_watch(s)); }
     { let s = srv.clone(); std::thread::spawn(move || diag_watch(s)); }
+    #[cfg(windows)]
+    { let s = srv.clone(); std::thread::spawn(move || firewall_watch(s)); }
     let guard = own.map(|o| { let s = srv.clone(); std::thread::spawn(move || direct_guard(s, o)) });
     srv.ev(serde_json::json!({"ev":"ready","ip":srv.cfg.ip,"port":srv.cfg.port}));
     // Commando's van de app
@@ -254,7 +257,7 @@ fn serve_http(s: &Arc<Srv>, http: TcpListener) {
 }
 
 /// Luisteren zodra de kaart een adres heeft (Windows, kabel er misschien nog niet in).
-fn udp_wait(s: &Srv, ip: Ipv4Addr, port: u16) -> Option<UdpSocket> {
+fn udp_wait(s: &Srv, ip: Ipv4Addr, port: u16) -> Option<netcard::Port> {
     let mut told = false;
     while !s.stopped() {
         match udp(ip, port, s.cfg.iface.as_deref()) {
@@ -268,7 +271,7 @@ fn udp_wait(s: &Srv, ip: Ipv4Addr, port: u16) -> Option<UdpSocket> {
 }
 
 /// Kabel er opnieuw in: op Windows is het adres dan even weg geweest, dus opnieuw beginnen met luisteren.
-fn relink(s: &Srv, sock: &mut UdpSocket, ip: Ipv4Addr, port: u16, no: &mut u32) {
+fn relink(s: &Srv, sock: &mut netcard::Port, ip: Ipv4Addr, port: u16, no: &mut u32) {
     if !cfg!(windows) || !s.cfg.direct { return; }
     let now = s.link_no.load(std::sync::atomic::Ordering::Relaxed);
     if now == *no { return; }
@@ -300,6 +303,8 @@ fn direct_guard(s: Arc<Srv>, own: netcard::OwnAddress) {
         if leased.is_none() && checked.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) { continue; }
         let found = match leased {
             Some(a) => Some(a),
+            // Windows vraagt zelf om een adres zodra de kabel erin zit; geef een echte router even de tijd om te antwoorden
+            None if cfg!(windows) && since.elapsed() < Duration::from_secs(6) => continue,
             None => match netcard::find_dhcp(&c, ip) {
                 Ok(f) => f,
                 // Kan zelf niet vragen: wacht tot Windows ruim de tijd heeft gehad
@@ -365,28 +370,11 @@ fn direct_reply(p: &[u8], opts: &HashMap<u8, Vec<u8>>, ip: Ipv4Addr, give: Ipv4A
     Some(r)
 }
 
-fn udp(ip: Ipv4Addr, port: u16, _iface: Option<&str>) -> std::io::Result<UdpSocket> {
-    use socket2::{Domain, Protocol, Socket, Type};
-    let sk = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
-    sk.set_reuse_address(true)?;
-    sk.set_broadcast(true)?;
-    // Linux: op 0.0.0.0 luisteren (anders geen broadcasts), vastgezet op de gekozen netwerkkaart.
-    // Windows: op het adres van de netwerkkaart; broadcasts komen daar ook binnen.
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(i) = _iface { let _ = sk.bind_device(Some(i.as_bytes())); }
-        sk.bind(&SocketAddr::from(([0, 0, 0, 0], port)).into())?;
-        let _ = ip;
-    }
-    #[cfg(not(target_os = "linux"))]
-    sk.bind(&SocketAddr::from((ip, port)).into())?;
-    sk.set_read_timeout(Some(Duration::from_millis(500)))?;
-    Ok(sk.into())
-}
+fn udp(ip: Ipv4Addr, port: u16, iface: Option<&str>) -> std::io::Result<netcard::Port> { netcard::Port::open(ip, port, iface) }
 
 // ---------- Proxy-DHCP ----------
 
-fn dhcp_loop(s: Arc<Srv>, mut sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
+fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
     let mut buf = [0u8; 1500];
     let mut link = s.link_no.load(std::sync::atomic::Ordering::Relaxed);
     let mut seen: HashMap<String, Instant> = HashMap::new();
@@ -538,7 +526,7 @@ fn tftp_file(s: &Srv, name: &str, peer: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn tftp_loop(s: Arc<Srv>, mut sock: UdpSocket, ip: Ipv4Addr) {
+fn tftp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr) {
     let mut buf = [0u8; 1500];
     let mut link = s.link_no.load(std::sync::atomic::Ordering::Relaxed);
     while !s.stopped() {
@@ -618,10 +606,10 @@ fn prepare(s: &Arc<Srv>, n: usize, path: String) {
         if let Some(b) = linux_boot(ix, &path, &srv, n) { boot = b; }
         else if !ix.has("setup.exe") {
             let f = |c: &[&str]| c.iter().find(|x| ix.has(x)).map(|x| x.to_string());
-            if let (Some(wim), Some(bcd), Some(sdi)) = (f(&["sources/boot.wim"]), f(&["boot/bcd", "efi/microsoft/boot/bcd"]), f(&["boot/boot.sdi"])) { boot = Boot::WinPe { wim, bcd, sdi }; }
+            if let (Some(wim), Some(bcd), Some(sdi)) = (f(&["sources/boot.wim"]), f(&["boot/bcd", "efi/microsoft/boot/bcd"]), f(&["boot/boot.sdi"])) { boot = Boot::WinPe { root: None, wim, bcd, sdi }; }
         }
     }
-    let looks_win = windows || idx.as_ref().map(|ix| !ix.has("sources/boot.wim") && ix.has("readme.txt") && ix.files.len() < 5).unwrap_or(true);
+    let looks_win = windows || idx.as_ref().map(|ix| !ix.has("sources/boot.wim") && ix.files.len() < 5 && !ix.has("EFI/BOOT/BOOTX64.EFI")).unwrap_or(true);
     if matches!(boot, Boot::San) && looks_win {
         match win_prepare(s, n, &path) { Ok(b) => boot = b, Err(e) => if windows { s.log(format!("{name}: {e}")); } }
     }
@@ -827,9 +815,9 @@ fn win_prepare(s: &Srv, n: usize, path: &str) -> Result<Boot, String> {
     let root = format!("{l}:\\");
     let find = |c: &[&str]| c.iter().map(|x| x.to_string()).find(|x| std::path::Path::new(&format!("{root}{}", x.replace('/', "\\"))).is_file());
     let wim = find(&["sources/boot.wim"]).ok_or("No sources\\boot.wim: not a Windows installer")?;
-    find(&["setup.exe"]).ok_or("No setup.exe")?;
     let bcd = find(&["boot/bcd", "efi/microsoft/boot/bcd"]).ok_or("No BCD")?;
     let sdi = find(&["boot/boot.sdi"]).ok_or("No boot.sdi")?;
+    if find(&["setup.exe"]).is_none() { return Ok(Boot::WinPe { root: Some(root), wim, bcd, sdi }); } // eigen WinPE: geen installatie, dus geen share nodig
     let share = format!("flashrwin{n}");
     let _ = ps(&format!("Remove-SmbShare -Name {share} -Force -ErrorAction SilentlyContinue; New-SmbShare -Name {share} -Path '{root}' -ReadAccess '{}\\flashrnet' -Temporary | Out-Null", s.host));
     Ok(Boot::Windows { root, wim, bcd, sdi })
@@ -889,6 +877,36 @@ fn firewall(s: &Srv, on: bool) {
         if s.cfg.items.iter().any(|i| i.windows) { ports.push("445/tcp".into()); }
         for p in &ports { fw(&[&format!("{flag}={p}")]); }
         if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
+    }
+}
+
+/// Op pc's van een bedrijf kan beleid de regels van apps negeren, vaak alleen op Openbaar (en een losse kabel is altijd Openbaar).
+/// Dan komt er niets binnen en lijkt alles goed te staan, dus dat melden.
+#[cfg(windows)]
+fn firewall_watch(s: Arc<Srv>) {
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default().replace('\'', "''");
+    let card = s.cfg.iface.clone().unwrap_or_default().replace('\'', "''");
+    // Zelfde volgorde als Windows: staat de firewall aan op dit profiel, telt een regel van de app daar, en is er anders een regel uit beleid?
+    let ask = format!("$c = (Get-NetConnectionProfile -InterfaceAlias '{card}' -ErrorAction SilentlyContinue).NetworkCategory; \
+        $n = if ($c -eq 'Private') {{ 'Private' }} elseif ($c -eq 'DomainAuthenticated') {{ 'Domain' }} else {{ 'Public' }}; \
+        $p = Get-NetFirewallProfile -PolicyStore ActiveStore -Name $n; \
+        if ($p.Enabled -ne 'True' -or ($p.AllowLocalFirewallRules -ne 'False' -and $p.AllowInboundRules -ne 'False')) {{ 'ok' }} \
+        elseif ($p.AllowInboundRules -ne 'False' -and (Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -Program '{exe}' -ErrorAction SilentlyContinue | Get-NetFirewallRule | ? {{ $_.PolicyStoreSourceType -ne 'Local' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' }})) {{ 'ok' }} \
+        else {{ $n }}");
+    let mut last = String::new();
+    while !s.stopped() {
+        // Zonder router eerst wachten tot de kabel erin zit: dan pas kent Windows het profiel
+        if s.cfg.direct && s.dhcp.load(std::sync::atomic::Ordering::Relaxed) != ON { std::thread::sleep(Duration::from_secs(1)); continue; }
+        if let Ok(now) = ps(&ask) {
+            if now != last && !now.is_empty() {
+                let blocked = now != "ok";
+                if blocked { s.log(format!("The firewall policy of this PC ignores the rules of apps on the {now} profile, so other PCs cannot reach this server. Set this connection to Private, or have your administrator allow {} (and TCP port 445 for Windows installs).", exe.replace("''", "'"))); }
+                else if !last.is_empty() { s.log("The firewall lets other PCs through now"); }
+                s.ev(serde_json::json!({"ev":"firewall","blocked":if blocked { now.as_str() } else { "" }}));
+                last = now;
+            }
+        }
+        for _ in 0..20 { if s.stopped() { return; } std::thread::sleep(Duration::from_secs(1)); }
     }
 }
 
@@ -1088,7 +1106,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         let St::Ready(r) = &x.st else { return not_found(c) };
         match (&inner, &r.boot) {
             (None, _) => (r.path.clone(), vec![(0, r.size)], x.c.name.clone()),
-            (Some(i), Boot::Windows { root, .. }) => {
+            (Some(i), Boot::Windows { root, .. } | Boot::WinPe { root: Some(root), .. }) => {
                 #[cfg(target_os = "linux")]
                 let f = lx::find_ci(root, i).unwrap_or_default();
                 #[cfg(not(target_os = "linux"))]
@@ -1315,7 +1333,7 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
                     o + RESET + "boot || goto failed\n" + &fail
                 }
-                Boot::WinPe { wim, bcd, sdi } => format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
+                Boot::WinPe { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
                 Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
@@ -1714,9 +1732,9 @@ mod lx {
         let root = format!("{mp}/");
         let rel = |c: &[&str]| c.iter().find(|x| find_ci(&root, x).map(|p| std::path::Path::new(&p).is_file()).unwrap_or(false)).map(|x| x.to_string());
         let wim = rel(&["sources/boot.wim"]).ok_or("No sources/boot.wim: not a Windows installer")?;
-        rel(&["setup.exe"]).ok_or("No setup.exe")?;
         let bcd = rel(&["boot/bcd", "efi/microsoft/boot/bcd"]).ok_or("No BCD")?;
         let sdi = rel(&["boot/boot.sdi"]).ok_or("No boot.sdi")?;
+        if rel(&["setup.exe"]).is_none() { return Ok(Boot::WinPe { root: Some(root), wim, bcd, sdi }); }
         let smbd = ensure_samba(s)?;
         { let mut sh = SHARES.lock().unwrap(); let name = format!("flashrwin{n}"); sh.retain(|x| x.0 != name); sh.push((name, mp.clone())); }
         let conf = write_conf(s)?;
