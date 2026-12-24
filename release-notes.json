@@ -1,32 +1,20 @@
 {
   "en": [
-    "The icons are back in the boot menu for Netboot and for all systems. Update your stick to see them.",
-    "The Netboot server screen on the stick and the download screen now follow the theme of your stick.",
-    "It is now called Netboot everywhere, and the label in the menu shows the version next to the address."
+    "Flashr now also starts when you sign in without administrator rights and use a separate administrator account, as on many work PCs."
   ],
   "nl": [
-    "De iconen in het bootmenu zijn terug, voor Netboot en voor alle systemen. Werk je stick bij om ze te zien.",
-    "Het scherm van de Netboot server op de stick en het downloadscherm volgen nu het thema van je stick.",
-    "Alles heet nu overal Netboot, en het label in het menu toont de versie naast het adres."
+    "Flashr start nu ook als je zonder beheerrechten bent ingelogd en een apart beheeraccount gebruikt, zoals op veel werk-pc's."
   ],
   "de": [
-    "Die Symbole im Bootmenü sind zurück, für Netboot und alle Systeme. Aktualisiere deinen Stick, um sie zu sehen.",
-    "Der Bildschirm des Netboot-Servers auf dem Stick und der Download-Bildschirm folgen jetzt dem Design deines Sticks.",
-    "Überall heißt es jetzt Netboot, und das Label im Menü zeigt die Version neben der Adresse."
+    "Flashr startet jetzt auch, wenn du ohne Administratorrechte angemeldet bist und ein eigenes Administratorkonto nutzt, wie oft im Büro."
   ],
   "fr": [
-    "Les icônes sont de retour dans le menu de démarrage, pour Netboot et tous les systèmes. Mettez votre clé à jour pour les voir.",
-    "L'écran du serveur Netboot sur la clé et l'écran de téléchargement suivent maintenant le thème de votre clé.",
-    "Tout s'appelle maintenant Netboot, et l'étiquette du menu montre la version à côté de l'adresse."
+    "Flashr démarre aussi si votre session n'a pas les droits d'administrateur et que vous utilisez un compte administrateur séparé."
   ],
   "es": [
-    "Los iconos vuelven al menú de arranque, para Netboot y todos los sistemas. Actualiza tu memoria USB para verlos.",
-    "La pantalla del servidor Netboot en la memoria USB y la de descarga siguen ahora el tema de tu memoria USB.",
-    "Ahora todo se llama Netboot, y la etiqueta del menú muestra la versión junto a la dirección."
+    "Flashr también se inicia si tu sesión no tiene permisos de administrador y usas una cuenta de administrador aparte, como en muchos PC de trabajo."
   ],
   "it": [
-    "Le icone sono tornate nel menu di avvio, per Netboot e per tutti i sistemi. Aggiorna la chiavetta per vederle.",
-    "La schermata del server Netboot sulla chiavetta e quella di download seguono ora il tema della chiavetta.",
-    "Ora si chiama Netboot ovunque, e l'etichetta nel menu mostra la versione accanto all'indirizzo."
+    "Flashr si avvia anche se il tuo accesso non ha diritti di amministratore e usi un account amministratore separato, come su molti PC di lavoro."
   ]
 }
