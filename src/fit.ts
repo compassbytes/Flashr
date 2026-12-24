@@ -12,7 +12,7 @@ export async function fitWindow(w: number, h: number, minW: number, minH: number
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   let zoom = 1, busy = false, again = false;
 
-  // Alleen Windows: daar is de schaal van het beeld zelf betrouwbaar, die van het venster niet altijd
+  // Alleen Windows: daar is de schaal van het beeld zelf betrouwbaar, die van het venster niet altijd. Voor Linux: show_main in lib.rs
   if (navigator.userAgent.includes("Windows") && screen.availWidth > 0) {
     const d = devicePixelRatio, fw = Math.min(w, screen.availWidth), fh = Math.min(h, screen.availHeight);
     if (Math.abs(innerWidth - fw) > 8 || Math.abs(innerHeight - fh) > 8) {

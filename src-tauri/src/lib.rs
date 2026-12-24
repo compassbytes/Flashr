@@ -296,7 +296,11 @@ fn size_window(window: tauri::WebviewWindow, w: u32, h: u32, min_w: u32, min_h: 
     let go = || -> tauri::Result<()> {
         window.set_min_size(Some(P::new(min_w, min_h)))?;
         window.set_size(P::new(w, h))?;
-        window.center()
+        // Zelf uitrekenen: center() kent de nieuwe maat nog niet altijd
+        let Some(m) = window.current_monitor()?.or(window.primary_monitor()?) else { return window.center() };
+        let a = m.work_area();
+        let mid = |start: i32, room: u32, size: u32| start + (room.saturating_sub(size) / 2) as i32;
+        window.set_position(tauri::PhysicalPosition::new(mid(a.position.x, a.size.width, w), mid(a.position.y, a.size.height, h)))
     };
     go().map_err(|e| e.to_string())
 }
@@ -312,9 +316,22 @@ fn splash_done(app: tauri::AppHandle) {
     show_main(&app);
 }
 
+/// Scherm kleiner dan het venster: venster kleiner, de app past zich aan met zoom (src/fit.ts).
+#[cfg(not(windows))]
+fn fit_screen(window: &tauri::WebviewWindow) {
+    let monitor = window.current_monitor().ok().flatten().or_else(|| window.primary_monitor().ok().flatten());
+    let (Some(m), Ok(now)) = (monitor, window.inner_size()) else { return };
+    let (area, scale) = (m.work_area().size, m.scale_factor());
+    if area.width == 0 || (now.width <= area.width && now.height <= area.height) { return }
+    let min = |want: f64, have: u32| ((want * scale) as u32).min(have);
+    let _ = size_window(window.clone(), now.width.min(area.width), now.height.min(area.height), min(1068.0, area.width), min(728.0, area.height));
+}
+
 fn show_main(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(main) = app.get_webview_window("main") {
+        #[cfg(not(windows))]
+        fit_screen(&main);
         let _ = main.show();
         let _ = main.set_focus();
     }
