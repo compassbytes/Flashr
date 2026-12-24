@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the letters for the screen of the Netboot server on the stick (netboot-image/screen.rs).
+"""Builds the letters for the screen of the FlashrNet server on the stick (netboot-image/screen.rs).
 
 Usage: build_screen_font.py [chrome]
 For each letter: font number, code, width of the step in 1/64 pixel (2 bytes), picture width and height, then one byte per pixel.

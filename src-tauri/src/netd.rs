@@ -1,4 +1,4 @@
-//! Flashr netwerkserver op de pc zelf (pagina "Netboot").
+//! Flashr netwerkserver op de pc zelf (pagina "FlashrNet").
 //! Draait als apart hulpproces met beheerrechten: `flashr-app --netserver`.
 //! Proxy-DHCP (de router blijft de DHCP-server), TFTP voor iPXE en een kleine HTTP-server
 //! die kernel/initrd rechtstreeks uit de ISO leest (ISO9660, zonder koppelen).
@@ -27,7 +27,7 @@ static SAFE_FONTS: [(&str, &[u8]); 3] = [("inter-regular-16.pf2", include_bytes!
 static GRUB_PXE: &[u8] = include_bytes!("../netboot/core.0");
 static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
 
-/// Versie van Netboot, dezelfde als van de server op de stick.
+/// Versie van FlashrNet, dezelfde als van de server op de stick.
 static NETBOOT: &str = include_str!("../../netboot-image/rootfs/lib/flashr/version");
 
 /// Stap: GRUB is verstuurd, maar vroeg zelf nog niets op.
@@ -253,13 +253,13 @@ fn dhcp_loop(s: Arc<Srv>, sock: UdpSocket, ip: Ipv4Addr, is4011: bool) {
             if seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
                 seen.insert(mac.clone(), Instant::now());
                 let what = match arch { 6 => "32-bit UEFI", 10 | 11 => "ARM", _ => "this type of PC" };
-                s.log(format!("PC {mac} asks for Netboot, but {what} (architecture {arch}) is not supported. Switch that PC to 64-bit UEFI or Legacy/CSM if it can."));
+                s.log(format!("PC {mac} asks for FlashrNet, but {what} (architecture {arch}) is not supported. Switch that PC to 64-bit UEFI or Legacy/CSM if it can."));
             }
             continue } };
         if !is4011 && seen.get(&mac).map(|t| t.elapsed() > Duration::from_secs(90)).unwrap_or(true) {
             seen.insert(mac.clone(), Instant::now());
             let kind = if arch == 0 { "BIOS" } else { "UEFI" };
-            s.log(format!("PC {mac} asks for Netboot ({kind})"));
+            s.log(format!("PC {mac} asks for FlashrNet ({kind})"));
             s.ev(serde_json::json!({"ev":"pxe","mac":mac,"arch":kind}));
         }
         if !is4011 { s.offered.lock().unwrap().entry(mac.clone()).or_insert_with(Instant::now); }
@@ -752,7 +752,7 @@ fn diag_watch(s: Arc<Srv>) {
             false
         });
         for mac in gone {
-            s.log(format!("PC {mac} asked for Netboot but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
+            s.log(format!("PC {mac} asked for FlashrNet but did not download anything from this server. Another network boot server may be answering first, or a firewall blocks port 69 (TFTP)."));
         }
         // GRUB verstuurd, maar na een minuut geen menu opgehaald: hij hangt. Volgende start krijgt het tekstmenu.
         let mut hung = vec![];
@@ -1007,7 +1007,7 @@ fn menu(s: &Srv, peer: &str) -> String {
             _ => { let _ = i; n }
         }
     };
-    o += ":top\nmenu Flashr Netboot\n";
+    o += ":top\nmenu FlashrNet\n";
     if !op.banner.trim().is_empty() { o += &format!("item --gap {}\nitem --gap\n", clean(op.banner.trim())); }
     let dt = default_for(s, peer, it.len());
     let def = dt.map(|x| x.0);
@@ -1075,7 +1075,7 @@ fn wait_text(c: &Colours, name: &str, what: &str, pct: Option<u32>, ip: &str) ->
     let block = |colour: &str, n: usize| if n == 0 { String::new() } else { format!("${{esc:string}}[38;2;{0}m${{esc:string}}[48;2;{0}m{1}", rgb(colour), "#".repeat(n)) };
     let bar = pct.map(|p| { let on = (p.min(100) as usize * WAIT_BAR + 50) / 100; format!("echo {}{}${{esc:string}}[49m\n", block(&c.sel, on), block(&c.track, WAIT_BAR - on)) }).unwrap_or_else(|| line(&c.ink, ""));
     format!("{}echo\n{}echo\n{bar}echo\n{}echo\n{}", line(&c.ink, name), line(&c.ink, what), line(&c.mute, "It starts by itself. Ctrl+C = back to the menu"),
-        line(&c.mute, &format!("Netboot v{} on {ip}", NETBOOT.trim())))
+        line(&c.mute, &format!("FlashrNet v{} on {ip}", NETBOOT.trim())))
 }
 const WAIT_BAR: usize = 72;
 
@@ -1279,7 +1279,7 @@ fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
     fill_menu(&room, &pack(&net_background(s))).or_else(|| fill_menu(&room, &pack(plain)))
 }
 
-const PAUSED: &str = "#!ipxe\necho\necho Flashr Netboot is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
+const PAUSED: &str = "#!ipxe\necho\necho FlashrNet is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
 
 /// Standaardkeuze voor deze pc: eigen vaste keuze, anders die van de server.
 fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
@@ -1301,18 +1301,18 @@ fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
 }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
-/// Rechtsonder: "Netboot v1.6" op netpill.png (vlak met icoon, 212x40, veilige stand 148x28, zie tools/build_theme.py) met het adres ernaast.
+/// Rechtsonder: "FlashrNet v1.x" op pill.png (vlak met icoon, 232x40, veilige stand 162x28, zie tools/build_theme.py) met het adres ernaast.
 /// GRUB kan een plaatje niet naast rechts uitgelijnde tekst zetten, dus de breedte van het adres wordt hier geteld.
 fn net_badge(ip: &str, ink: &str, safe: bool) -> String {
-    let (one, dot, digit, w, h, gap, font) = if safe { (7, 5, 11, 148, 28, 10, 16) } else { (10, 8, 16, 212, 40, 14, 24) };
+    let (one, dot, digit, w, h, gap, font) = if safe { (7, 5, 11, 162, 28, 10, 16) } else { (10, 8, 16, 232, 40, 14, 24) };
     let text: i32 = ip.chars().map(|c| match c { '1' => one, '.' => dot, _ => digit }).sum();
     let (icon, lh) = if safe { (36, 22) } else { (50, 34) };
     let (left, top) = (text + gap + w, if safe { 5 } else { 4 });
     // GRUB tekent van achter naar voren: wat eerst staat, ligt bovenop. Dus de tekst vóór het vlak.
-    format!("\n+ label {{ left = 94%-{} top = 87%+9 width = {} height = {lh} text = \"Netboot v{}\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {lh} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"netpill{}.png\" }}\n", left - icon, w - icon, NETBOOT.trim(), text + 4, if safe { "-small" } else { "" })
+    format!("\n+ label {{ left = 94%-{} top = 87%+9 width = {} height = {lh} text = \"FlashrNet v{}\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {lh} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"pill{}.png\" }}\n", left - icon, w - icon, NETBOOT.trim(), text + 4, if safe { "-small" } else { "" })
 }
 
-/// Stickthema voor het netwerk: rechtsonder "Netboot" met versie en adres, en in de veilige schermstand kleiner.
+/// Stickthema voor het netwerk: rechtsonder "FlashrNet" met versie en adres, en in de veilige schermstand kleiner.
 fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
     let safe = safe_gfx(s, peer);
     let ink = txt.split("item_color = \"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("#0A1020").to_string();

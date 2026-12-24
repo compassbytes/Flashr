@@ -1,12 +1,12 @@
-//! Netwerkserver op de stick (Flashr-Netboot): een klein Linux-image in de root van de stick.
-//! Vanuit het bootmenu ("Network server") deelt de stick zijn systemen via het netwerk (PXE).
+//! Netwerkserver op de stick (FlashrNet): een klein Linux-image in de root van de stick.
+//! Vanuit het bootmenu ("FlashrNet") deelt de stick zijn systemen via het netwerk (PXE).
 //! De naam met _VTGRUB2 laat het bootmenu de ISO in grub2-modus starten (nodig voor beeld onder UEFI).
 use std::path::Path;
 
 pub const FILE: &str = "flashr-netserver_VTGRUB2.iso";
 /// Uitgezet maar nog op de stick: het bootmenu ziet deze naam niet, aanzetten is alleen hernoemen.
 pub const OFF_FILE: &str = "flashr-netserver_VTGRUB2.iso.off";
-pub const ALIAS: &str = "Netboot";
+pub const ALIAS: &str = "FlashrNet";
 pub const TIP: &str = "Share this stick with other PCs on the network (they start with F12)";
 
 #[derive(serde::Serialize)]

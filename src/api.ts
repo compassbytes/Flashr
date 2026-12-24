@@ -88,7 +88,7 @@ export async function netserverSet(diskId: string, on: boolean, onP: (step: stri
   const un = await listen<{ step: string; done: number; total: number }>("netserver-progress", (e) => onP(e.payload.step, e.payload.done / Math.max(1, e.payload.total)));
   try { await invoke("netserver_set", { diskId, on }); } finally { un(); }
 }
-/** Netboot op een ingestelde stick aan/uit (alleen in het bootmenu tonen of verbergen). */
+/** FlashrNet op een ingestelde stick aan/uit (alleen in het bootmenu tonen of verbergen). */
 export async function netserverToggle(diskId: string, on: boolean): Promise<void> {
   if (isDemo) { await sleep(500); const d = demoNet[diskId]; if (d) d.on = on; return; }
   return invoke("netserver_toggle", { diskId, on });
@@ -547,7 +547,7 @@ export async function hashFile(path: string, algo: "md5" | "sha256" | "sha512", 
   try { return await invoke("hash_file", { path, algo }); } finally { un(); }
 }
 
-/* ---------- Netboot-pagina: deze pc als netwerkserver ---------- */
+/* ---------- FlashrNet-pagina: deze pc als netwerkserver ---------- */
 export interface NbOffer { key: string; name: string; folder: string; present: boolean; size: number; windows: boolean; source: string }
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
 export interface NbClient { ip: string; name: string; bytes: number; file: string; ago: number }
@@ -608,7 +608,7 @@ function demoTick() {
   const client = (ip: string) => s.clients.find((x) => x.ip === ip) ?? (s.clients.push({ ip, name: "", bytes: 0, file: "", ago: 0 }), s.clients[s.clients.length - 1]);
   const pc1 = "192.168.1.57";
   const ubu = s.items.find((i) => i.name.startsWith("Ubuntu Desktop"));
-  if (t > 5) { say("PC 3c:52:82:4a:10:7e asks for Netboot (UEFI)"); s.requests = Math.max(s.requests, 1); }
+  if (t > 5) { say("PC 3c:52:82:4a:10:7e asks for FlashrNet (UEFI)"); s.requests = Math.max(s.requests, 1); }
   if (t > 6) say(`${pc1} loaded the Flashr menu`);
   if (t > 9 && ubu) {
     say(`${pc1} starts ${ubu.name}`);
@@ -616,7 +616,7 @@ function demoTick() {
     Object.assign(client(pc1), { name: ubu.name, bytes: b, file: b < 80e6 ? "casper/initrd" : b >= ubu.size ? "" : "ISO", ago: b >= ubu.size ? 300 : 0 });
     if (b >= ubu.size) demoNote(s, "boot", pc1, ubu.name, Math.round(ubu.size / 95e6), ubu.size);
   }
-  if (t > 3) { say("PC 00:d8:61:9e:22:b1 asks for Netboot (BIOS)"); s.requests = Math.max(s.requests, 2); }
+  if (t > 3) { say("PC 00:d8:61:9e:22:b1 asks for FlashrNet (BIOS)"); s.requests = Math.max(s.requests, 2); }
   if (t > 4) { say("192.168.1.63 loaded the Flashr menu"); if (!d.pick) client("192.168.1.63"); }
   const pk = d.pick; if (!pk) return;
   const it = s.items[pk.n]; const e = (Date.now() - pk.t) / 1000;

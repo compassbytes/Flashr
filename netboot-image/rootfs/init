@@ -1,5 +1,5 @@
 #!/bin/sh
-# Flashr-Netboot: maakt van de Flashr-stick een netwerk-bootserver (proxy-DHCP + TFTP + HTTP).
+# FlashrNet: maakt van de Flashr-stick een netwerk-bootserver (proxy-DHCP + TFTP + HTTP).
 export PATH=/bin:/sbin
 mkdir -p /proc /sys /dev /run /tmp /stick /srv/www /srv/tftp /srv/m
 mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
@@ -16,19 +16,19 @@ case "$CMDLINE" in *flashr.debug*) setsid sh -c 'exec sh </dev/tty2 >/dev/tty2 2
 case "$CMDLINE" in *flashr.testdhcp*) . /lib/flashr/testdhcp.sh ;; esac
 
 ui_init
-ui_step "Starting Netboot server" "Loading drivers..."
+ui_step "Starting FlashrNet server" "Loading drivers..."
 load_drivers
 
-ui_step "Starting Netboot server" "Looking for your Flashr stick..."
+ui_step "Starting FlashrNet server" "Looking for your Flashr stick..."
 if ! find_stick; then
   ui_fail "Flashr stick not found" "Restart the PC with the Flashr stick plugged in."
 fi
 [ "$GFX" = 1 ] && gfx_theme
 
-ui_step "Starting Netboot server" "Reading the systems on your stick..."
+ui_step "Starting FlashrNet server" "Reading the systems on your stick..."
 build_menu
 
-ui_step "Starting Netboot server" "Waiting for a network cable..."
+ui_step "Starting FlashrNet server" "Waiting for a network cable..."
 net_up || ui_fail "No network connection" "Plug in a network cable and restart."
 start_services
 ui_loop

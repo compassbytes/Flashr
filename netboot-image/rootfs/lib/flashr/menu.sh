@@ -157,7 +157,7 @@ write_ipxe() {
     echo "set srv $SRV"
     screen_lines
     echo ':top'
-    echo 'menu Flashr Netboot'
+    echo 'menu FlashrNet'
     for fo in Windows Linux Server Tools Own Other; do
       c=$(grep -c "^$fo|" /run/items); [ "$c" -gt 0 ] || continue
       echo "item dir_$fo $(folder_title $fo)  ($c)"

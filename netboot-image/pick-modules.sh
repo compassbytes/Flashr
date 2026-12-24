@@ -1,5 +1,5 @@
 #!/bin/sh
-# Kiest de kernelmodules voor Flashr-Netboot (+ afhankelijkheden), pakt ze uit naar $2.
+# Kiest de kernelmodules voor FlashrNet (+ afhankelijkheden), pakt ze uit naar $2.
 # $1 = uitgepakte kernel-root (met lib/modules/<ver>), $2 = doel-root
 set -e
 K=$1; D=$2

@@ -14,7 +14,7 @@ Flashr makes a bootable USB stick with several operating systems and rescue tool
 - **Multiboot:** many Linux, server and rescue systems on one stick, plus your own ISO files. Your other files can stay on the same stick.
 - **Checked downloads:** files come from their official sources, and Flashr reads them back from the stick to compare the SHA-256 checksum.
 - **Stick care:** health check, cloning, wiping and updating.
-- **Netboot:** start other PCs over your own network, without a stick.
+- **FlashrNet:** start other PCs over your own network (PXE), without a stick.
 - **No account, no telemetry, no advertising.** See [PRIVACY.md](PRIVACY.md).
 
 Flashr uses the official, unmodified [Ventoy](https://www.ventoy.net) as its boot engine and downloads it from Ventoy's own releases. Flashr is not affiliated with Ventoy, Microsoft or the makers of the systems in the catalog, and does not host or distribute Windows.
@@ -32,7 +32,7 @@ Get Flashr from [flashr.compassbytes.com](https://flashr.compassbytes.com) or fr
 
 Making or wiping a stick **erases it**. Flashr shows the selected stick and asks for confirmation, but make a backup first. Flashr needs administrator rights to write to USB drives.
 
-While the Netboot server runs, Flashr can add firewall rules and, for Windows setup, a temporary network share and a local user called `flashrnet`. It removes them when you stop the server.
+While the FlashrNet server runs, Flashr can add firewall rules and, for Windows setup, a temporary network share and a local user called `flashrnet`. It removes them when you stop the server.
 
 ## Code signing policy
 
@@ -71,7 +71,7 @@ The app reads `src-tauri/catalog.json` from `main`, so a change there reaches us
 | `src-tauri/src/` | Application (Rust) |
 | `src-tauri/catalog.json` | Built-in catalog |
 | `src-tauri/theme/` | Boot menu themes |
-| `netboot-image/` | Sources of the Netboot server image for a stick |
+| `netboot-image/` | Sources of the FlashrNet server image for a stick |
 | `tools/` | Scripts for the version, themes, icons and QR code |
 | `brand/` | Source images for the logo and app icon |
 | `licenses/` | License texts of third-party parts |

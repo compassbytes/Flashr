@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // Hulpproces van de Netboot-pagina (draait met beheerrechten, zonder venster)
+    // Hulpproces van de FlashrNet-pagina (draait met beheerrechten, zonder venster)
     if std::env::args().nth(1).as_deref() == Some("--netserver") {
         std::process::exit(flashr_app_lib::netserver_main());
     }

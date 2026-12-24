@@ -264,7 +264,7 @@ async function skin(id) {
   css.setProperty("--sel", s.sel);
   /* "demo": a few rows, for the examples in the app */
   if (b.classList.contains("demo")) {
-    const rows = [["Windows", "#0b63e5"], ["Linux", "#e95420"], ["Server & NAS", "#0a7f8f"], ["Tools & rescue", "#c98212"], ["My files", "#5d6878"], ["Netboot", "#2f8f5b"]];
+    const rows = [["Windows", "#0b63e5"], ["Linux", "#e95420"], ["Server & NAS", "#0a7f8f"], ["Tools & rescue", "#c98212"], ["My files", "#5d6878"], ["FlashrNet", "#2f8f5b"]];
     b.insertAdjacentHTML("beforeend", rows.map(([n, k], i) => `<div class="row${i === 1 ? " on" : ""}" style="top:${284 + i * 84}px"><i style="background:${k}"></i>${n}</div>`).join(""));
   }
 }

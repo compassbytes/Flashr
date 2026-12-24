@@ -1,4 +1,4 @@
-//! Tekent het scherm van de Netboot-server: een plaatje uit het thema met tekst eroverheen, op /dev/fb0.
+//! Tekent het scherm van de FlashrNet-server: een plaatje uit het thema met tekst eroverheen, op /dev/fb0.
 //! Alles is getekend voor 1920x1080 en wordt passend gemaakt voor het echte scherm.
 //! Gebruik: flashr-screen on | off      console stil zetten of teruggeven
 //!          flashr-screen <plaatje.png|-> <font.bin> < opdrachten

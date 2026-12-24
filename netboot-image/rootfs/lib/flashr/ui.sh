@@ -9,8 +9,8 @@ gfx() {
 }
 # Als de stick gevonden is: plaatje, kleuren en versie uit het thema
 gfx_theme() {
-  T=/stick/ventoy/theme/flashr; BG=/run/server.png; PILL=$T/netpill.png
-  if [ -f $T/netboot/server.png ] && cp $T/netboot/server.png $BG; then cp $PILL /run/netpill.png; else cp /lib/flashr/screen/server.png $BG; T=/none; cp /lib/flashr/grub/netpill.png /run/; fi
+  T=/stick/ventoy/theme/flashr; BG=/run/server.png; PILL=$T/pill.png
+  if [ -f $T/netboot/server.png ] && cp $T/netboot/server.png $BG; then cp $PILL /run/pill.png; else cp /lib/flashr/screen/server.png $BG; T=/none; cp /lib/flashr/grub/pill.png /run/; fi
   col() { c=$(sed -n "s/.*$1\"\{0,1\}#\([0-9A-Fa-f]\{6\}\).*/\1/p" $T/theme.txt 2>/dev/null | head -n 1); echo ${c:-$2}; }
   INK=$(col ' item_color = ' 0A1020); MUTE=$(col 'HOTKEY_TIP@" color = ' 566176); ACC=$(col 'Boot in %d s" color = ' 0B63E5)
   ROW=$(col 'text screen: .*track ' E8EDF4); CHIP=$(col 'text = "Flashr [^"]*" color = ' 116A45)
@@ -18,8 +18,8 @@ gfx_theme() {
 }
 frame() { # vaste delen: versie van Flashr, uitleg onderin en het blauwe label
   echo "T 1593 89 x 0 $CHIP 200 ${FV:-Flashr}"
-  echo "T 547 950 x 1 $MUTE 1020 $1"
-  echo "P 1592 946 /run/netpill.png"; echo "T 1642 954 x 2 FFFFFF 160 Netboot v$(cat /lib/flashr/version)"
+  echo "T 547 950 x 1 $MUTE 1000 $1"
+  echo "P 1572 946 /run/pill.png"; echo "T 1622 954 x 2 FFFFFF 176 FlashrNet v$(cat /lib/flashr/version)"
 }
 say() { # $1 kop, $2 uitleg, $3 kleur van de kop, $4 regel onderin
   if [ -z "$BG" ]; then { echo "T 960 476 c 4 FFFFFF 1700 $1"; echo "T 960 548 c 1 9AA3B2 1700 $2"; } | gfx -
@@ -44,7 +44,7 @@ at() { printf "${E}[%d;%dH" "$1" "$2"; }
 c_ink="${E}[0;37;40m"; c_blue="${E}[0;34;40m"; c_bblue="${E}[1;34;40m"; c_grey="${E}[1;30;40m"
 c_green="${E}[0;32;40m"; c_red="${E}[0;31;40m"; c_amber="${E}[0;33;40m"
 header() {
-  printf "${E}[2J"; at 2 4; printf "${c_bblue}Flashr${c_ink}  Netboot server v$(cat /lib/flashr/version)"
+  printf "${E}[2J"; at 2 4; printf "${c_bblue}FlashrNet${c_ink} server v$(cat /lib/flashr/version)"
   at 2 $((COLS-20)); printf "${c_grey}by Compassbytes${c_ink}"
 }
 ui_step() { say "$1" "$2" || { header; at 6 4; printf "${c_bblue}%s${c_ink}" "$1"; at 8 4; printf "%s${E}[K" "$2"; }; echo "$(date +%T) $1: $2" >> /run/flashr.log; }

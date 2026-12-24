@@ -34,7 +34,7 @@ N=$S/../src-tauri/netboot
 cp $N/undionly.kpxe $N/ipxe.efi $N/snponly.efi $R/lib/flashr/ipxe/
 mkdir -p $R/lib/flashr/ipxe/sb; cp $N/sb/shimx64.efi $R/lib/flashr/ipxe/sb/snponly-shim.efi; cp $N/sb/snponly.efi $R/lib/flashr/ipxe/sb/
 mkdir -p $R/lib/flashr/grub
-cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/netpill*.png $R/lib/flashr/grub/
+cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/pill*.png $R/lib/flashr/grub/
 # UEFI: GRUB zonder netwerk; roomoff = plek waar gfx.sh het hele menu (tar) in zet
 gunzip -c $N/grubmenu.efi.gz > $R/lib/flashr/grub/grubmenu.efi
 grep -obUa FLASHRMENUDISK__ $R/lib/flashr/grub/grubmenu.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/roomoff
@@ -51,7 +51,7 @@ set default=0
 insmod all_video
 set modes=1920x1080,1600x900,1440x900,1366x768,1280x1024,1280x800,1024x768
 if [ $grub_platform = efi ]; then set gfxpayload=$modes,auto; else set gfxpayload=$modes,text; fi
-menuentry "Flashr Netboot server" {
+menuentry "FlashrNet server" {
   linux /boot/vmlinuz quiet loglevel=3 fbcon=nodefer vt.global_cursor_default=0
   initrd /boot/initrd.zst
 }

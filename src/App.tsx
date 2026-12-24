@@ -2349,7 +2349,7 @@ function Persistence({ disk, done }: { disk: UsbDisk; done: (msg: string) => voi
   </>;
 }
 
-/** Netboot-pagina: Flashr-sticks instellen als netwerkserver en per stick aan/uit zetten. */
+/** FlashrNet-pagina: Flashr-sticks instellen als netwerkserver en per stick aan/uit zetten. */
 function NbSticks() {
   const t = useT(); const n = t.nb; const gb = useGb();
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null);
@@ -3562,7 +3562,7 @@ function LibraryCard({ catalog }: { catalog: Catalog }) {
 }
 
 
-/* ---------- Netboot: deze pc als netwerkserver (zoals een serverpaneel) ---------- */
+/* ---------- FlashrNet: deze pc als netwerkserver (zoals een serverpaneel) ---------- */
 type NbPrefs = { nic: string; port: number; whole: boolean; hidden: string[]; def: string | null; timeout: number; macs: string; fw: boolean; disk: string | null; notify: api.NbNotify; win: api.NbWin[];
   favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles?: Record<string, string>; look?: string; stopAfter: number; winSet?: boolean };
 const NB_DEF: NbPrefs = { nic: "", port: 8080, whole: true, hidden: [], def: null, timeout: 10, macs: "", fw: true, disk: null, notify: { boot: true, dl: true, stuck: true }, win: [],
@@ -3830,7 +3830,7 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
   function go(k: number, skipPin = false) { setCount(null); if (pr.pin && !skipPin) { setAsk(k); setCode(""); setBad(false); return; } setAsk(null); setPicked(k); api.nbDemoPick(k); }
   const it = picked !== null ? st.items[picked] : null;
   let overlay: React.ReactNode = null;
-  if (pr.paused && picked === null) overlay = <><div>Flashr Netboot is paused by the admin.</div><div className="muted">This PC starts from its own disk in 10 seconds.</div></>;
+  if (pr.paused && picked === null) overlay = <><div>FlashrNet is paused by the admin.</div><div className="muted">This PC starts from its own disk in 10 seconds.</div></>;
   else if (ask !== null) overlay = <><div><b>Enter the access code</b></div><div className="muted">To start {st.items[ask]?.name}</div>
     <form onSubmit={(e) => { e.preventDefault(); if (code === pr.pin) go(ask, true); else { setBad(true); setCode(""); } }} style={{ display: "flex", gap: 14 }}>
       <input autoFocus type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" onKeyDown={(e) => e.stopPropagation()} /><button className="go">Enter</button></form>
@@ -3851,7 +3851,7 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
     <div className="card demo-pc">
       <div className="panel-head wide"><div className="grow"><strong>Demo · screen of the other PC ({ME})</strong><span className="muted small">The real Flashr boot menu, as that PC gets it over the network. Click, or click in it and use the arrow keys, Enter and Esc.</span></div>
         {(view.length > 0 || picked !== null || ask !== null) && <button className="btn ghost small-btn" onClick={back}>‹ Esc</button>}</div>
-      <BootScreen kind="net" chip="Flashr Netboot" entries={entries} sel={Math.min(sel, Math.max(0, entries.length - 1))} onSel={setSel} onEnter={(i) => entries[i]?.go()} onBack={view.length || picked !== null || ask !== null ? back : undefined}
+      <BootScreen kind="net" chip="FlashrNet" entries={entries} sel={Math.min(sel, Math.max(0, entries.length - 1))} onSel={setSel} onEnter={(i) => entries[i]?.go()} onBack={view.length || picked !== null || ask !== null ? back : undefined}
         tip="Arrow keys: choose    Enter: start    Esc: back" countdown={!cur ? count : null} overlay={overlay} />
     </div>
   );
@@ -3958,7 +3958,7 @@ function NbStats({ names }: { names: Record<string, string> }) {
   );
 }
 
-/* Netboot-menu in dezelfde opzet als de catalogus: tabbladen, één tegel per distro, versies en talen in de tegel. */
+/* FlashrNet-menu in dezelfde opzet als de catalogus: tabbladen, één tegel per distro, versies en talen in de tegel. */
 function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbItem[] | null; pr: NbPrefs; set: (x: Partial<NbPrefs>) => void; locked: boolean; q: string; winOk: boolean;
   status: (i: api.NbItem | null, o?: api.NbOffer) => React.ReactNode; fmtB: (b: number) => string; srcName: Record<string, string> }) {
   const t = useT(); const n = t.nb;

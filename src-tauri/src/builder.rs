@@ -41,7 +41,7 @@ impl Look {
         self.skin.and_then(|d| d.get_file(d.path().join(name))).or_else(|| self.base.get_file(name)).map(|f| f.contents())
     }
 
-    /// Achtergrond van het Netboot-tekstscherm (1024x768) als PNG, want iPXE leest geen WebP.
+    /// Achtergrond van het FlashrNet-tekstscherm (1024x768) als PNG, want iPXE leest geen WebP.
     pub fn text_background(&self) -> Result<Vec<u8>, String> {
         let img = image::load_from_memory(self.file("netboot.webp").ok_or("netboot.webp is missing")?).map_err(|e| e.to_string())?.to_rgb8();
         let mut out = std::io::Cursor::new(Vec::new());
@@ -49,7 +49,7 @@ impl Look {
         Ok(out.into_inner())
     }
 
-    /// Achtergrond van het scherm van de Netboot-server op de stick (1920x1080) als PNG.
+    /// Achtergrond van het scherm van de FlashrNet-server op de stick (1920x1080) als PNG.
     pub fn server_background(&self) -> Result<Vec<u8>, String> {
         let read = |n: &str| Ok::<_, String>(image::load_from_memory(self.file(n).ok_or(format!("{n} is missing"))?).map_err(|e| e.to_string())?.to_rgb8());
         let mut big = read(if self.skin.is_some() { "background.webp" } else { "background.png" })?;
@@ -724,7 +724,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
         let dest = base.join("background.png");
         std::fs::write(&dest, png?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
     }
-    // Voor de Netboot-server op de stick. In een eigen map: die server pakt de rest van het thema in voor GRUB, met beperkte ruimte.
+    // Voor de FlashrNet-server op de stick. In een eigen map: die server pakt de rest van het thema in voor GRUB, met beperkte ruimte.
     let dest = base.join("netboot").join("text.png");
     std::fs::create_dir_all(base.join("netboot")).map_err(|e| e.to_string())?;
     std::fs::write(&dest, theme.text_background()?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
@@ -734,7 +734,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "32";
+pub const THEME_VERSION: &str = "33";
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");
@@ -793,7 +793,7 @@ pub async fn update_stick(app: AppHandle, disk_id: &str, style: Option<String>) 
 
 pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), String> {
     migrate_legacy(root, cat);
-    // Thema op de stick ouder dan deze app? Eerst bijwerken (anders ontbreken nieuwe iconen, zoals Netboot).
+    // Thema op de stick ouder dan deze app? Eerst bijwerken (anders ontbreken nieuwe iconen, zoals FlashrNet).
     let stamped: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if stamped["theme"].as_str() != Some(THEME_VERSION) || !root.join("ventoy/theme/flashr/icons/netserver.png").exists() {
         write_theme(root)?;
@@ -827,7 +827,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         aliases.push(serde_json::json!({ "image": image, "alias": pretty_name(&name) }));
         classes.push(serde_json::json!({ "key": class_key(&name), "class": own_class(&name) }));
     }
-    // Netwerkserver (Flashr-Netboot) in de root: eigen naam, icoon en tip.
+    // Netwerkserver (FlashrNet) in de root: eigen naam, icoon en tip.
     if crate::netserver::on_stick(root) {
         let image = format!("/{}", crate::netserver::FILE);
         aliases.push(serde_json::json!({ "image": image, "alias": crate::netserver::ALIAS }));
@@ -1696,27 +1696,27 @@ pub async fn netserver_set(app: AppHandle, disk_id: &str, on: bool) -> Result<()
     let dest = root.join(crate::netserver::FILE);
     if !on {
         for f in [dest.clone(), root.join(crate::netserver::OFF_FILE)] {
-            if f.exists() { std::fs::remove_file(&f).map_err(|e| format!("Could not delete the Netboot server: {e}"))?; }
+            if f.exists() { std::fs::remove_file(&f).map_err(|e| format!("Could not delete the FlashrNet server: {e}"))?; }
         }
         return write_config(&root, &cat);
     }
     netserver_put(&app, &root, &cat).await
 }
 
-/// Netboot op een al ingestelde stick aan/uit: alleen hernoemen, het bootmenu toont hem dan wel of niet.
+/// FlashrNet op een al ingestelde stick aan/uit: alleen hernoemen, het bootmenu toont hem dan wel of niet.
 pub async fn netserver_toggle(disk_id: &str, on: bool) -> Result<(), String> {
     let _busy = BusyGuard::take(disk_id)?;
     let root = stick_root(disk_id).await?;
     let (a, b) = (root.join(crate::netserver::FILE), root.join(crate::netserver::OFF_FILE));
     let (from, to) = if on { (b, a) } else { (a, b) };
-    if from.exists() { std::fs::rename(&from, &to).map_err(|e| format!("Could not change the Netboot server: {e}"))?; }
-    else if !to.exists() { return Err("This stick is not set up for netboot yet.".into()); }
+    if from.exists() { std::fs::rename(&from, &to).map_err(|e| format!("Could not change the FlashrNet server: {e}"))?; }
+    else if !to.exists() { return Err("This stick is not set up for FlashrNet yet.".into()); }
     write_config(&root, &catalog::load())
 }
 
 async fn netserver_put(app: &AppHandle, root: &Path, cat: &catalog::Catalog) -> Result<(), String> {
     let dest = root.join(crate::netserver::FILE);
-    let n = catalog::netserver().ok_or("The Netboot server is not available in this version.")?;
+    let n = catalog::netserver().ok_or("The FlashrNet server is not available in this version.")?;
     let cache = cache_dir(&app)?.join("netserver");
     let src = cache.join(&n.file);
     crate::util::ensure_room(&cache, 60 << 20).await?;
@@ -1732,7 +1732,7 @@ async fn netserver_put(app: &AppHandle, root: &Path, cat: &catalog::Catalog) -> 
     let back = crate::health::sha256_direct(&tmp, |_| {}).await?;
     if !got.eq_ignore_ascii_case(&n.sha256) || !back.eq_ignore_ascii_case(&n.sha256) {
         let _ = std::fs::remove_file(&tmp);
-        return Err("The Netboot server did not read back correctly from the stick. Try again.".into());
+        return Err("The FlashrNet server did not read back correctly from the stick. Try again.".into());
     }
     if dest.exists() { let _ = std::fs::remove_file(&dest); }
     let _ = std::fs::remove_file(root.join(crate::netserver::OFF_FILE));

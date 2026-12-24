@@ -89,7 +89,7 @@ pub struct Catalog {
     pub version: u32,
     pub updated: String,
     pub engine: Engine,
-    /// Netwerkserver-image (Flashr-Netboot) voor in de root van de stick
+    /// Netwerkserver-image (FlashrNet) voor in de root van de stick
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netserver: Option<NetServer>,
     pub items: Vec<Item>,

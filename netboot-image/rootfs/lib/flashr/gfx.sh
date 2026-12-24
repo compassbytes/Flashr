@@ -19,7 +19,7 @@ write_grub() {
   st=$(sed -n 's/.*"style": *"\([a-z]*\)".*/\1/p' /stick/flashr.json 2>/dev/null | head -n 1)
   case "$st" in dark|navy) st=dark;; *) st=light;; esac
   cp /lib/flashr/grub/*.pf2 $W/theme/nb/
-  [ -f $GT/netpill.png ] || cp /lib/flashr/grub/netpill*.png $W/theme/ # ouder thema op de stick
+  [ -f $GT/pill.png ] || cp /lib/flashr/grub/pill*.png $W/theme/ # ouder thema op de stick
   cp /lib/flashr/grub/core.0 $W/core.0; cp /lib/flashr/grub/ipxe.lkrn /srv/www/ipxe.lkrn
   sed -e 's/@VTOY_HOTKEY_TIP@/Arrows: choose   Enter: start   Esc: back/' -e 's/@VTOY_MEM_DISK@//' \
       -e 's/left = 82% top = 88%+1/left = 82% top = 16%+4/' $GT/theme.txt > $W/theme/theme.txt
@@ -64,13 +64,13 @@ write_grub() {
     -e 's/{ if \[ "$grub_platform.*; exit }/{ flashrpick local; exit }/' -e 's/{ reboot }/{ flashrpick restart; exit }/' > /run/menu-efi.body
   echo "gfx: graphical menu ready ($st)" >> /run/flashr.log
 }
-# Rechtsonder: "Netboot" met versie op netpill.png (vlak met icoon) en het adres ernaast, zelfde als net_badge in netd.rs.
+# Rechtsonder: "FlashrNet" met versie op pill.png (vlak met icoon) en het adres ernaast, zelfde als net_badge in netd.rs.
 # $1-$3 = breedte van een 1, een punt en een ander cijfer; $4 $5 = plaatje, $6 = tussenruimte, $7 = letter, $8 = top, $9 = hoogte, $10 = bestand, $11 = plek na het icoon
 net_badge() {
   o=$(echo "$IP" | tr -cd 1 | wc -c); p=$(echo "$IP" | tr -cd . | wc -c); a=$(printf %s "$IP" | wc -c)
   t=$((o * $1 + p * $2 + (a - o - p) * $3))
   # GRUB tekent van achter naar voren, dus de tekst staat vóór het vlak
-  echo "+ label { left = 94%-$((t + $6 + $4 - ${11})) top = 87%+9 width = $(($4 - ${11})) height = $9 text = \"Netboot v$(cat /lib/flashr/version)\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular $7\" align = \"left\" }"
+  echo "+ label { left = 94%-$((t + $6 + $4 - ${11})) top = 87%+9 width = $(($4 - ${11})) height = $9 text = \"FlashrNet v$(cat /lib/flashr/version)\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular $7\" align = \"left\" }"
   echo "+ image { left = 94%-$((t + $6 + $4)) top = 87%+$8 width = $4 height = $5 file = \"${10}\" }"
   echo "+ label { left = 94%-$t top = 87%+9 width = $((t + 4)) height = $9 text = \"$IP\" color = \"#$(cat /run/gfx-ink)\" font = \"Inter SemiBold Regular $7\" align = \"left\" }"
 }
@@ -79,8 +79,8 @@ gfx_start() {
   echo "S=$IP" > /run/srv
   [ -f /srv/www/grub/menu.cfg ] || return 0
   sed -i "s/@SRV@/$IP/g" /srv/www/grub/menu.cfg
-  net_badge 10 8 16 212 40 14 24 4 34 netpill.png 50 >> /srv/www/grub/theme/theme.txt
-  net_badge 7 5 11 148 28 10 16 5 22 netpill-small.png 36 >> /srv/www/grub/theme/safe.txt
+  net_badge 10 8 16 232 40 14 24 4 34 pill.png 50 >> /srv/www/grub/theme/theme.txt
+  net_badge 7 5 11 162 28 10 16 5 22 pill-small.png 36 >> /srv/www/grub/theme/safe.txt
   cp /srv/www/grub/menu.cfg /srv/tftp/grub/menu.cfg
   efi_menu theme.txt /run/menu.efi; efi_menu safe.txt /run/menu-safe.efi
 }

@@ -978,7 +978,7 @@ html[data-idle] *, html[data-idle] *::before, html[data-idle] *::after { animati
 :root[data-theme="dark"] .qr-white { display: block !important; }
 ul.up-notes { white-space: normal; padding: 10px 12px 10px 28px; } ul.up-notes li { margin: 2px 0; }
 
-/* Netboot-pagina */
+/* FlashrNet-pagina */
 .nb-hero { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "state go" "ip go" "stats stats"; gap: 10px 18px; align-items: center; }
 .nb-state { grid-area: state; display: flex; align-items: center; gap: 10px; }
 .nb-ip { grid-area: ip; display: flex; align-items: center; gap: 10px; }
@@ -1090,7 +1090,7 @@ div.nb-tile[aria-disabled]:hover { border-color: var(--line); transform: none; }
 .nb-nick:hover, .nb-nick:focus { border-bottom-color: var(--line); }
 @media (max-width: 900px) { .nb-hero2 { grid-template-columns: 1fr; } .nb-stats5 { grid-template-columns: repeat(3, 1fr); } }
 
-/* Netboot 0.1.80: demo-scherm met het tegelmenu, beheer */
+/* FlashrNet 0.1.80: demo-scherm met het tegelmenu, beheer */
 .pcg { background: #e9eef5; background-image: linear-gradient(#e9eef5 0 0); border-radius: 14px; padding: 18px; border: 1px solid var(--line); color: #0b1020; font-family: "Sora", system-ui, sans-serif; }
 .pcg-win { display: grid; grid-template-columns: 170px 1fr; gap: 16px; background: #fff; border-radius: 18px; padding: 16px; box-shadow: 0 6px 24px rgba(2, 27, 69, .08); }
 .pcg-side { display: flex; flex-direction: column; gap: 10px; }
@@ -1165,7 +1165,7 @@ div.nb-tile[aria-disabled]:hover { border-color: var(--line); transform: none; }
 .sp-row.old svg { color: var(--blue); }
 .sp-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--fill); flex: none; } .sp-ic svg { width: 18px; height: 18px; }
 .sp-x { opacity: .6; } .sp-row:hover .sp-x { opacity: 1; }
-/* Netboot: sticks instellen */
+/* FlashrNet: sticks instellen */
 .nb-stick { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 18px; transition: background .2s; }
 .nb-stick:hover { background: var(--fill); } .nb-stick .grow { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
 .nb-stick .nb-chip svg { width: 12px; height: 12px; vertical-align: -1px; }

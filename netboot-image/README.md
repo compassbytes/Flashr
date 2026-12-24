@@ -1,6 +1,6 @@
-# Netboot server for a stick
+# FlashrNet server for a stick
 
-These files build `flashr-netserver_VTGRUB2.iso` (about 44 MB), a small Linux system that turns a PC into a Netboot server. Flashr puts it in the root of a stick. The `_VTGRUB2` part of the name makes the boot menu start it in GRUB 2 mode, which it needs to show a picture under UEFI.
+These files build `flashr-netserver_VTGRUB2.iso` (about 44 MB), a small Linux system that turns a PC into a FlashrNet server. Flashr puts it in the root of a stick. The `_VTGRUB2` part of the name makes the boot menu start it in GRUB 2 mode, which it needs to show a picture under UEFI.
 
 ## Build
 
