@@ -1,32 +1,32 @@
 {
   "en": [
-    "FlashrNet now also works with only a network cable between two PCs, without a router or internet: start the ISOs from your offline folder that way.",
-    "The window now fits on every screen scale and on small screens, also the first time.",
-    "PCs with an old BIOS no longer show an old name if the connection fails."
+    "FlashrNet on Windows: other PCs are now found with the firewall on, also with only a cable and no router.",
+    "Does a policy of your workplace block FlashrNet? Then the app now says so, and how to solve it.",
+    "Your own WinPE ISOs now start properly over the network."
   ],
   "nl": [
-    "FlashrNet werkt nu ook met alleen een netwerkkabel tussen twee pc's, zonder router of internet: zo start je de ISO's uit je offline map.",
-    "Het venster past nu op elke schermschaal en op kleine schermen, ook de eerste keer.",
-    "Pc's met een oude BIOS tonen geen oude naam meer als de verbinding mislukt."
+    "FlashrNet op Windows: andere pc's worden nu ook gevonden met de firewall aan, ook met alleen een kabel en zonder router.",
+    "Houdt beleid van je werk FlashrNet tegen? Dan zegt de app dat nu, en hoe je het oplost.",
+    "Je eigen WinPE-ISO's starten nu goed via het netwerk."
   ],
   "de": [
-    "FlashrNet geht jetzt auch nur mit einem Netzwerkkabel zwischen zwei PCs, ohne Router und Internet: So startest du die ISOs aus deinem Offline-Ordner.",
-    "Das Fenster passt jetzt bei jeder Skalierung und auf kleine Bildschirme, auch beim ersten Mal.",
-    "PCs mit altem BIOS zeigen keinen alten Namen mehr, wenn die Verbindung scheitert."
+    "FlashrNet unter Windows: Andere PCs werden jetzt auch mit aktiver Firewall gefunden, auch nur mit Kabel und ohne Router.",
+    "Blockiert eine Firmenrichtlinie FlashrNet? Dann sagt die App das jetzt, und wie du es löst.",
+    "Eigene WinPE-ISOs starten jetzt richtig über das Netzwerk."
   ],
   "fr": [
-    "FlashrNet fonctionne aussi avec un simple câble réseau entre deux PC, sans routeur ni internet, pour démarrer les ISO de votre dossier hors ligne.",
-    "La fenêtre s'adapte à toute mise à l'échelle et aux petits écrans, même la première fois.",
-    "Les PC avec un ancien BIOS n'affichent plus un ancien nom si la connexion échoue."
+    "FlashrNet sous Windows : les autres PC sont trouvés même avec le pare-feu actif, y compris avec un simple câble sans routeur.",
+    "Une règle de votre entreprise bloque FlashrNet ? L'app le dit maintenant, avec la solution.",
+    "Vos propres ISO WinPE démarrent correctement par le réseau."
   ],
   "es": [
-    "FlashrNet también funciona solo con un cable de red entre dos PC, sin router ni internet: así arrancas las ISO de tu carpeta sin conexión.",
-    "La ventana cabe con cualquier escala y en pantallas pequeñas, también la primera vez.",
-    "Los PC con BIOS antigua ya no muestran un nombre antiguo si falla la conexión."
+    "FlashrNet en Windows: ahora encuentra otros PC con el firewall activado, también solo con un cable y sin router.",
+    "¿Una directiva de tu empresa bloquea FlashrNet? La app lo indica ahora, y cómo resolverlo.",
+    "Tus propias ISO de WinPE arrancan bien por la red."
   ],
   "it": [
-    "FlashrNet funziona anche solo con un cavo di rete tra due PC, senza router né internet: così avvii le ISO della tua cartella offline.",
-    "La finestra si adatta a ogni scala e agli schermi piccoli, anche la prima volta.",
-    "I PC con un vecchio BIOS non mostrano più un vecchio nome se la connessione fallisce."
+    "FlashrNet su Windows: ora trova gli altri PC anche con il firewall attivo, anche solo con un cavo e senza router.",
+    "Un criterio aziendale blocca FlashrNet? Ora l'app lo dice, e come risolvere.",
+    "Le tue ISO WinPE ora si avviano bene tramite la rete."
   ]
 }

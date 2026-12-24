@@ -35,35 +35,3 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: ./tools/try_winpe.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
-
-  port:
-    runs-on: windows-2025
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - shell: pwsh
-        run: |
-          cd tools/port; cargo build 2>&1 | Select-Object -Last 1; $exe = "$PWD\target\debug\wc.exe"
-          New-VMSwitch -Name cable -SwitchType Internal | Out-Null
-          Get-NetAdapter | ? Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
-          $i = (Get-NetAdapter Cable).ifIndex
-          netsh interface ipv4 set interface $i dhcpstaticipcoexistence=enabled dadtransmits=0 store=active
-          netsh interface ipv4 add address $i 10.42.0.1 255.255.255.0 store=active
-          New-VM -Name pc -Generation 2 -MemoryStartupBytes 1GB -NoVHD -SwitchName cable | Out-Null
-          Set-VMFirmware pc -EnableSecureBoot Off -FirstBootDevice (Get-VMNetworkAdapter pc)
-          Start-Sleep 5; Get-NetConnectionProfile | ft InterfaceAlias, NetworkCategory
-          function T($what) { "== $what"; Start-VM pc; $p = Start-Process $exe 25 -NoNewWindow -PassThru; $p.WaitForExit(32000) | Out-Null; Stop-VM pc -TurnOff -Force }
-          netsh advfirewall firewall delete rule name=T | Out-Null
-          netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any | Out-Null
-          T "any"
-          netsh advfirewall firewall delete rule name=T | Out-Null
-          netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any remoteip=localsubnet | Out-Null
-          T "localsubnet"
-          netsh advfirewall firewall delete rule name=T | Out-Null
-          netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any | Out-Null
-          T "any again"
-          netsh advfirewall firewall delete rule name=T | Out-Null
-          netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any remoteip=localsubnet | Out-Null
-          T "localsubnet again"
