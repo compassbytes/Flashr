@@ -17,6 +17,7 @@ Start-Process "$dir\flashr-deployer.exe" -ArgumentList prepare -Wait
 check "copied to the PC" (Test-Path "$home2\flashr-deployer.exe")
 $task = Get-ScheduledTask | Where-Object TaskName -match "Flashr"; check "starts with the first sign-in" ($task -and $task.Triggers[0].CimClass.CimClassName -match "Logon")
 (icacls $home2) -join "`n"
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 $task | Start-ScheduledTask
 $end = (Get-Date).AddMinutes(12); $n = 0
 while (-not (Test-Path "$home2\finished") -and (Get-Date) -lt $end) { Start-Sleep 5; if ($n++ -in 0, 2, 6, 14, 30) { shot "run$n" } }

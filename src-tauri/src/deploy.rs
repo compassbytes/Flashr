@@ -161,7 +161,7 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(PathBuf, u64)>) -> Result<(), St
     for e in std::fs::read_dir(dir).map_err(err)? {
         let e = e.map_err(err)?; let t = e.file_type().map_err(err)?;
         if t.is_dir() { walk(&e.path(), base, out)?; }
-        else if t.is_file() { out.push((e.path().strip_prefix(base).map_err(err)?.to_path_buf(), e.metadata().map_err(err)?.len())); }
+        else if t.is_file() && !e.file_name().to_string_lossy().ends_with(".flashr-sha256") { out.push((e.path().strip_prefix(base).map_err(err)?.to_path_buf(), e.metadata().map_err(err)?.len())); }
         if out.len() > 20_000 { return Err("This folder holds too many files.".into()); }
     }
     Ok(())

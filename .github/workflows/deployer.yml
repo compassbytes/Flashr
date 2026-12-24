@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     env:
-      FLASHR_STICK: C:\stick
+      FLASHR_STICK: D:\
       FLASHR_TEXTS: ${{ github.workspace }}\tools\deploy\texts.json
       FLASHR_PICK: 7zip.7zip,VideoLAN.VLC,KeePassXCTeam.KeePassXC,ShareX.ShareX,Microsoft.WindowsTerminal,jqlang.jq,Rufus.Rufus,Microsoft.Sysinternals.ProcessExplorer,Spotify.Spotify
     steps:
@@ -32,4 +32,4 @@ jobs:
       - name: Install
         shell: pwsh
         timeout-minutes: 15
-        run: ./tools/try_deployer.ps1 C:\stick
+        run: ./tools/try_deployer.ps1 D:
