@@ -30,7 +30,7 @@ bu kernelbase!CreateFileW ".echo CALL file; du @rcx; gc"
 bu kernelbase!DeviceIoControl ".echo CALL ioctl; r rcx,rdx,r9; gc"
 g
 '@
-reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\svcwatch.exe" /v Debugger /d "`"$cdb`" -g -G -logo C:\watch.log -cf C:\watch.txt" /f | Out-Null
+reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\svcwatch.exe" /v Debugger /d "`"$cdb`" -G -logo C:\watch.log -cf C:\watch.txt" /f | Out-Null
 sc.exe config MSiSCSI type= own binPath= "C:\Windows\System32\svcwatch.exe -k netsvcs" | Out-Null
 reg add HKLM\SYSTEM\CurrentControlSet\Control /v ServicesPipeTimeout /t REG_DWORD /d 120000 /f | Out-Null
 Start-Job { Start-Service MSiSCSI } | Out-Null; Start-Sleep 25; Get-Process cdb, svcwatch -ErrorAction Ignore | Format-Table Id, Name

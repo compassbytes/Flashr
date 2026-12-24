@@ -222,7 +222,7 @@ fn has_window(exe: &Path) -> bool {
 
 /// Haalt één programma op en zet het klaar in `dir`. Staat deze versie er al, dan blijft het zo.
 pub async fn fetch(dir: &Path, p: &Plan, on: impl FnMut(u64, u64)) -> Result<Pack, String> {
-    let to = dir.join(slug(&p.id)); let mark = to.join("flashr.json"); let key = format!("{} {} {} 1", p.sha, p.args, p.codes);
+    let to = dir.join(slug(&p.id)); let mark = to.join("flashr.json"); let key = format!("{} {} {} 2", p.sha, p.args, p.codes);
     if let Some((k, pack)) = std::fs::read_to_string(&mark).ok().and_then(|t| serde_json::from_str::<(String, Pack)>(&t).ok()) { if k == key && to.join("files").join(&pack.file).is_file() { return Ok(pack); } }
     let _ = std::fs::remove_dir_all(&to); let files = to.join("files"); std::fs::create_dir_all(&files).map_err(err)?;
     let name = file_name(p); let got = if p.unzip { to.join("download.zip") } else { files.join(&name) };
@@ -233,6 +233,12 @@ pub async fn fetch(dir: &Path, p: &Plan, on: impl FnMut(u64, u64)) -> Result<Pac
         let _ = std::fs::remove_file(&got); let first = &p.nested[0];
         // Namen in een zip mogen in hoofdletters verschillen van wat de lijst zegt
         file = find_file(&files, first).ok_or("NO_INSTALLER")?;
+        // Van een Store-pakket in een zip telt alleen het pakket zelf; Windows struikelt over de rest
+        if p.kind == "MSIX" {
+            let base = Path::new(&file).file_name().unwrap_or_default().to_owned(); let keep = to.join(&base);
+            std::fs::rename(files.join(&file), &keep).map_err(err)?; std::fs::remove_dir_all(&files).map_err(err)?; std::fs::create_dir_all(&files).map_err(err)?;
+            std::fs::rename(&keep, files.join(&base)).map_err(err)?; file = base.to_string_lossy().to_string();
+        }
     }
     for e in std::fs::read_dir(&files).map_err(err)?.flatten() { if e.file_name().to_string_lossy().ends_with(".sha256") { let _ = std::fs::remove_file(e.path()); } }
     let mut args = p.args.clone();

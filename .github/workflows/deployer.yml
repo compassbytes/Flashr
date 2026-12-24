@@ -16,11 +16,24 @@ permissions:
 jobs:
   install:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        pick:
+          - 7zip.7zip,VideoLAN.VLC,KeePassXCTeam.KeePassXC,ShareX.ShareX,Microsoft.WindowsTerminal,jqlang.jq,Rufus.Rufus,Microsoft.Sysinternals.ProcessExplorer,Spotify.Spotify
+          - Google.Chrome,Microsoft.Edge,Notion.Notion,Cisco.Webex,HandBrake.HandBrake,BlenderFoundation.Blender,voidtools.Everything,Nextcloud.NextcloudDesktop,KeePassXCTeam.KeePassXC,TeamViewer.TeamViewer,CPUID.CPU-Z,Microsoft.WindowsTerminal,PrismLauncher.PrismLauncher,Rem0o.FanControl,KDE.GCompris,Bambulab.Bambustudio
+          - Mozilla.Firefox,TheDocumentFoundation.LibreOffice,Obsidian.Obsidian,Element.Element,Audacity.Audacity,IrfanSkiljan.IrfanView,Microsoft.PowerToys,Microsoft.OneDrive,AgileBits.1Password,AnyDesk.AnyDesk,Microsoft.VisualStudioCode,Docker.DockerDesktop,Modrinth.ModrinthApp,Guru3D.Afterburner,NewBreedSoftware.TuxPaint,OpenSCAD.OpenSCAD
+          - Brave.Brave,Microsoft.Office,Microsoft.Teams,TeamSpeakSystems.TeamSpeakClient,KDE.Kdenlive,DuongDieuPhap.ImageGlass,ShareX.ShareX,Syncthing.Syncthing,Malwarebytes.Malwarebytes,PuTTY.PuTTY,Git.Git,Valve.Steam,Overwolf.CurseForge,Guru3D.RTSS,BlueJTeam.BlueJ,CNRISTI.MeshLab
+          - Vivaldi.Vivaldi,ONLYOFFICE.DesktopEditors,Zoom.Zoom,VideoLAN.VLC,Meltytech.Shotcut,darktable.darktable,Greenshot.Greenshot,Duplicati.Duplicati,IDRIX.VeraCrypt,WinSCP.WinSCP,GitHub.GitHubDesktop,EpicGames.EpicGamesLauncher,CPUID.HWMonitor,TechPowerUp.ThrottleStop,SonicPi.SonicPi,Wings3D.Wings3D
+          - Opera.Opera,Adobe.Acrobat.Reader.64-bit,SlackTechnologies.Slack,Spotify.Spotify,GIMP.GIMP,Figma.Figma,Flameshot.Flameshot,Proton.ProtonDrive,GnuPG.Gpg4win,mRemoteNG.mRemoteNG,Python.Python.3.13,GOG.Galaxy,TechPowerUp.GPU-Z,GeoGebra.Classic,RProject.R,LibreCAD.LibreCAD
+          - LibreWolf.LibreWolf,SumatraPDF.SumatraPDF,Discord.Discord,PeterPawlowski.foobar2000,dotPDN.PaintDotNet,7zip.7zip,Ditto.Ditto,Mega.MEGASync,Proton.ProtonVPN,WiresharkFoundation.Wireshark,OpenJS.NodeJS.LTS,ElectronicArts.EADesktop,ALCPU.CoreTemp,Anki.Anki,Ultimaker.Cura,Trimble.SketchUp.2027
+          - eloston.ungoogled-chromium,geeksoftwareGmbH.PDF24Creator,OpenWhisperSystems.Signal,clsid2.mpc-hc,KDE.Krita,RARLab.WinRAR,Dropbox.Dropbox,pCloudAG.pCloudDrive,WireGuard.WireGuard,Famatech.AdvancedIPScanner,EclipseAdoptium.Temurin.21.JRE,Ubisoft.Connect,Piriform.Speccy,Stellarium.Stellarium,Prusa3D.PrusaSlicer
+          - TorProject.TorBrowser,Mozilla.Thunderbird,Telegram.TelegramDesktop,OBSProject.OBSStudio,Inkscape.Inkscape,Notepad++.Notepad++,Google.GoogleDrive,Bitwarden.Bitwarden,OpenVPNTechnologies.OpenVPNConnect,REALiX.HWiNFO,Microsoft.PowerShell,Mojang.MinecraftLauncher,LibreHardwareMonitor.LibreHardwareMonitor,MITMediaLab.Scratch.3,SoftFever.OrcaSlicer
     env:
       FLASHR_STICK: 'D:\'
       FLASHR_TEXTS: ${{ github.workspace }}\tools\deploy\texts.json
-      FLASHR_PICK: 7zip.7zip,VideoLAN.VLC,KeePassXCTeam.KeePassXC,ShareX.ShareX,Microsoft.WindowsTerminal,jqlang.jq,Rufus.Rufus,Microsoft.Sysinternals.ProcessExplorer,Spotify.Spotify
+      FLASHR_PICK: ${{ matrix.pick }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -31,5 +44,5 @@ jobs:
         run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml -- fills_a_real_stick --nocapture
       - name: Install
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 32
         run: ./tools/try_deployer.ps1 'D:'

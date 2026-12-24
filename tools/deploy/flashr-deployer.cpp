@@ -153,11 +153,13 @@ static bool good(const Pack &p, DWORD c) {
 
 static bool install(Pack &p, int n) {
   S dir = base + L"packages\\" + p.id, file = dir + L"\\" + p.file; DWORD c; if (!there(file)) { say(p.name + L": the file is missing: " + file); return false; }
+  // Hangs? Then the next tries get less time
+  DWORD max = n > 1 ? 15 : 45;
   for (int busy = 0;; busy++) {
-    if (p.kind == L"MSI") c = run(L"msiexec.exe /i " + quoted(file) + L" " + p.args + L" /l*v " + quoted(home + L"log-" + p.id + L".txt"), dir, false, 60);
+    if (p.kind == L"MSI") c = run(L"msiexec.exe /i " + quoted(file) + L" " + p.args + L" /l*v " + quoted(home + L"log-" + p.id + L".txt"), dir, false, max);
     else if (p.kind == L"MSIX") c = store(file, dir);
     else if (p.kind == L"Portable") c = portable(p, dir);
-    else { HANDLE t = p.user ? plain() : NULL; c = run(quoted(file) + L" " + p.args, dir, false, 60, t); if (t) CloseHandle(t); }
+    else { HANDLE t = p.user ? plain() : NULL; c = run(quoted(file) + L" " + p.args, dir, false, max, t); if (t) CloseHandle(t); }
     // Another installer is still busy: that does not count as a try
     if (c != 1618 || busy > 40) break;
     Sleep(15000);
