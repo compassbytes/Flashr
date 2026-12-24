@@ -1625,7 +1625,7 @@ export function usePwGate(): [(diskId: string, stickName: string) => Promise<boo
 }
 
 /** Catalogus meteen bij de programma's openen. */
-let toApps = true;
+let toApps = false;
 window.addEventListener("flashr-programs", () => { toApps = true; });
 function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () => void; onOwn: () => void }) {
   const w = useW();
