@@ -18,9 +18,10 @@ $say = "up=$up," + ((Get-Process winpeshl, wpeinit, smss, services, wininit, csr
 $f = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -ne 'C' } | ForEach-Object { Get-ChildItem "$($_.Root)OSDCloud\Automate" -Include "Start-OSDCloudGUI.json" -File -Force -Recurse -ErrorAction Ignore })
 $e = if ($f) { (Get-Content $f[0].FullName -Raw | ConvertFrom-Json).OSEdition } else { "none" }
 Start-Sleep 5
+$log = [Uri]::EscapeDataString((Get-Content X:\iso.log -ErrorAction Ignore) -join " | ")
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
-for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,$say"); break } catch { Start-Sleep 2 } }
+for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,$say,log=$log"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
 Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
