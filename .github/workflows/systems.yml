@@ -4,7 +4,7 @@ name: Systems
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/systems.yml, tools/try_app.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
+    paths: [.github/workflows/systems.yml, tools/try_app.mjs, tools/try_scale.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
 
 concurrency:
   group: systems-${{ github.ref }}
@@ -55,6 +55,19 @@ jobs:
           }
           if ($app.HasExited) { "FAIL app closed: $($app.ExitCode)"; $code = 1 } else { "ok   app still runs"; Stop-Process $app -Force }
           exit $code
+      # Windows can make the window for 100% while the screen is at 150%, and a small screen has less room than the app wants
+      - name: Start the app with another screen scale
+        if: always()
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($s in "1", "1.5") {
+            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--force-device-scale-factor=$s"
+            Start-Process src-tauri/target/debug/flashr-app.exe
+            $env:SHOW = 1; node tools/try_scale.mjs $s; if ($LASTEXITCODE) { $bad = 1 }
+            Get-Process flashr-app, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          }
+          exit $bad
       # As on a PC at work: someone without rights is signed in and Flashr starts with a separate administrator account
       - name: Start the app with another administrator account
         shell: pwsh
@@ -74,7 +87,7 @@ jobs:
         if: always()
         with:
           name: screen-${{ matrix.os }}
-          path: screen.png
+          path: "*.png"
 
   package:
     runs-on: ubuntu-22.04
