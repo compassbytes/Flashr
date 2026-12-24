@@ -12,6 +12,9 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RUST: 1.100.1
+
 jobs:
   catalog:
     runs-on: ubuntu-24.04
@@ -46,8 +49,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
       - name: Test the app
         working-directory: src-tauri
         run: |
@@ -67,8 +70,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
-          rustup toolchain install stable --profile minimal --target "$TARGET"
-          rustup default stable
+          rustup toolchain install "$RUST" --profile minimal --target "$TARGET"
+          rustup default "$RUST"
       - name: Check the Windows version
         working-directory: src-tauri
         run: |

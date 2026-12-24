@@ -15,6 +15,8 @@ permissions:
   contents: read
 
 env:
+  # Fixed: with 1.101 the Windows version crashes the moment it starts
+  RUST: 1.100.1
   TARGET: x86_64-pc-windows-gnu
   OUT: src-tauri/target/x86_64-pc-windows-gnu/release
 
@@ -49,8 +51,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y nsis gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
-          rustup toolchain install stable --profile minimal --target "$TARGET"
-          rustup default stable
+          rustup toolchain install "$RUST" --profile minimal --target "$TARGET"
+          rustup default "$RUST"
 
       - run: npm ci
 
@@ -129,6 +131,25 @@ jobs:
           path: dist-release/
           if-no-files-found: error
 
+  # The finished files must really start on Windows before anything is offered
+  start:
+    needs: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: files-windows
+          path: files
+      - run: ./tools/try_start.ps1 "$PWD\files"
+        shell: pwsh
+
   linux:
     # The oldest supported Ubuntu, so the packages also run on older systems.
     runs-on: ubuntu-22.04
@@ -144,8 +165,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm file xdg-utils
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
       - run: npm ci
       - name: Write software store page
         run: python3 tools/build_metainfo.py
@@ -164,7 +185,7 @@ jobs:
 
   # Checksums and version.json, and if asked also a draft release.
   publish:
-    needs: [windows, linux]
+    needs: [windows, start, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
