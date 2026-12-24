@@ -1,0 +1,43 @@
+name: Published app
+# Installs the published version silently, the way a company does it, and starts it: normally and with a separate administrator account.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/published.yml]
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - name: Install and start
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $bad = 0
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "*x64-setup.exe" --dir C:\get
+          $s = (Get-ChildItem C:\get\*.exe).FullName; $s
+          $p = Start-Process $s -ArgumentList "/S" -PassThru -Wait; "setup: $($p.ExitCode)"
+          $exe = "C:\Program Files\Flashr\flashr-app.exe"; (Get-Item $exe).VersionInfo.FileVersion
+          function look($what) {
+            Start-Sleep 20
+            $a = @(Get-Process flashr-app -ErrorAction SilentlyContinue); $w = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match "com.compassbytes.flashr")
+            $a | Format-Table Id, MainWindowTitle, Responding
+            if ($a.Count -eq 1 -and $a[0].MainWindowTitle -and $w.Count) { "ok   $what" } else { "FAIL $what ($($a.Count) running, $($w.Count) screens)"; $script:bad = 1 }
+            Get-Process flashr-app, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          }
+          Start-Process $exe; look "normal start"
+          $pw = "Aa1!" + [guid]::NewGuid(); net user otheradmin $pw /add /y | Out-Null; net localgroup Administrators otheradmin /add | Out-Null
+          $cred = [pscredential]::new("$env:COMPUTERNAME\otheradmin", (ConvertTo-SecureString $pw -AsPlainText -Force))
+          foreach ($i in 1, 2) {
+            Start-Process powershell -Credential $cred -WorkingDirectory C:\get -ArgumentList "-NoProfile -Command Start-Process '$exe' -Verb RunAs"
+            look "other administrator, start $i"
+          }
+          Get-WinEvent -FilterHashtable @{ LogName = "Application"; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | Where-Object Message -match flashr | Format-List TimeCreated, Message
+          exit $bad
