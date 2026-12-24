@@ -10,7 +10,7 @@ if (-not (Get-NetAdapter -Name Cable -ErrorAction SilentlyContinue)) {
 }
 Add-VMNetworkAdapter -ManagementOS -SwitchName cable -Name other
 Get-NetAdapter | Where-Object Name -like "*other*" | Rename-NetAdapter -NewName "Other"
-function Try-Server($what, $between, $want) {
+function Try-Server($what, $between, $want, $said) {
   "== $what"
   $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i)
@@ -18,13 +18,14 @@ function Try-Server($what, $between, $want) {
   $all = $p.StandardOutput.ReadToEndAsync()
   Start-Sleep 14
   if ($between) { & $between }
-  ipconfig /renew Other | Out-Null
+  $r = Start-Process ipconfig "/renew Other" -PassThru -NoNewWindow; $r.WaitForExit(30000) | Out-Null
   $ip = (Get-NetIPAddress -InterfaceAlias Other -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close()
   if (-not $p.WaitForExit(20000)) { $p.Kill() }
   $all.Result -split "`n" | ForEach-Object { "    $_" }
+  if ($said) { Check ($all.Result -match $said) "says $said" }
   Check (("$ip" -like "10.42.0.*") -eq $want) "$what : $ip"
-  ipconfig /release Other | Out-Null
+  Start-Process ipconfig "/release Other" -NoNewWindow; Start-Sleep 3
 }
 Try-Server "firewall as it is" $null $true
 Try-Server "cable out and in" { Disable-NetAdapter Cable -Confirm:$false; Start-Sleep 4; Enable-NetAdapter Cable; Start-Sleep 14 } $true
@@ -34,6 +35,6 @@ foreach ($n in "DomainProfile", "StandardProfile", "PublicProfile") {
 }
 Restart-Service mpssvc -Force -ErrorAction SilentlyContinue; Start-Sleep 3
 Get-NetFirewallProfile -PolicyStore ActiveStore | Format-Table Name, Enabled, DefaultInboundAction, AllowLocalFirewallRules
-Try-Server "own firewall rules not allowed by policy" $null $false
+Try-Server "own firewall rules not allowed by policy" $null $false '"blocked":"Public"'
 Remove-Item HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall -Recurse
 exit $bad
