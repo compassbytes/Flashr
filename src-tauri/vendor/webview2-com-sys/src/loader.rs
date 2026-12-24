@@ -18,7 +18,9 @@ static MODULE: OnceLock<usize> = OnceLock::new();
 
 fn load() -> usize {
     // Portable (map flashr-data naast de exe): daar neerzetten, anders %LOCALAPPDATA%\Flashr
-    let dir = match std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").map(std::path::PathBuf::from).and_then(|p| p.parent().map(|q| q.to_path_buf())) {
+    let dir = match std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").map(std::path::PathBuf::from).and_then(|p| p.parent().map(|q| q.to_path_buf()))
+        // Niet in de map van een andere gebruiker: die zou de dll kunnen vervangen, en wij laden hem als beheerder
+        .filter(|d| d.ends_with("flashr-data")) {
         Some(d) => d.join("webview2"),
         None => std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Flashr").join("webview2"),
     };

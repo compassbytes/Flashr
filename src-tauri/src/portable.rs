@@ -80,6 +80,79 @@ pub fn init() {
         // WebView2 bewaart dan ook localStorage (logboek, taal) in de portable map.
         // SAFETY: draait als eerste in main, voordat er andere threads zijn.
         unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", d.join("webview")) };
+        return;
+    }
+    #[cfg(windows)]
+    if let Some(profile) = session::other_profile() {
+        let d = profile.join(r"AppData\Local\com.compassbytes.flashr");
+        // SAFETY: zie hierboven.
+        if std::fs::create_dir_all(&d).is_ok() { unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", d) }; }
+    }
+}
+
+/// Op een pc van het werk start Flashr vaak met een apart beheeraccount. WebView2 draait zijn schermen dan toch
+/// als de ingelogde gebruiker, en die mag niet in de map van de beheerder: de schermgegevens gaan naar zijn eigen map.
+/// Zie https://github.com/MicrosoftEdge/WebView2Feedback/issues/932
+#[cfg(windows)]
+mod session {
+    use std::ffi::{c_void, OsString};
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
+
+    #[repr(C)]
+    struct Process { session: u32, pid: u32, name: *mut u16, sid: *mut c_void }
+
+    #[link(name = "wtsapi32")]
+    unsafe extern "system" {
+        fn WTSEnumerateProcessesW(server: *mut c_void, reserved: u32, version: u32, list: *mut *mut Process, count: *mut u32) -> i32;
+        fn WTSFreeMemory(p: *mut c_void);
+    }
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn EqualSid(a: *mut c_void, b: *mut c_void) -> i32;
+        fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
+        fn RegGetValueW(root: isize, key: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut u16, size: *mut u32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LocalFree(p: *mut c_void) -> *mut c_void;
+    }
+
+    /// SAFETY: p wijst naar tekst die met een nul eindigt.
+    unsafe fn text(p: *const u16) -> OsString {
+        let n = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+        OsString::from_wide(unsafe { std::slice::from_raw_parts(p, n) })
+    }
+
+    /// Profielmap van de ingelogde gebruiker (eigenaar van het bureaublad), als dat een ander account is dan het onze.
+    pub fn other_profile() -> Option<PathBuf> {
+        let (mut list, mut count) = (std::ptr::null_mut(), 0);
+        // SAFETY: Windows vult list met count regels; die blijven geldig tot WTSFreeMemory.
+        unsafe {
+            if WTSEnumerateProcessesW(std::ptr::null_mut(), 0, 1, &mut list, &mut count) == 0 || list.is_null() { return None; }
+            let found = owner(std::slice::from_raw_parts(list, count as usize));
+            WTSFreeMemory(list as *mut c_void);
+            found
+        }
+    }
+
+    unsafe fn owner(all: &[Process]) -> Option<PathBuf> {
+        let me = all.iter().find(|p| p.pid == std::process::id() && !p.sid.is_null())?;
+        let shell = ["explorer.exe", "sihost.exe"].iter().find_map(|n| {
+            all.iter().find(|p| p.session == me.session && !p.sid.is_null() && !p.name.is_null() && unsafe { text(p.name) }.eq_ignore_ascii_case(n))
+        })?;
+        if unsafe { EqualSid(me.sid, shell.sid) } != 0 { return None; }
+        let mut sid = std::ptr::null_mut();
+        if unsafe { ConvertSidToStringSidW(shell.sid, &mut sid) } == 0 { return None; }
+        let key = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{}", unsafe { text(sid) }.to_string_lossy());
+        unsafe { LocalFree(sid as *mut c_void) };
+        let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let mut path = [0u16; 1024];
+        let mut size = std::mem::size_of_val(&path) as u32;
+        const HKLM: isize = 0x8000_0002u32 as i32 as isize;
+        const TEXT: u32 = 0x2; // RRF_RT_REG_SZ: %SystemDrive% wordt ingevuld
+        if unsafe { RegGetValueW(HKLM, w(&key).as_ptr(), w("ProfileImagePath").as_ptr(), TEXT, std::ptr::null_mut(), path.as_mut_ptr(), &mut size) } != 0 { return None; }
+        Some(PathBuf::from(unsafe { text(path.as_ptr()) })).filter(|p| p.is_dir())
     }
 }
 

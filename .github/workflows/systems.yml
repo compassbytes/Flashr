@@ -55,6 +55,28 @@ jobs:
           }
           if ($app.HasExited) { "FAIL app closed: $($app.ExitCode)"; $code = 1 } else { "ok   app still runs"; Stop-Process $app -Force }
           exit $code
+      # As on a PC at work: someone without rights is signed in and Flashr starts with a separate administrator account
+      - name: Start the app with another administrator account
+        shell: pwsh
+        run: |
+          $pw = "Aa1!" + [guid]::NewGuid(); net user otheradmin $pw /add /y | Out-Null; net localgroup Administrators otheradmin /add | Out-Null
+          $cred = [pscredential]::new("$env:COMPUTERNAME\otheradmin", (ConvertTo-SecureString $pw -AsPlainText -Force))
+          New-Item -ItemType Directory C:\other | Out-Null
+          Copy-Item src-tauri/target/debug/flashr-app.exe C:\other\new.exe
+          Invoke-WebRequest https://github.com/compassbytes/Flashr/releases/download/v0.2.14/Flashr_0.2.14_x64-setup.exe -OutFile setup.exe
+          Start-Process ./setup.exe /S -Wait
+          $exe = @{ new = "C:\other\new.exe"; old = (Get-ChildItem "C:\Program Files\Flashr\*.exe" | Where-Object Name -notmatch unins | Select-Object -First 1).FullName }; $exe
+          whoami; Get-Process explorer, sihost -IncludeUserName -ErrorAction SilentlyContinue | Format-Table Name, SessionId, UserName
+          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Format-List EnableLUA, ConsentPromptBehaviorAdmin, FilterAdministratorToken
+          foreach ($n in "new", "old") {
+            "=== $n"
+            Start-Process powershell -Credential $cred -WorkingDirectory C:\other -ArgumentList "-NoProfile -Command Start-Process '$($exe[$n])' -Verb RunAs"
+            Start-Sleep 25
+            $name = [IO.Path]::GetFileNameWithoutExtension($exe[$n])
+            Get-Process $name, msedgewebview2 -IncludeUserName -ErrorAction SilentlyContinue | Format-Table Name, Id, SessionId, UserName, MainWindowTitle
+            Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { if ($_.CommandLine -match '--user-data-dir="?([^"]+?)"? --') { $matches[1] } } | Sort-Object -Unique
+            Get-Process $name, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
