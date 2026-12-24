@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - netboot-image/embed.ipxe
+      - src-tauri/netboot/embed.ipxe
       - netboot-image/ipxe-config/**
       - .github/workflows/ipxe.yml
 
@@ -30,7 +30,7 @@ jobs:
       - name: Build
         run: |
           mkdir out
-          make -C /tmp/ipxe/src -j"$(nproc)" bin/undionly.kpxe bin/ipxe.lkrn EMBED="$PWD/netboot-image/embed.ipxe" > /tmp/make.log 2>&1 || { tail -40 /tmp/make.log; exit 1; }
+          make -C /tmp/ipxe/src -j"$(nproc)" bin/undionly.kpxe bin/ipxe.lkrn EMBED="$PWD/src-tauri/netboot/embed.ipxe" > /tmp/make.log 2>&1 || { tail -40 /tmp/make.log; exit 1; }
           cp /tmp/ipxe/src/bin/undionly.kpxe /tmp/ipxe/src/bin/ipxe.lkrn out/
           sha256sum out/*
       # Also in the log, to copy it without a download
