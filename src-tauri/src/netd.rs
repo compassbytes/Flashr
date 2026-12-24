@@ -850,9 +850,11 @@ fn firewall(s: &Srv, on: bool) {
     #[cfg(windows)]
     {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-        let _ = ps("foreach ($n in 'FlashrNet','FlashrNet SMB','Flashr netboot','Flashr netboot SMB') { netsh advfirewall firewall delete rule name=$n | Out-Null }");
+        let _ = ps("foreach ($n in 'FlashrNet','FlashrNet SMB','FlashrNet DHCP','Flashr netboot','Flashr netboot SMB') { netsh advfirewall firewall delete rule name=$n | Out-Null }");
         if on {
             let r = ps(&format!("netsh advfirewall firewall add rule name='FlashrNet' dir=in action=allow program='{exe}' enable=yes profile=any remoteip=localsubnet | Out-Null"));
+            // Een pc die net start heeft nog geen adres (0.0.0.0) en hoort dus niet bij "localsubnet"
+            let _ = ps(&format!("netsh advfirewall firewall add rule name='FlashrNet DHCP' dir=in action=allow program='{exe}' protocol=UDP localport=67 enable=yes profile=any | Out-Null"));
             if s.cfg.items.iter().any(|i| i.windows) { let _ = ps("netsh advfirewall firewall add rule name='FlashrNet SMB' dir=in action=allow protocol=TCP localport=445 profile=any remoteip=localsubnet | Out-Null"); }
             if r.is_ok() { s.log("Firewall: Flashr allowed (removed again when you stop)"); }
         }

@@ -1,11 +1,42 @@
 name: Cable
+
+# FlashrNet between network cards on Windows, with the firewall on and without a router
 on:
+  workflow_dispatch:
   push:
-    paths: [.github/workflows/cable.yml]
+    paths: [.github/workflows/cable.yml, tools/try_cable.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs]
+
+concurrency:
+  group: cable-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --locked
+        working-directory: src-tauri
+      - shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/try_cable.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
+      - if: always()
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./tools/try_winpe.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
+
+  port:
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -24,12 +55,15 @@ jobs:
           Set-VMFirmware pc -EnableSecureBoot Off -FirstBootDevice (Get-VMNetworkAdapter pc)
           Start-Sleep 5; Get-NetConnectionProfile | ft InterfaceAlias, NetworkCategory
           function T($what) { "== $what"; Start-VM pc; $p = Start-Process $exe 25 -NoNewWindow -PassThru; $p.WaitForExit(32000) | Out-Null; Stop-VM pc -TurnOff -Force }
+          netsh advfirewall firewall delete rule name=T | Out-Null
+          netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any | Out-Null
+          T "any"
+          netsh advfirewall firewall delete rule name=T | Out-Null
           netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any remoteip=localsubnet | Out-Null
           T "localsubnet"
           netsh advfirewall firewall delete rule name=T | Out-Null
           netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any | Out-Null
-          T "any remote"
-          netsh advfirewall firewall add rule name=U dir=in action=allow protocol=UDP localport=67 enable=yes profile=any | Out-Null
-          T "and port 67"
-          Set-NetFirewallProfile -All -Enabled False
-          T "firewall off"
+          T "any again"
+          netsh advfirewall firewall delete rule name=T | Out-Null
+          netsh advfirewall firewall add rule name=T dir=in action=allow program="$exe" enable=yes profile=any remoteip=localsubnet | Out-Null
+          T "localsubnet again"
