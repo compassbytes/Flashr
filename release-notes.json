@@ -1,32 +1,32 @@
 {
   "en": [
-    "Your own WinPE or Windows ISO stays connected as a DVD drive over the network until that PC restarts, just like a USB stick. OSDCloud settings are found too.",
-    "FlashrNet on Windows: other PCs are found with the firewall on, also with only a cable. Does a policy block it? Then the app says so.",
-    "The server PC no longer goes to sleep while FlashrNet runs, and your own Windows ISOs install over the network."
+    "New in the catalog: Windows Applications. Answer Windows' questions in advance and pick from 719 programs. Flashr-Deployer installs them after Windows.",
+    "Add your own installers and existing packages too. If a program fails, Flashr tries again and carries on with the rest.",
+    "The catalog shows the real logos and has a livelier banner. No Windows on the stick yet? Flashr downloads it for you."
   ],
   "nl": [
-    "Je eigen WinPE- of Windows-ISO blijft via het netwerk als dvd-station gekoppeld tot die pc herstart, net als een USB-stick. Ook OSDCloud-instellingen werken.",
-    "FlashrNet op Windows: andere pc's worden gevonden met de firewall aan, ook met alleen een kabel. Houdt beleid het tegen, dan zegt de app dat.",
-    "De server-pc valt niet meer in slaap zolang FlashrNet draait, en je eigen Windows-ISO's installeren via het netwerk."
+    "Nieuw in de catalogus: Windows Applications. Beantwoord de vragen van Windows vooraf en kies uit 719 programma's. Flashr-Deployer zet ze erop.",
+    "Ook eigen installers en bestaande pakketten kunnen mee. Mislukt een programma, dan probeert Flashr het opnieuw en gaat het door met de rest.",
+    "De catalogus toont de echte logo's en heeft een levendigere banner. Nog geen Windows op de stick? Flashr downloadt het voor je."
   ],
   "de": [
-    "Eigene WinPE- oder Windows-ISOs bleiben über das Netzwerk als DVD-Laufwerk verbunden, bis der PC neu startet, wie ein USB-Stick. Auch für OSDCloud.",
-    "FlashrNet unter Windows: Andere PCs werden auch mit Firewall gefunden, auch nur mit Kabel. Blockiert eine Richtlinie, sagt die App das.",
-    "Der Server-PC geht nicht mehr in den Ruhezustand, solange FlashrNet läuft, und eigene Windows-ISOs lassen sich über das Netzwerk installieren."
+    "Neu im Katalog: Windows Applications. Beantworte die Fragen von Windows vorab und wähle aus 719 Programmen. Flashr-Deployer installiert sie.",
+    "Auch eigene Installer und Pakete gehen mit. Schlägt ein Programm fehl, versucht Flashr es erneut und macht mit dem Rest weiter.",
+    "Der Katalog zeigt die echten Logos und ein lebendigeres Banner. Noch kein Windows auf dem Stick? Flashr lädt es für dich."
   ],
   "fr": [
-    "Votre ISO WinPE ou Windows reste connectée comme lecteur DVD par le réseau jusqu'au redémarrage du PC, comme une clé USB. OSDCloud compris.",
-    "FlashrNet sous Windows : les autres PC sont trouvés avec le pare-feu actif, même avec un simple câble. Si une règle bloque, l'app le dit.",
-    "Le PC serveur ne se met plus en veille tant que FlashrNet tourne, et vos propres ISO Windows s'installent par le réseau."
+    "Nouveau : Windows Applications. Répondez d'avance aux questions de Windows et choisissez parmi 719 programmes. Flashr-Deployer les installe.",
+    "Vos propres installateurs et paquets aussi. Si un programme échoue, Flashr réessaie puis continue avec le reste.",
+    "Le catalogue montre les vrais logos et une bannière plus vivante. Pas de Windows sur la clé ? Flashr le télécharge."
   ],
   "es": [
-    "Tu ISO de WinPE o Windows sigue conectada como unidad de DVD por la red hasta que ese PC se reinicia, como un USB. También con OSDCloud.",
-    "FlashrNet en Windows: encuentra otros PC con el firewall activado, también solo con un cable. Si una directiva lo bloquea, la app lo dice.",
-    "El PC servidor ya no entra en suspensión mientras FlashrNet funciona, y tus propias ISO de Windows se instalan por la red."
+    "Nuevo: Windows Applications. Responde antes a las preguntas de Windows y elige entre 719 programas. Flashr-Deployer los instala.",
+    "También tus propios instaladores y paquetes. Si un programa falla, Flashr lo reintenta y sigue con el resto.",
+    "El catálogo muestra los logotipos reales y un banner más vivo. ¿Sin Windows en la memoria? Flashr lo descarga."
   ],
   "it": [
-    "La tua ISO WinPE o Windows resta collegata come unità DVD via rete finché quel PC non si riavvia, come una chiavetta USB. Anche con OSDCloud.",
-    "FlashrNet su Windows: trova gli altri PC con il firewall attivo, anche solo con un cavo. Se un criterio lo blocca, l'app lo dice.",
-    "Il PC server non va più in sospensione mentre FlashrNet è attivo, e le tue ISO di Windows si installano via rete."
+    "Novità: Windows Applications. Rispondi prima alle domande di Windows e scegli tra 719 programmi. Flashr-Deployer li installa.",
+    "Anche i tuoi installer e pacchetti. Se un programma non riesce, Flashr riprova e continua con il resto.",
+    "Il catalogo mostra i loghi veri e un banner più vivace. Niente Windows sulla chiavetta? Flashr lo scarica."
   ]
 }
