@@ -27,6 +27,7 @@ Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.in
 reg load HKLM\pe "$w\mount\Windows\System32\config\SYSTEM" | Out-Null
 reg query HKLM\pe\ControlSet001\Services\iScsiPrt /s; reg query HKLM\pe\ControlSet001\Enum\ROOT /s /f iscsi; reg query HKLM\pe\ControlSet001\Services\MSiSCSI
 Get-ChildItem "$w\mount\Windows\System32\newdev.dll", "$w\mount\Windows\System32\setupapi.dll", "$w\mount\Windows\INF\iscsi.inf" -ErrorAction Ignore | ForEach-Object FullName
+Get-Content "$w\mount\Windows\INF\iscsi.inf" | ForEach-Object { "inf: $_" }
 [gc]::Collect(); reg unload HKLM\pe | Out-Null
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
 '{ "OSEdition": "Pro" }' | Set-Content "$m\OSDCloud\Automate\Start-OSDCloudGUI.json"

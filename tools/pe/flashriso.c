@@ -48,24 +48,41 @@ static void device(void) {
   }
   SetupDiDestroyDeviceInfoList(l);
   if (have) return;
-  static const WCHAR hw[] = L"Root\\iSCSIPrt\0"; DWORD e = 0;
+  /* The installer of Windows waits forever here, so this writes down itself what it would have: device, driver and settings. */
+  static const WCHAR hw[] = L"Root\\iSCSIPrt\0"; DWORD e = 0, zero = 0; WCHAR id[300] = L"";
+  static const struct { const WCHAR *name; DWORD v; } set[] = {
+    { L"MaxTransferLength", 262144 }, { L"MaxBurstLength", 262144 }, { L"FirstBurstLength", 65536 }, { L"MaxRecvDataSegmentLength", 65536 },
+    { L"MaxPendingRequests", 255 }, { L"MaxConnectionRetries", 0xffffffff }, { L"MaxRequestHoldTime", 60 }, { L"LinkDownTime", 15 }, { L"DelayBetweenReconnect", 5 },
+    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", 10 },
+    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", 60 } };
   l = SetupDiCreateDeviceInfoList(&scsi, NULL); d.cbSize = sizeof d;
   if (!SetupDiCreateDeviceInfoW(l, L"iSCSIPrt", &scsi, L"Microsoft iSCSI Initiator", NULL, DICD_GENERATE_ID, &d)) e = GetLastError();
   if (!e && !SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_HARDWAREID, (const BYTE *)hw, sizeof hw)) e = GetLastError();
-  if (!e && !SetupDiCallClassInstaller(DIF_REGISTERDEVICE, l, &d)) e = GetLastError();
-  printf("made %lx\n", e);
-  WCHAR inf[MAX_PATH]; GetWindowsDirectoryW(inf, 200); wcscat(inf, L"\\INF\\iscsi.inf");
-  HMODULE m = LoadLibraryW(L"newdev.dll"); BOOL again = 0;
-  BOOL (WINAPI *up)(HWND, const WCHAR *, const WCHAR *, DWORD, BOOL *) = m ? (void *)GetProcAddress(m, "UpdateDriverForPlugAndPlayDevicesW") : NULL;
-  if (up) { SetLastError(0); BOOL ok = up(NULL, L"Root\\iSCSIPrt", inf, 1, &again); printf("driver %d %lx\n", ok, GetLastError()); if (ok) return; }
-  else printf("no newdev\n");
-  fflush(stdout); printf("drvload %d\n", system("drvload %SystemRoot%\\INF\\iscsi.inf"));
+  if (!e && !SetupDiRegisterDeviceInfo(l, &d, 0, NULL, NULL, NULL)) e = GetLastError();
+  printf("made %lx\n", e); if (e) return;
+  HKEY k = SetupDiCreateDevRegKeyW(l, &d, DICS_FLAG_GLOBAL, 0, DIREG_DRV, NULL, NULL), q;
+  if (k == INVALID_HANDLE_VALUE) printf("key %lx\n", GetLastError());
+  else {
+    if (!RegCreateKeyExW(k, L"Parameters", 0, NULL, 0, KEY_WRITE, NULL, &q, NULL)) { for (unsigned i = 0; i < sizeof set / sizeof *set; i++) RegSetValueExW(q, set[i].name, 0, REG_DWORD, (const BYTE *)&set[i].v, 4); RegCloseKey(q); }
+    RegCloseKey(k);
+  }
+  if (!SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_SERVICE, (const BYTE *)L"iScsiPrt", 18)) printf("service %lx\n", GetLastError());
+  if (!SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_CONFIGFLAGS, (const BYTE *)&zero, 4)) printf("flags %lx\n", GetLastError());
+  SetupDiGetDeviceInstanceIdW(l, &d, id, 300, NULL); DEVINST n; ULONG st = 0, pr = 0;
+  CONFIGRET r = CM_Locate_DevNodeW(&n, id, CM_LOCATE_DEVNODE_NORMAL); printf("start %ls %lu", id, r);
+  printf(" setup %lu", CM_Setup_DevNode(n, CM_SETUP_DEVNODE_RESET)); printf(" again %lu", CM_Setup_DevNode(n, CM_SETUP_DEVNODE_READY));
+  printf(" look %lu", CM_Reenumerate_DevNode(n, CM_REENUMERATE_SYNCHRONOUS));
+  r = CM_Get_DevNode_Status(&st, &pr, n, 0); printf(" cr %lu status %lx problem %lu\n", r, st, pr);
 }
+
+/* Never keeps the start of the PC waiting: the server has another way to hand over the files. */
+static DWORD WINAPI enough(void *x) { (void)x; Sleep(60000); printf("too long\n"); ExitProcess(9); }
 
 int main(int c, char **v) {
   if (c < 4) return 2;
   WCHAR name[512]; int i;
   setvbuf(stdout, NULL, _IONBF, 0);
+  CreateThread(NULL, 0, enough, NULL, 0, NULL);
   if (!instance(name, 512)) device();
   for (i = 0; !instance(name, 512); i++) { if (i == 10) return 3; Sleep(500); }
   printf("driver %ls\n", name);
