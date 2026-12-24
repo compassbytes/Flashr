@@ -93,6 +93,19 @@ static void device(void) {
 /* Never keeps the start of the PC waiting: the server has another way to hand over the files. */
 static DWORD WINAPI enough(void *x) { (void)x; Sleep(150000); printf("too long\n"); ExitProcess(9); }
 
+/* The request with which the driver asks the service for help */
+static DWORD WINAPI serve(void *x) {
+  (void)x; static UCHAR in[0x10840]; DWORD n = 0; GUID g = { 0x2accfe60, 0xc130, 0x11d2, { 0xb0, 0x82, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b } };
+  HDEVINFO l = SetupDiGetClassDevsW(&g, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE); SP_DEVICE_INTERFACE_DATA d = { sizeof d };
+  for (int i = 0; SetupDiEnumDeviceInterfaces(l, NULL, &g, i, &d); i++) {
+    static BYTE b[2000]; SP_DEVICE_INTERFACE_DETAIL_DATA_W *t = (void *)b; t->cbSize = sizeof *t; if (!SetupDiGetDeviceInterfaceDetailW(l, &d, t, sizeof b, NULL, NULL)) continue;
+    WCHAR u[600]; wcsncpy(u, t->DevicePath, 599); u[599] = 0; CharUpperW(u); if (!wcsstr(u, L"ISCSIPRT")) continue;
+    HANDLE f = CreateFileW(t->DevicePath, GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL); printf("port %ls %lu\n", t->DevicePath, f == INVALID_HANDLE_VALUE ? GetLastError() : 0);
+    BOOL ok = DeviceIoControl(f, 0x4d038, in, sizeof in, in, sizeof in, &n, NULL); printf("request %d error %lu size %lu:", ok, GetLastError(), n); for (DWORD k = 0; k < n && k < 160; k++) printf(" %02x", in[k]); printf("\n");
+  }
+  return 0;
+}
+
 int main(int c, char **v) {
   if (c < 4) return 2;
   WCHAR name[512]; int i;
@@ -106,8 +119,13 @@ int main(int c, char **v) {
   ULONG was = GetTickCount(); HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
   printf("ready %lu ms\n", GetTickCount() - was);
   unsigned a, b, d, f; if (sscanf(v[1], "%u.%u.%u.%u", &a, &b, &d, &f) != 4) return 2;
-  static const ULONGLONG sec[] = { 1, 0, 0x21, 1 };
+  static const ULONGLONG sec[] = { 1, 0, 1, 1 };
   for (i = 0; i < 4; i++) {
+    /* What the Windows service does when it starts: name of this PC, then a zero, then a request that stays open */
+    if (i == 1) { static WCHAR me[224]; ULONG z = 0, st[4] = {0}, m = sizeof st; wcscpy(me + 1, L"iqn.1991-05.com.microsoft:winpe"); me[0] = 446;
+      e = WmiExecuteMethodW(h, name, 92, sizeof me, me, &m, st); printf("name %lu %lx size %lu\n", e, st[0], m);
+      m = sizeof st; e = WmiExecuteMethodW(h, name, 71, 4, &z, &m, st); printf("zero %lu %lx size %lu\n", e, st[0], m); }
+    if (i == 2) CreateThread(NULL, 0, serve, NULL, 0, NULL), Sleep(1500);
     static Login l; Result r = {0}; ULONG n = sizeof r; WCHAR tx[224];
     memset(&l, 0, sizeof l);
     l.port = 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1; l.security = sec[i];
