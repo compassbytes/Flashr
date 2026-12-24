@@ -1,3 +1,4 @@
+import { logoOf } from "./logos";
 import { BootScreen, bootIcon, type BootEntry } from "./BootScreen";
 import { addFlashy, type FlashyHandle, type Mood } from "./flashy3d";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -15,14 +16,14 @@ import lookDark from "./assets/bootmenu/look-dark.webp";
 import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
-import { LookBar, ProgramsPage, WizSetup, helperTexts, useLook, useSetup, useW } from "./WinApps";
+import { ProgramsPage, WizSetup, helperTexts, useSetup, useW } from "./WinApps";
 import * as api from "./api";
 import { Select } from "./Select";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
 
-type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "programs" | "about" | "log";
+type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "about" | "log";
 const BUILD_STEPS = ["engine", "prepare", "theme", "downloads", "custom", "finish"] as const;
 const BUILD_LABEL: Record<string, keyof Strings> = { engine: "bEngine", prepare: "bPrepare", theme: "bTheme", downloads: "bDownloads", custom: "bCustom", finish: "bFinish" };
 
@@ -69,14 +70,12 @@ export default function App() {
   return <MainApp />;
 }
 
-const ProgramsBtn = ({ active, onClick }: { active: boolean; onClick: () => void }) => <NavBtn icon="monitor" label={useW().nav} active={active} onClick={onClick} />;
 
 function MainApp() {
   const [page, setPage] = useState<Page>("home");
-  const look = useLook();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   useEffect(() => { api.getCatalog().then(setCatalog); }, []);
-  useEffect(() => { const f = () => { setProfile(null); go(look.tab ? "catalog" : "programs"); }; window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); });
+  useEffect(() => { const f = () => { setProfile(null); go("catalog"); }; window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); });
   // Start altijd licht; donker geldt alleen voor deze sessie.
   const [dark, setDark] = useState(false);
   useEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; }, [dark]);
@@ -168,10 +167,9 @@ function MainApp() {
           <NavBtn icon="home" label={t.navHome} active={page === "home"} onClick={() => go("home")} />
           <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} onClick={() => go("wizard")} />
           <NavBtn icon="store" label={t.navStore} active={page === "catalog"} onClick={() => go("catalog")} />
-          {!look.tab && <ProgramsBtn active={page === "programs"} onClick={() => go("programs")} />}
+          <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
           <NavBtn icon="save" label="Backup" active={page === "backup"} onClick={() => go("backup")} />
           <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} onClick={() => go("repair")} />
-          <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
           <span className="dock-fill" />
           <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
           <NavBtn icon="info" dot={!!waiting} label={waiting ? `${t.navAbout} · ${fill(t.spNew, { v: waiting.version })}` : t.navAbout} active={page === "about"} onClick={() => go("about")} />
@@ -197,7 +195,6 @@ function MainApp() {
             {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} />}
             {page === "backup" && <FilesText lang={lang}><BackupPage /></FilesText>}
             {page === "log" && <LogPage />}
-            {page === "programs" && <ProgramsPage />}
             {page === "netboot" && catalog && <NetbootPage catalog={catalog} />}
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
             {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
@@ -236,7 +233,6 @@ function DemoFrame({ children, note }: { children: React.ReactNode; note: string
       {intro
         ? <StickSplash onDone={() => setIntro(false)} />
         : <div className="window" style={{ transform: `scale(${scale})` }}>{children}</div>}
-      <LookBar />
       <p className="desktop-note">{note}</p>
     </div>
   );
@@ -1580,6 +1576,8 @@ const COLLECTIONS = [
 ] as const;
 
 function AppIcon({ item, size = 54 }: { item: Item; size?: number }) {
+  const logo = logoOf(item.id);
+  if (logo) return <span className="app-icon logo" style={{ width: size, height: size }}><img src={logo} alt="" draggable={false} /></span>;
   return <span className="app-icon" style={{ width: size, height: size, background: item.color ?? tint(item.id), fontSize: size * 0.36 }}>{initials(item.name)}</span>;
 }
 
@@ -1630,7 +1628,7 @@ export function usePwGate(): [(diskId: string, stickName: string) => Promise<boo
 let toApps = true;
 window.addEventListener("flashr-programs", () => { toApps = true; });
 function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () => void; onOwn: () => void }) {
-  const look = useLook(); const w = useW();
+  const w = useW();
   const t = useT(); const gb = useGb();
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -1652,7 +1650,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [open, setOpen] = useState<Item | null>(null);
   const [rm, setRm] = useState<{ item: Item; phase: "ask" | "busy" | "error"; step: number; err?: string } | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: "ok" | "rm" } | null>(null);
-  const [src, setSrc] = useState<"official" | "community" | "programs">(look.tab && toApps ? "programs" : "official");
+  const [src, setSrc] = useState<"official" | "community" | "programs">(toApps ? "programs" : "official");
   useEffect(() => { toApps = false; const f = () => setSrc("programs"); window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); }, []);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 4500); return () => clearTimeout(id); }, [toast]);
   const stickName = target === LIB ? t.libChip : sticks?.find((x) => x.id === target)?.name ?? "";
@@ -1827,8 +1825,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     <div className="store-head">
       <h1>{t.storeTitle}</h1>
       <div className="seg">
-        <button className={src === "official" ? "on" : ""} onClick={() => setSrc("official")}>{look.tab ? w.catT : t.cOfficial}</button>
-        {look.tab && <button className={src === "programs" ? "on" : ""} onClick={() => setSrc("programs")}>{w.tabT}</button>}
+        <button className={src === "official" ? "on" : ""} onClick={() => setSrc("official")}>{w.catT}</button>
+        <button className={src === "programs" ? "on" : ""} onClick={() => setSrc("programs")}>{w.tabT}</button>
         <button className={src === "community" ? "on" : ""} onClick={() => setSrc("community")}>{t.cCommunity}</button>
       </div>
       <div className="head-right">
@@ -1876,7 +1874,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       </div>
     </div>, document.querySelector(".body") ?? document.body);
   const winUi = win && target && <WinDialog item={win} target={target} stick={stickName} onClose={() => { if (queuedIds().has(win.id) || (catJob?.state === "busy" && catJob.ids.includes(win.id))) openWatch([win.id]); setWin(null); }} />;
-  if (src === "programs" && look.tab) return <div className="page store">{head}<ProgramsPage inside /></div>;
+  if (src === "programs") return <div className="page store">{head}<ProgramsPage /></div>;
   if (src === "community") return <div className="page store">{head}<div className="card prose com-later"><span className="action-icon big"><Icon name="users" /></span><h2>{t.comLater}</h2><p className="muted">{t.comLaterSub}</p></div></div>;
 
   return (

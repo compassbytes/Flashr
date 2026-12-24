@@ -17,5 +17,8 @@ These files are included in the repository:
 | Microsoft WebView2 loader 1.0.3800.47 | `src-tauri/vendor/webview2-com-sys/x64/WebView2Loader.dll` | BSD-style license (`licenses/WebView2-BSD.txt`); binary from the WebView2 SDK, signed by Microsoft | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
 | Sora font | `src/assets/brand/Sora.ttf` | SIL OFL 1.1 (`licenses/Sora-OFL.txt`) | https://github.com/sora-xor/sora-font |
 | Inter font, also converted for GRUB | `src/assets/bootmenu/inter-*.woff2`, `src-tauri/theme/*/inter-*.pf2` | SIL OFL 1.1 (`licenses/Inter-OFL.txt`) | https://github.com/rsms/inter |
+| Logos of programs and systems | `src/assets/logos/` | selfh.st/icons (CC BY 4.0), gilbarbara/logos and Simple Icons (CC0 1.0), Devicon and vscode-icons (MIT); scaled down, some in one color | https://selfh.st/icons, https://github.com/gilbarbara/logos, https://simpleicons.org, https://devicon.dev, https://github.com/vscode-icons/vscode-icons |
+
+The logos belong to their owners and are only used to show which program or system is meant.
 
 Downloaded when you use them, not included: Ventoy (GPL-3.0-or-later), and the systems, tools and drivers in the catalog. Those fall under the terms of their makers.

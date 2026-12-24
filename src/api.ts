@@ -217,13 +217,15 @@ export async function winLanguages(product: string): Promise<WinLangs> {
   return invoke("win_languages", { product });
 }
 /** Downloadt de Windows-ISO van Microsoft naar de cache; geeft het pad terug. */
+const demoWinIso: Record<string, string[]> = {};
 export async function ownFiles(diskId: string): Promise<string[]> {
-  if (isDemo) return diskId === "3" ? ["Win11_25H2_Dutch_x64.iso"] : [];
+  if (isDemo) return [...(diskId === "3" ? ["Win11_25H2_Dutch_x64.iso"] : []), ...(demoWinIso[diskId] ?? [])];
   return invoke("own_files", { diskId });
 }
 export async function winDownload(diskId: string, product: string, session: string, sku: string, onP: (p: number) => void, toLibrary = false): Promise<string> {
   if (isDemo) { demoStop.delete("catalog"); for (let i = 1; i <= 20; i++) { await sleep(250); if (demoStop.has("catalog")) throw new Error("Stopped by you."); onP(i / 20); }
     if (toLibrary) { const file = product === "win11" ? "Win11_26H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; demoLibrary.push({ id: product, file, path: file, sizeBytes: 7_800_000_000 }); }
+    else (demoWinIso[diskId] ??= []).push(product === "win11" ? "Win11_25H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso");
     return product === "win11" ? "Win11_25H2_Dutch_x64.iso" : "Win10_22H2_Dutch_x64.iso"; }
   const un = await listen<{ done: number; total: number }>("win-progress", (e) => onP(e.payload.done / Math.max(1, e.payload.total)));
   try { return await invoke("win_download", { diskId, product, session, sku, toLibrary, job: "catalog" }); } finally { un(); }
