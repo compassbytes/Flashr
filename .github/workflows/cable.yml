@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: ["none", "0x80", "0x8f"]
+        try: ["none", "0xe0"]
     env:
       FLASHR_TRY: ${{ matrix.try }}
     steps:
@@ -34,7 +34,11 @@ jobs:
       - run: npm run build
       - shell: pwsh
         run: |
-          $j = Start-Job { choco install windows-adk windows-adk-winpe -y --no-progress 2>&1 | Select-Object -Last 8 }
+          $j = Start-Job {
+            foreach ($x in @("2120254", "OptionId.DeploymentTools"), @("2120253", "OptionId.WindowsPreinstallationEnvironment")) {
+              Invoke-WebRequest "https://go.microsoft.com/fwlink/?linkid=$($x[0])" -OutFile "$env:TEMP\$($x[0]).exe"; (Get-Item "$env:TEMP\$($x[0]).exe").VersionInfo.ProductVersion
+              (Start-Process "$env:TEMP\$($x[0]).exe" -ArgumentList "/quiet /norestart /features $($x[1])" -Wait -PassThru).ExitCode
+            } }
           cargo build --locked --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE) { exit 1 }
           Receive-Job $j -Wait; exit 0
       - shell: pwsh
