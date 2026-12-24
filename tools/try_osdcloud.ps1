@@ -19,6 +19,7 @@ $e = if ($f) { (Get-Content $f[0].FullName -Raw | ConvertFrom-Json).OSEdition } 
 $s = Test-Path X:\OSDCloud\Config\Scripts\a.ps1
 for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/edition=$e,script=$s"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
+Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
 '{ "OSEdition": "Pro" }' | Set-Content "$m\OSDCloud\Automate\Start-OSDCloudGUI.json"
 '1' | Set-Content "$m\OSDCloud\Config\Scripts\a.ps1"
