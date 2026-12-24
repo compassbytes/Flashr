@@ -39,7 +39,6 @@ cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/pill*.png $R/lib/fla
 gunzip -c $N/grubmenu.efi.gz > $R/lib/flashr/grub/grubmenu.efi
 grep -obUa FLASHRMENUDISK__ $R/lib/flashr/grub/grubmenu.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/roomoff
 mkdir -p $R/srv/www; cp $N/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot
-sed -i 's/\r*$/\r/' $R/lib/flashr/flashr.cmd
 chmod +x $R/init $R/lib/flashr/*.sh $R/srv/www/cgi-bin/*
 # ISO
 I=$W/iso; rm -rf $I; mkdir -p $I/boot/grub

@@ -356,7 +356,8 @@ pub fn hook(srv: &str, port: u16, n: usize) -> String { format!("sanhook --drive
 /// Opdrachten voor WinPE: wachten tot de ISO er is en zijn schijfletter in %ISO% zetten. Alleen een schijf waar niet op te schrijven is
 /// telt mee: in de pc kan ook een stick met dezelfde bestanden zitten.
 pub fn find_cmd() -> &'static str {
-    "set ISO=\nset n=0\n:look\n\
+    // Pas met het netwerk aan verschijnt de schijf
+    "wpeutil InitializeNetwork >nul 2>&1\nset ISO=\nset n=0\n:look\n\
 for %%d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if not defined ISO if exist %%d:\\sources\\boot.wim (md %%d:\\flashr.tmp >nul 2>&1 && rd %%d:\\flashr.tmp || set ISO=%%d:)\n\
 if defined ISO goto found\nset /a n+=1\nif %n% GEQ 20 goto found\nping -n 2 127.0.0.1 >nul\ngoto look\n:found\n"
 }

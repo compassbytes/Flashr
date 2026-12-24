@@ -1,11 +1,19 @@
 //! Kleine webserver voor de stick-server. Anders dan BusyBox httpd houdt hij verbindingen open (keep-alive):
 //! de HTTP-driver van UEFI hergebruikt altijd dezelfde verbinding en GRUB liep daar op vast.
 //! Gebruik: flashr-httpd <poort> <map>. Bestanden met HEAD en Range, plus scripts in /cgi-bin/.
+//! Op dezelfde poort zijn de ISO's in <map>/f ook een dvd-station (iSCSI) voor WinPE en Windows Setup, tot die pc herstart.
+//! flashr-httpd winpe <boot.wim> geeft de winpeshl.ini voor een eigen WinPE, flashr-httpd find de opdrachten om de schijf te zoeken.
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
 use std::time::Duration;
+
+#[path = "../src-tauri/src/iscsi.rs"]
+#[allow(dead_code)]
+mod iscsi;
+#[path = "../src-tauri/src/wim.rs"]
+mod wim;
 
 fn decode(p: &str) -> Option<String> {
     let (b, mut o, mut i) = (p.as_bytes(), Vec::new(), 0);
@@ -63,6 +71,13 @@ fn client(mut c: TcpStream, root: &str) -> std::io::Result<()> {
     c.set_read_timeout(Some(Duration::from_secs(300)))?;
     c.set_write_timeout(Some(Duration::from_secs(300)))?;
     let peer = c.peer_addr()?;
+    let mut one = [0u8];
+    if c.peek(&mut one)? == 1 && iscsi::is_login(one[0]) {
+        let at = |n: usize| format!("{root}/f/{n}.iso");
+        return iscsi::serve(&mut c, &|n| std::fs::metadata(at(n)).ok().map(|m| iscsi::Disc { path: at(n), size: m.len() }),
+            &|| (1..).take_while(|n| std::fs::metadata(at(*n)).is_ok()).collect(), &mut |_, _| {},
+            &|n, on| if on { let _ = writeln!(std::io::stderr(), "[{}]:{}: url:/f/{n}.iso", peer.ip(), peer.port()); });
+    }
     let mut r = BufReader::new(c.try_clone()?);
     loop {
         let (mut first, mut rng, mut close) = (String::new(), None, false);
@@ -93,6 +108,15 @@ fn client(mut c: TcpStream, root: &str) -> std::io::Result<()> {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
+    match a[1].as_str() {
+        "find" => return print!("{}", iscsi::find_cmd()),
+        "winpe" => {
+            let own = File::open(&a[2]).ok().and_then(|f| { let n = f.metadata().ok()?.len(); wim::Wim::open(f, vec![(0, n)]) }).and_then(|mut w| w.file("Windows/System32/winpeshl.ini").ok());
+            let Some(own) = own else { std::process::exit(1) };
+            return print!("{}", wim::shell_with(own.as_deref(), "flashr.cmd"));
+        }
+        _ => {}
+    }
     let l = TcpListener::bind(format!("0.0.0.0:{}", a[1])).expect("port in use");
     for c in l.incoming().flatten() {
         let root = a[2].clone();

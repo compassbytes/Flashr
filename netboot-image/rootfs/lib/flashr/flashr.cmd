@@ -5,6 +5,9 @@ echo.
 echo   Flashr - Windows network install
 echo   Connecting to the Flashr server @SRV@ ...
 wpeinit
+@FIND@
+if defined ISO if exist %ISO%\setup.exe goto go
+set ISO=Z:
 set n=0
 :retry
 net use Z: \\@SRV@\win@N@ flashr /user:flashr >nul 2>&1 && goto go
@@ -14,7 +17,7 @@ ping -n 3 127.0.0.1 >nul
 goto retry
 :go
 echo   Connected. Starting Windows Setup...
-Z:\setup.exe
+%ISO%\setup.exe
 exit
 :fail
 echo.

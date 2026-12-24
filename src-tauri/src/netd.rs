@@ -768,7 +768,13 @@ fn linux_boot(ix: &IsoIdx, path: &str, srv: &str, n: usize) -> Option<Boot> {
     let u = format!("http://{srv}/m/{n}"); let iso = format!("http://{srv}/f/{n}.iso");
     let strip = |s: &str, pre: &str| s.split(' ').filter(|w| !w.starts_with(pre)).collect::<Vec<_>>().join(" ");
     let (args, sure) = if ix.has("casper") { (format!("boot=casper ip=dhcp url={iso}{}", strip(&args, "boot=casper")), true) }
-        else if ix.has("live/filesystem.squashfs") { (format!("boot=live fetch={u}/live/filesystem.squashfs{}", strip(&args, "boot=live")), true) }
+        else if ix.has("live/filesystem.squashfs") { 
+            // Past de hele ISO ongeveer net zo goed in het geheugen, dan die: zo blijft alles wat erop staat beschikbaar, net als op een stick
+            let size = |p: &str| ix.ext(p).map(|e| e.iter().map(|x| x.1).sum::<u64>()).unwrap_or(0);
+            let rest = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX).saturating_sub(size("live/filesystem.squashfs"));
+            let from = if rest < 512 << 20 { iso } else { format!("{u}/live/filesystem.squashfs") };
+            (format!("boot=live fetch={from}{}", strip(&args, "boot=live")), true)
+        }
         else if ix.has("arch") || ix.has("sysresccd") {
             let d = if ix.has("sysresccd") { "sysresccd" } else { "arch" };
             (format!("archisobasedir={d} archiso_http_srv={u}/ ip=dhcp{}", strip(&args, "archisobasedir=")), true)

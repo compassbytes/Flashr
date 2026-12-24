@@ -21,6 +21,6 @@ Use Ubuntu 24.04 as root, with an empty work folder:
 - If the network has a router, it only adds the boot information. Without a router it hands out addresses in 10.42.0.x.
 - PCs get the graphical menu (GRUB) in the style of the stick. On UEFI the whole menu travels inside GRUB (`grub/build.sh`), so GRUB never touches the network card. The choice goes back to iPXE through an EFI variable (`cgi-bin/after`). If it fails on a PC, that PC gets a safe screen mode, then the text menu (`cgi-bin/first`).
 - The server screen is drawn by `screen.rs` in the theme of the stick (`ventoy/theme/flashr/netboot/server.png`), with letters from `tools/build_screen_font.py`. Without a usable screen it falls back to plain text.
-- Files are served by dnsmasq and a small web server (`httpd.rs`). It keeps connections open, which the HTTP driver of UEFI needs. Windows Setup reads its files from a temporary read-only share.
+- Files are served by dnsmasq and a small web server (`httpd.rs`). It keeps connections open, which the HTTP driver of UEFI needs. The same port also offers every ISO as a read-only DVD drive (iSCSI, `src-tauri/src/iscsi.rs`): WinPE and Windows Setup keep that drive until the PC restarts. A temporary read-only share is the fallback for Windows Setup.
 
 Kernel options for testing: `flashr.debug` opens a shell on the second console, `flashr.testdhcp` acts as a router.

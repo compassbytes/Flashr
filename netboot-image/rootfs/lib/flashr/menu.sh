@@ -66,7 +66,10 @@ build_menu() {
     U=http://$SRV/m/$N; ISO=http://$SRV/f/$N.iso
     if [ -n "$k" ]; then
       if [ -d $m/casper ]; then kind=linux; args="boot=casper ip=dhcp url=$ISO$(echo "$args" | sed 's/ boot=casper//g')"
-      elif [ -f $m/live/filesystem.squashfs ]; then kind=linux; args="boot=live fetch=$U/live/filesystem.squashfs$(echo "$args" | sed 's/ boot=live//g')"
+      elif [ -f $m/live/filesystem.squashfs ]; then kind=linux
+        # Is de rest van de ISO klein, dan de hele ISO: zo blijft alles wat erop staat beschikbaar
+        x=$U/live/filesystem.squashfs; [ $(($(stat -L -c %s "$f") - $(stat -c %s $m/live/filesystem.squashfs))) -ge 536870912 ] || x=$ISO
+        args="boot=live fetch=$x$(echo "$args" | sed 's/ boot=live//g')"
       elif [ -d $m/arch ] || [ -d $m/sysresccd ]; then
         d=arch; [ -d $m/sysresccd ] && d=sysresccd
         kind=linux; args="archisobasedir=$d archiso_http_srv=$U/ ip=dhcp$(echo "$args" | sed "s/ archisobasedir=[^ ]*//g")"
@@ -101,9 +104,10 @@ boot_lines() {
     echo "sanboot --no-describe http://\${srv}/f/$n.iso || goto failed"
   elif [ "$kind" = windows ]; then
     . /srv/www/win/$n/paths
+    # De hele ISO als dvd-station; WinPE neemt dat over en houdt het tot de herstart
+    echo "sanhook --drive 0xe0 iscsi:\${srv}::80::iqn.2025-12.com.compassbytes.flashr:iso$n ||"
     echo "kernel http://\${srv}/wimboot gui || goto failed"
-    echo "initrd --name winpeshl.ini http://\${srv}/win/$n/winpeshl.ini || goto failed"
-    echo "initrd --name flashr.cmd http://\${srv}/win/$n/flashr.cmd || goto failed"
+    for x in winpeshl.ini flashr.cmd; do [ ! -f /srv/www/win/$n/$x ] || echo "initrd --name $x http://\${srv}/win/$n/$x || goto failed"; done
     echo "initrd --name BCD http://\${srv}/m/$n$BCD || goto failed"
     echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI || goto failed"
     echo "initrd --name boot.wim http://\${srv}/m/$n$WIM || goto failed"
@@ -207,18 +211,25 @@ mount_iso() {
     umount $2 2>/dev/null; mount -o ro,loop -t udf "$1" $2 2>/dev/null || mount -o ro,loop -t iso9660 "$1" $2 2>/dev/null
   fi
 }
+win_cmd() { sed -e 's/\r$//' -e '/@FIND@/r /run/find.cmd' -e '/@FIND@/d' -e "s/@N@/$2/g" /lib/flashr/$1 | sed 's/$/\r/'; }
 ifind() { find "$1" -maxdepth 4 -ipath "$1/$2" 2>/dev/null | head -n 1; }
-# Windows-installatie: wimboot start boot.wim; flashr.cmd koppelt de ISO als netwerkmap en start setup.
+# Windows en WinPE: wimboot start boot.wim, met de ISO als dvd-station. flashr.cmd start daarna setup (reserve: de ISO als netwerkmap).
 win_setup() {
   n=$1; m=$2
   WIM=$(ifind $m sources/boot.wim); [ -n "$WIM" ] || return 1
-  SETUP=$(ifind $m setup.exe); [ -n "$SETUP" ] || return 1
+  SETUP=$(ifind $m setup.exe)
   BCD=$(ifind $m boot/bcd); [ -n "$BCD" ] || BCD=$(ifind $m efi/microsoft/boot/bcd)
   SDI=$(ifind $m boot/boot.sdi); [ -n "$BCD" ] && [ -n "$SDI" ] || return 1
   d=/srv/www/win/$n; mkdir -p $d
   echo "WIM=${WIM#$m}; BCD=${BCD#$m}; SDI=${SDI#$m}" > $d/paths
+  flashr-httpd find > /run/find.cmd
+  if [ -z "$SETUP" ]; then # eigen WinPE: alleen wachten op de schijf, daarna doet hij wat hij altijd doet
+    flashr-httpd winpe "$WIM" > $d/winpeshl.ini || { rm $d/winpeshl.ini; echo "iso $n: boot.wim could not be read" >> /run/flashr.log; return 0; }
+    win_cmd winpe.cmd $n > $d/flashr.cmd
+    return 0
+  fi
   printf '[LaunchApps]\r\n"%%SYSTEMROOT%%\\System32\\cmd.exe", "/c %%SYSTEMROOT%%\\System32\\flashr.cmd"\r\n' > $d/winpeshl.ini
-  sed "s/@N@/$n/g" /lib/flashr/flashr.cmd > $d/flashr.cmd
+  win_cmd flashr.cmd $n > $d/flashr.cmd
   # ksmbd (kernel 6.8) wil schrijfrechten op de mount om bestanden te openen: overlay op tmpfs,
   # de share zelf blijft alleen-lezen.
   modprobe -q overlay; o=/run/ov/$n; mkdir -p $o/u $o/w /srv/smb/$n
