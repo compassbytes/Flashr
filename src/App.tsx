@@ -15,13 +15,14 @@ import lookDark from "./assets/bootmenu/look-dark.webp";
 import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
+import { ProgramsPage, WizSetup, useSetup, useW } from "./WinApps";
 import * as api from "./api";
 import { Select } from "./Select";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
 
-type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "about" | "log";
+type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "programs" | "about" | "log";
 const BUILD_STEPS = ["engine", "prepare", "theme", "downloads", "custom", "finish"] as const;
 const BUILD_LABEL: Record<string, keyof Strings> = { engine: "bEngine", prepare: "bPrepare", theme: "bTheme", downloads: "bDownloads", custom: "bCustom", finish: "bFinish" };
 
@@ -35,7 +36,7 @@ const setOffline = (v: boolean) => { try { localStorage.setItem("flashr-offline"
 const offline = () => { try { return localStorage.getItem("flashr-offline") === "1"; } catch { return false; } };
 
 const T = createContext<Strings>(STRINGS.en);
-const useT = () => useContext(T);
+export const useT = () => useContext(T);
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 export const useGb = () => { const t = useT(); return (b: number) => b > 0 && b < 107_374_182 ? Math.max(1, Math.round(b / 1_048_576)) + " MB" : (b / 1_073_741_824).toLocaleString(t.locale, { maximumFractionDigits: 1 }) + " GB"; };
 const summary = (t: Strings, i: Item) => t.sum[i.id] ?? i.summary;
@@ -68,10 +69,13 @@ export default function App() {
   return <MainApp />;
 }
 
+const ProgramsBtn = ({ active, onClick }: { active: boolean; onClick: () => void }) => <NavBtn icon="monitor" label={useW().nav} active={active} onClick={onClick} />;
+
 function MainApp() {
   const [page, setPage] = useState<Page>("home");
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   useEffect(() => { api.getCatalog().then(setCatalog); }, []);
+  useEffect(() => { const f = () => { setProfile(null); go("programs"); }; window.addEventListener("flashr-programs", f); return () => window.removeEventListener("flashr-programs", f); });
   // Start altijd licht; donker geldt alleen voor deze sessie.
   const [dark, setDark] = useState(false);
   useEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; }, [dark]);
@@ -163,11 +167,12 @@ function MainApp() {
           <NavBtn icon="home" label={t.navHome} active={page === "home"} onClick={() => go("home")} />
           <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} onClick={() => go("wizard")} />
           <NavBtn icon="store" label={t.navStore} active={page === "catalog"} onClick={() => go("catalog")} />
+          <ProgramsBtn active={page === "programs"} onClick={() => go("programs")} />
           <NavBtn icon="save" label="Backup" active={page === "backup"} onClick={() => go("backup")} />
           <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} onClick={() => go("repair")} />
           <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
-          <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
           <span className="dock-fill" />
+          <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
           <NavBtn icon="info" dot={!!waiting} label={waiting ? `${t.navAbout} · ${fill(t.spNew, { v: waiting.version })}` : t.navAbout} active={page === "about"} onClick={() => go("about")} />
           <div className="lang-wrap">
             <button className={"nav-btn lang-btn" + (langOpen ? " open" : "")} onClick={() => setLangOpen(!langOpen)}>
@@ -191,6 +196,7 @@ function MainApp() {
             {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} />}
             {page === "backup" && <FilesText lang={lang}><BackupPage /></FilesText>}
             {page === "log" && <LogPage />}
+            {page === "programs" && <ProgramsPage />}
             {page === "netboot" && catalog && <NetbootPage catalog={catalog} />}
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
             {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
@@ -525,6 +531,11 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
     else api.pickIsos().then((r) => { if (r.length) setCustom((c) => [...new Set([...c, ...r])]); });
   };
   const chosen = catalog.items.filter((i) => selected.has(i.id));
+  // Windows op maat: alleen als er een Windows 10 of 11 bij zit
+  const { win: winSet, useWin } = useSetup();
+  const hasWin = Object.keys(winPicks).length > 0 || custom.some((c) => api.winIso(baseName(c)));
+  const winBad = hasWin && useWin ? api.winCheck(winSet) : null;
+  const winSetup = hasWin && useWin && !api.winSame(api.winTrim(winSet), api.WIN_EMPTY) ? api.winTrim(winSet) : undefined;
   // Ruimtebewaker in de wizard: OS'en + tools + eigen bestanden tegen de kleinste gekozen stick
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;
@@ -538,9 +549,9 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   const canNext = [
     many ? multi.length >= 2 : !!disk,
     true,
+    !winBad,
     true,
-    true,
-    fits && !fatBlock && (!wipes || confirmWipe) && (chosen.length > 0 || custom.length > 0 || fresh),
+    !winBad && fits && !fatBlock && (!wipes || confirmWipe) && (chosen.length > 0 || custom.length > 0 || fresh),
     false,
   ][step];
 
@@ -580,7 +591,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       try {
         // Windows haalt de app zelf op tijdens de downloadstap, in de volgorde van het stappenplan
         await api.startBuild(
-          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, job: "wizard" },
+          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, winSetup, job: "wizard" },
           (p) => { setProgress((old) => ({ ...old, [p.step]: p })); track(p); },
         );
         api.addLog({ stick: disk.name, action: mode === "update" ? "add" : "make", detail, bytes: totalBytes });
@@ -609,7 +620,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       setCopies((c) => ({ ...c, [d.id]: { p: 0, state: "running", msg: t.sWaiting } }));
       delete meter.current[d.id];
       await api.startBuild(
-        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, job: "wizard" },
+        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, winSetup, job: "wizard" },
         (p) => {
           if (d.id === targets[0].id) setProgress((old) => ({ ...old, [p.step]: p }));
           // Bytes op de stick: catalogus-downloads, daarna eigen bestanden en Windows
@@ -755,6 +766,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
                 <button className="btn ghost" onClick={() => api.openLink(t.winUrl)}>{t.getWin}</button>
               </div>
             </div>
+            {hasWin && <WizSetup />}
           </>
         )}
 
@@ -773,6 +785,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
               <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${fs.toUpperCase()} · ${gpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
               <Row k={t.rDownloads} v={chosen.length ? chosen.map((i) => i.name).join(", ") : t.none} />
               <Row k={t.rOwn} v={custom.length ? custom.map(baseName).join(", ") : t.none} />
+              {winSetup && <Row k={t.wsTitle} v={winSummary(t, winSetup)} />}
               {!fits && <p className="warn">{t.tooBig}</p>}
               {fatBlock && <p className="warn">{t.fatBig}</p>}
             </div>
@@ -1227,7 +1240,7 @@ function SpaceBar({ disk, mine, pending = 0, compact }: { disk: UsbDisk; mine: n
 
 /* ---------- Flashy, de mascotte: het Flashr-stickje met oogjes, armpjes en beentjes (tekening in flashy3d.ts) ---------- */
 const mascotOn = () => { try { return localStorage.getItem("flashr-mascot") !== "0"; } catch { return true; } };
-const FY_STILL = import.meta.glob("./assets/flashy/*.webp", { eager: true, import: "default" }) as Record<string, string>;
+export const FY_STILL = import.meta.glob("./assets/flashy/*.webp", { eager: true, import: "default" }) as Record<string, string>;
 function Flashy({ mood = "happy", size = 120 }: { mood?: Mood; size?: number }) {
   const cv = useRef<HTMLCanvasElement>(null), fy = useRef<FlashyHandle | null>(null);
   const [still, setStill] = useState(false);
@@ -1459,7 +1472,7 @@ function Dashboard({ log, day, setDay }: { log: api.LogEntry[]; day: number | nu
 }
 
 /* Klein "Wat is dit?"-knopje: alleen uitleg als je erom vraagt */
-function Help({ text }: { text: string }) {
+export function Help({ text }: { text: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -2346,6 +2359,46 @@ function Persistence({ disk, done }: { disk: UsbDisk; done: (msg: string) => voi
     </div>)}
     {err && <ErrorNote err={err} />}
     <p className="muted small">{t.psTip}</p>
+  </>;
+}
+
+/** Foutcode van Windows op maat in de taal van de app. */
+export const winErr = (t: ReturnType<typeof useT>, m: string) => ({ WIN_USER: t.wsErrUser, WIN_PC: t.wsErrPc, WIN_SAME: t.wsErrSame } as Record<string, string>)[m] ?? m;
+
+const WIN_DURING = ["privacy", "skipWifi", "noEncryption"] as const;
+const WIN_AFTER = ["noAds", "fewerApps", "showExt", "dark", "taskbarLeft", "classicMenu", "noFastStart"] as const;
+const winLabel = (t: ReturnType<typeof useT>) => ({ privacy: t.wsPrivacy, skipWifi: t.wsWifi, noEncryption: t.wsCrypt, noAds: t.wsAds, fewerApps: t.wsApps, showExt: t.wsExt, dark: t.wsDark, taskbarLeft: t.wsLeft, classicMenu: t.wsMenu, noFastStart: t.wsFast });
+export const winSummary = (t: ReturnType<typeof useT>, w: api.WinSettings) => [w.user, w.pc, w.region, w.edition && (w.edition === "pro" ? "Pro" : "Home"),
+  ...[...WIN_DURING, ...WIN_AFTER].filter((k) => w[k]).map((k) => winLabel(t)[k])].filter(Boolean).join(" · ");
+
+/** Velden van Windows op maat, gebruikt in het stickprofiel en bij een nieuwe stick. */
+export function WinFields({ s, set, busy }: { s: api.WinSettings; set: (p: Partial<api.WinSettings>) => void; busy?: boolean }) {
+  const t = useT();
+  const regions = new Intl.DisplayNames([t.locale], { type: "region" });
+  const langs = new Intl.DisplayNames([t.locale], { type: "language" });
+  // Alles behalve de namen: die weet alleen de gebruiker
+  const quick = () => {
+    const region = [navigator.language, t.locale].find((r) => api.WIN_REGIONS.includes(r)) ?? "";
+    set({ region: s.region || region, privacy: true, skipWifi: true, noAds: true, fewerApps: true, showExt: true });
+  };
+  return <>
+    <div className="ws-quick"><button className="btn" disabled={busy} onClick={quick}><Icon name="check" /> {t.wsQuick}</button><span className="muted small">{t.wsQuickSub}</span></div>
+    <div className="ws-grid">
+      <label><span className="small strong">{t.wsUser}</span><input className="text-in" value={s.user} maxLength={20} placeholder={t.wsAsk} disabled={busy} onChange={(e) => set({ user: e.target.value })} /></label>
+      <label><span className="small strong">{t.wsPc}</span><input className="text-in" value={s.pc} maxLength={15} placeholder={t.wsAuto} disabled={busy} onChange={(e) => set({ pc: e.target.value })} /></label>
+      <label><span className="small strong">{t.wsRegion}</span><select className="text-in" value={s.region} disabled={busy} onChange={(e) => set({ region: e.target.value })}>
+        <option value="">{t.wsAsk}</option>
+        {api.WIN_REGIONS.map((r) => <option key={r} value={r}>{regions.of(r.slice(3))} ({langs.of(r.slice(0, 2))})</option>)}
+      </select></label>
+      <label><span className="small strong">{t.wsEdition} <Help text={t.wsEdHelp} /></span><select className="text-in" value={s.edition} disabled={busy} onChange={(e) => set({ edition: e.target.value as api.WinSettings["edition"] })}>
+        <option value="">{t.wsAsk}</option><option value="home">Home</option><option value="pro">Pro</option>
+      </select></label>
+    </div>
+    {([[t.wsDuring, WIN_DURING], [t.wsAfter, WIN_AFTER]] as const).map(([title, keys]) => <div key={title} className="ws-group">
+      <span className="small strong">{title}</span>
+      <div className="ws-checks">{keys.map((k) => <label key={k} className="check"><input type="checkbox" checked={s[k] && !(k === "skipWifi" && !s.user.trim())} disabled={busy || (k === "skipWifi" && !s.user.trim())} onChange={(e) => set({ [k]: e.target.checked })} /><span>{winLabel(t)[k]}</span></label>)}</div>
+    </div>)}
+    {s.user.trim() && <p className="muted small">{t.wsPw}</p>}
   </>;
 }
 
@@ -3427,7 +3480,7 @@ function LogPage() {
   const [sure, setSure] = useState(false);
   const [openRes, setOpenRes] = useState<HealthRes | null>(null);
   useEffect(() => { if (!sure) return; const id = setTimeout(() => setSure(false), 4000); return () => clearTimeout(id); }, [sure]);
-  const icon: Record<string, string> = { make: "usb", add: "plus", remove: "eraser", update: "refresh", clone: "copy", wipe: "eraser", files: "plus", check: "shield", password: "lock", persistence: "save", netserver: "share" };
+  const icon: Record<string, string> = { make: "usb", add: "plus", remove: "eraser", update: "refresh", clone: "copy", wipe: "eraser", files: "plus", check: "shield", password: "lock", persistence: "save", netserver: "share", winsetup: "windows" };
   // Filteren op dag, soort, stick en tekst
   const [day, setDay] = useState<number | null>(null);
   const [kind, setKind] = useState("all");
@@ -3436,7 +3489,7 @@ function LogPage() {
   const [openAt, setOpenAt] = useState<number | null>(null);
   const [note, setNote] = useState("");
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(""), 5000); return () => clearTimeout(id); }, [note]);
-  const KINDS: Record<string, string[]> = { sticks: ["make", "clone", "wipe"], apps: ["add", "remove", "update", "files"], tools: ["check", "password", "persistence", "netserver"] };
+  const KINDS: Record<string, string[]> = { sticks: ["make", "clone", "wipe"], apps: ["add", "remove", "update", "files"], tools: ["check", "password", "persistence", "netserver", "winsetup"] };
   const act = (e: api.LogEntry) => (t.logAct as Record<string, string>)[e.action] ?? e.action;
   const when = (e: api.LogEntry) => new Date(e.at).toLocaleString(t.locale, { dateStyle: "medium", timeStyle: "short" });
   const needle = q.trim().toLowerCase();

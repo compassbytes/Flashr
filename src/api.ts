@@ -21,7 +21,7 @@ export type SpeedResult = { writeMbps: number; readMbps: number; dataOk: boolean
 export type Progress = { disk?: string; step: string; state: "running" | "done" | "skipped" | "error"; progress: number; message: string };
 export type BuildRequest = {
   diskId: string; itemIds: string[]; customIsos: string[]; mode: "fresh" | "keep" | "update"; gpt: boolean; secureBoot: boolean;
-  filesystem: "exfat" | "ntfs" | "fat32"; reserveMb: number; cloneFrom?: string; useLibrary?: boolean; windows?: { product: string; session: string; sku: string; label: string }[]; fromDir?: string; extraDir?: string; bootStyle?: BootStyle;
+  filesystem: "exfat" | "ntfs" | "fat32"; reserveMb: number; cloneFrom?: string; useLibrary?: boolean; windows?: { product: string; session: string; sku: string; label: string }[]; fromDir?: string; extraDir?: string; bootStyle?: BootStyle; winSetup?: WinSettings;
   /** Naam van de taak, voor de knop Annuleren. */
   job: Job;
 };
@@ -71,6 +71,36 @@ export async function persistList(diskId: string): Promise<PersistInfo[]> {
 export async function persistSet(diskId: string, id: string, gb: number): Promise<void> {
   if (isDemo) { await sleep(gb ? 1400 : 300); const p = demoPersist.find((x) => x.id === id); if (p) p.gb = gb; return; }
   return invoke("persist_set", { diskId, id, gb });
+}
+/** Windows op maat: antwoorden die de Windows-installatie vooraf krijgt. */
+export type WinSettings = { user: string; pc: string; region: string; privacy: boolean; noEncryption: boolean; edition: "" | "home" | "pro"; skipWifi: boolean; noAds: boolean; fewerApps: boolean; showExt: boolean; dark: boolean; taskbarLeft: boolean; classicMenu: boolean; noFastStart: boolean };
+export type WinSetup = { settings: WinSettings; isos: string[] };
+export const WIN_EMPTY: WinSettings = { user: "", pc: "", region: "", privacy: false, noEncryption: false, edition: "", skipWifi: false, noAds: false, fewerApps: false, showExt: false, dark: false, taskbarLeft: false, classicMenu: false, noFastStart: false };
+export const WIN_REGIONS = ["nl-NL", "nl-BE", "fr-BE", "de-DE", "de-AT", "de-CH", "fr-FR", "es-ES", "it-IT", "en-GB", "en-IE", "en-US"];
+const WIN_KEYS = Object.keys(WIN_EMPTY) as (keyof WinSettings)[];
+export const winSame = (a: WinSettings, b: WinSettings) => WIN_KEYS.every((k) => a[k] === b[k]);
+export const winTrim = (s: WinSettings): WinSettings => ({ ...s, user: s.user.trim(), pc: s.pc.trim(), skipWifi: s.skipWifi && !!s.user.trim() });
+/** Zelfde regel als supported() in unattend.rs. */
+export function winIso(file: string) {
+  const p = file.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return /\.iso$/i.test(file) && /^win(dows)?1[01]/.test(p) && !/arm64|x32|x86|32bit/.test(p);
+}
+/** Zelfde regels als validate() in unattend.rs, zodat de wizard het meteen laat zien. */
+export function winCheck(raw: WinSettings): string | null {
+  const { user, pc } = winTrim(raw);
+  const taken = ["administrator", "administrateur", "administrador", "guest", "gast", "defaultaccount", "wdagutilityaccount", "helpassistant", "krbtgt", "local", "none", "system", "defaultuser0", "public"];
+  if (user && (/[\x00-\x1f\x7f-\x9f"/\\[\]:;|=,+*?<>@%&$^'`]/.test(user) || user.endsWith(".") || user.length > 20 || taken.includes(user.toLowerCase()))) return "WIN_USER";
+  if (pc && (!/^[a-z0-9-]{1,15}$/i.test(pc) || /^-|-$|^\d+$/.test(pc))) return "WIN_PC";
+  return pc && pc.toLowerCase() === user.toLowerCase() ? "WIN_SAME" : null;
+}
+const demoSetup: Record<string, WinSettings> = {};
+export async function winsetupGet(diskId: string): Promise<WinSetup> {
+  if (isDemo) { await sleep(150); return { settings: { ...(demoSetup[diskId] ?? WIN_EMPTY) }, isos: ["Win11_25H2_Dutch_x64.iso"] }; }
+  return invoke("winsetup_get", { diskId });
+}
+export async function winsetupSet(diskId: string, settings: WinSettings): Promise<void> {
+  if (isDemo) { await sleep(500); demoSetup[diskId] = { ...settings }; return; }
+  return invoke("winsetup_set", { diskId, settings });
 }
 export type NetStatus = { ready: boolean; on: boolean; version: string | null; latest: string | null; sizeBytes: number };
 const demoNet: Record<string, { ready: boolean; on: boolean }> = {};
@@ -400,7 +430,7 @@ export async function checkPassword(diskId: string, password: string): Promise<b
 }
 
 /* Logboek: wat er op welke stick is gezet, bewaard op deze pc. */
-export type LogEntry = { at: number; stick: string; action: "make" | "add" | "remove" | "update" | "clone" | "wipe" | "files" | "check" | "password" | "persistence" | "netserver"; detail: string; bytes?: number; health?: unknown };
+export type LogEntry = { at: number; stick: string; action: "make" | "add" | "remove" | "update" | "clone" | "wipe" | "files" | "check" | "password" | "persistence" | "netserver" | "winsetup"; detail: string; bytes?: number; health?: unknown };
 export function readLog(): LogEntry[] {
   try {
     const raw = localStorage.getItem("flashr-log");
