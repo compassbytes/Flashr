@@ -1,5 +1,6 @@
 /* Connects an ISO of the FlashrNet server as a DVD drive in WinPE. WinPE has the iSCSI driver but not the program for it,
    so this asks the driver itself. Usage: flashriso <address> <port> <name> */
+#include <winsock2.h>
 #include <windows.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
@@ -24,6 +25,16 @@ ULONG WINAPI WmiExecuteMethodW(HANDLE, const WCHAR *, ULONG, ULONG, void *, ULON
 
 static GUID ops = { 0xea4d82bf, 0x29da, 0x4e12, { 0x80, 0x0a, 0xe5, 0x43, 0x79, 0x64, 0x46, 0x2c } };
 static GUID hba = { 0x58515bf3, 0x2f59, 0x4f37, { 0xb7, 0x4f, 0x85, 0xae, 0xec, 0x65, 0x2a, 0xd6 } };
+
+/* Try-out: can this PC reach the server at all? */
+static void reach(const char *ip, int port) {
+  WSADATA w; WSAStartup(0x202, &w); ULONG t = GetTickCount();
+  for (int i = 0; i < 20; i++) {
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a = { AF_INET, htons(port) }; a.sin_addr.s_addr = inet_addr(ip);
+    int r = connect(s, (struct sockaddr *)&a, sizeof a), e = r ? WSAGetLastError() : 0; closesocket(s);
+    printf("tcp %d: %d after %lu ms\n", i, e, GetTickCount() - t); if (!r) return; Sleep(500);
+  }
+}
 
 static int instance(WCHAR *name, int max) {
   static UCHAR buf[65536]; HANDLE h; ULONG n = sizeof buf, e = WmiOpenBlock(&hba, 1, &h);
@@ -85,6 +96,7 @@ int main(int c, char **v) {
   if (c > 4) way = v[4];
   setvbuf(stdout, NULL, _IONBF, 0);
   CreateThread(NULL, 0, enough, NULL, 0, NULL);
+  reach(v[1], atoi(v[2]));
   if (!instance(name, 512)) device();
   for (i = 0; !instance(name, 512); i++) { if (i == 10) return 3; Sleep(500); }
   printf("driver %ls\n", name);
