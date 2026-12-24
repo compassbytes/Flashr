@@ -35,7 +35,7 @@ sc.exe config MSiSCSI type= own binPath= "C:\Windows\System32\svcwatch.exe -k ne
 reg add HKLM\SYSTEM\CurrentControlSet\Control /v ServicesPipeTimeout /t REG_DWORD /d 120000 /f | Out-Null
 Start-Job { Start-Service MSiSCSI } | Out-Null; Start-Sleep 25; Get-Process cdb, svcwatch -ErrorAction Ignore | Format-Table Id, Name
 say "service watched"; & src-tauri\netboot\flashriso.exe 10.42.0.1 8099 $name; Start-Sleep 3
-Get-Process cdb, svcwatch -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 3
+Start-Job { Stop-Service MSiSCSI -Force } | Out-Null; Start-Sleep 12; Get-Process cdb, svcwatch -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 2
 Get-Content C:\watch.log -ErrorAction Ignore | Where-Object { $_ -notmatch "^ModLoad" } | Select-Object -First 700 | ForEach-Object { "W $_" }
 iscsicli SessionList | Select-String "Session Id"
 sc.exe config MSiSCSI type= share binPath= "%systemroot%\system32\svchost.exe -k netsvcs -p" | Out-Null
@@ -47,7 +47,7 @@ iscsicli ReportTargetMappings; iscsicli SessionList
 iscsicli LogoutTarget 0 | Out-Null
 "== iscsicli"; iscsicli QAddTarget $name 10.42.0.1 8099; iscsicli LoginTarget $name T 10.42.0.1 8099 * * * * * * * * * * * * * 0
 Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e97b-e325-11ce-bfc1-08002be10318}\*\Parameters" -ErrorAction Ignore | Format-List | Out-String
-Get-WinEvent -LogName System -MaxEvents 40 | Where-Object ProviderName -match iscsi | ForEach-Object { "EV $($_.Id) $($_.Message)" }
+Get-WinEvent -LogName System -MaxEvents 400 | Where-Object ProviderName -match iscsi | Select-Object -First 60 | ForEach-Object { "EV $($_.TimeCreated.ToString("HH:mm:ss")) $($_.Id) $($_.Message -replace "\s+", " ") $(([xml]$_.ToXml()).Event.EventData.Binary)" }
 $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(15000)) { $p.Kill() }
 Get-ChildItem $env:TEMP, C:\Windows\Temp -Filter iscsi.txt -ErrorAction Ignore | ForEach-Object { Get-Content $_.FullName | Select-Object -First 90 | ForEach-Object { "ISCSI $_" } }
 $all.Result; exit 0
