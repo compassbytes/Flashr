@@ -101,7 +101,12 @@ static DWORD WINAPI serve(void *x) {
     static BYTE b[2000]; SP_DEVICE_INTERFACE_DETAIL_DATA_W *t = (void *)b; t->cbSize = sizeof *t; if (!SetupDiGetDeviceInterfaceDetailW(l, &d, t, sizeof b, NULL, NULL)) continue;
     WCHAR u[600]; wcsncpy(u, t->DevicePath, 599); u[599] = 0; CharUpperW(u); if (!wcsstr(u, L"ISCSIPRT")) continue;
     HANDLE f = CreateFileW(t->DevicePath, GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL); printf("port %ls %lu\n", t->DevicePath, f == INVALID_HANDLE_VALUE ? GetLastError() : 0);
-    BOOL ok = DeviceIoControl(f, 0x4d038, in, sizeof in, in, sizeof in, &n, NULL); printf("request %d error %lu size %lu:", ok, GetLastError(), n); for (DWORD k = 0; k < n && k < 160; k++) printf(" %02x", in[k]); printf("\n");
+    for (int t = 0; t < 6; t++) {
+      memset(in, 0, sizeof in); ((ULONG *)in)[0] = 1; ((ULONG *)in)[2] = 0x438; ((ULONG *)in)[3] = 0x11; static UCHAR out[0x10878]; memset(out, 0, sizeof out);
+      BOOL ok = DeviceIoControl(f, 0x4d038, in, sizeof in, out, sizeof out, &n, NULL);
+      printf("request %d ok %d error %lu size %lu at %lu\n", t, ok, GetLastError(), n, GetTickCount());
+      for (DWORD k = 0; k < sizeof out; k += 16) { int any = 0; for (int q = 0; q < 16; q++) any |= out[k + q]; if (!any) continue; printf("  %04lx", k); for (int q = 0; q < 16; q++) printf(" %02x", out[k + q]); printf("\n"); }
+    }
   }
   return 0;
 }

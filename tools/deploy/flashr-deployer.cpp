@@ -62,6 +62,9 @@ static S quoted(const S &s) { return L"\"" + s + L"\""; }
 static bool put(const S &file, const void *b, DWORD n) { HANDLE f = CreateFileW(file.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL); if (f == INVALID_HANDLE_VALUE) return false; DWORD w = 0; WriteFile(f, b, n, &w, NULL); CloseHandle(f); return w == n; }
 static void erase(const S &d) { S p = d; while (!p.empty() && p.back() == L'\\') p.pop_back(); if (!there(p)) return; run(L"cmd.exe /d /c rd /s /q " + quoted(p), L"", true, 10); }
 
+/// What cannot go now goes at the next restart.
+static void later(const S &d) { WIN32_FIND_DATAW f; HANDLE h = FindFirstFileW((d + L"\\*").c_str(), &f); if (h == INVALID_HANDLE_VALUE) return; do { if (!wcscmp(f.cFileName, L".") || !wcscmp(f.cFileName, L"..")) continue; S x = d + L"\\" + f.cFileName; if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) later(x); else MoveFileExW(x.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT); } while (FindNextFileW(h, &f)); FindClose(h); MoveFileExW(d.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT); }
+
 static S here() { wchar_t b[MAX_PATH]; GetModuleFileNameW(NULL, b, MAX_PATH); S s = b; return s.substr(0, s.rfind(L'\\') + 1); }
 
 /// The stick with the packages, wherever Windows put it.
@@ -200,9 +203,12 @@ static DWORD WINAPI work(void *) {
   now = -1; phase = 4; SetThreadExecutionState(ES_CONTINUOUS);
   bool bad = false; for (auto &p : packs) bad |= p.state == 3;
   // Not needed any more; the log stays when something went wrong
-  run(L"schtasks.exe /delete /f /tn " + quoted(TASK), L"", true, 2); erase(home + L"packages");
+  run(L"schtasks.exe /delete /f /tn " + quoted(TASK), L"", true, 2);
   DeleteFileW((home + L"copied").c_str()); if (!bad) for (auto &p : packs) DeleteFileW((home + L"log-" + p.id + L".txt").c_str());
   put(home + L"finished", "1", 1); say(bad ? L"ready, not everything worked" : L"ready");
+  // A program that was just installed can still hold its installer
+  for (int i = 0; i < 6; i++) { erase(home + L"packages"); if (!there(home + L"packages")) break; Sleep(5000); }
+  later(home + L"packages");
   CoUninitialize(); return 0;
 }
 
@@ -323,7 +329,7 @@ static void corner() { RECT r; SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
 static void leave() {
   if (there(home + L"finished")) {
     bool bad = false; for (auto &p : packs) bad |= p.state == 3; S d = home.substr(0, home.size() - 1);
-    S c = L"cmd.exe /d /c ping -n 4 127.0.0.1 >nul & del /q \"" + d + L"\\flashr-deployer.exe\" \"" + d + L"\\deploy.ini\" \"" + d + L"\\state.ini\" \"" + d + L"\\finished\"" + (bad ? S(L"") : L" & rd /s /q \"" + d + L"\"");
+    S c = L"cmd.exe /d /c ping -n 4 127.0.0.1 >nul & del /q \"" + d + L"\\flashr-deployer.exe\" \"" + d + L"\\deploy.ini\" \"" + d + L"\\state.ini\" \"" + d + L"\\finished\"" + (bad ? S(L"") : L" & rd /s /q \"" + d + L"\""); c += L" & rd /s /q \"" + d + L"\\packages\"";
     STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p; std::vector<wchar_t> l(c.begin(), c.end()); l.push_back(0); SetCurrentDirectoryW(L"C:\\"); if (CreateProcessW(NULL, l.data(), NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, L"C:\\", &s, &p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
   }
   DestroyWindow(win);

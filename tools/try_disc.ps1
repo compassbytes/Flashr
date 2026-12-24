@@ -27,7 +27,8 @@ bu wmiclnt!WmiSetSingleItemW ".echo CALL setitem; r rcx,r8,r9; gc"
 bu wmiclnt!WmiQueryAllDataW ".echo CALL query; r rcx; gc"
 bu wmiclnt!WmiQuerySingleInstanceW ".echo CALL query1; r rcx; gc"
 bu kernelbase!CreateFileW ".echo CALL file; du @rcx; gc"
-bu kernelbase!DeviceIoControl ".if (@edx == 0x4d038) { .echo CALL port; r r8,r9; db @r8 L180; dq @rsp+28 L4 } .elsif (@edx == 0x228144) { .echo CALL event }; gc"
+bu kernelbase!GetOverlappedResult ".echo CALL result; gc"
+bu kernelbase!DeviceIoControl ".if (@edx == 0x4d038) { .echo CALL port; r r8,r9; db @r8 L480; dq @rsp+28 L4 } .elsif (@edx == 0x228144) { .echo CALL event }; gc"
 g
 '@
 reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\svcwatch.exe" /v Debugger /d "`"$cdb`" -G -logo C:\watch.log -cf C:\watch.txt" /f | Out-Null

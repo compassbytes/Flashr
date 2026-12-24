@@ -19,7 +19,7 @@ $task = Get-ScheduledTask | Where-Object TaskName -match "Flashr"; check "starts
 (icacls $home2) -join "`n"
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 $task | Start-ScheduledTask
-$end = (Get-Date).AddMinutes(28); $n = 0
+$end = (Get-Date).AddMinutes(58); $n = 0
 while (-not (Test-Path "$home2\finished") -and (Get-Date) -lt $end) { Start-Sleep 5; if ($n++ -in 0, 2, 6, 14, 30) { shot "run$n" } }
 Start-Sleep 4; shot "end"
 Get-Content "$home2\log.txt" | ForEach-Object { "LOG $_" }; Get-Content "$home2\state.ini"
@@ -27,8 +27,11 @@ check "finished" (Test-Path "$home2\finished")
 $log = Get-Content "$home2\log.txt" -Raw
 check "a broken program gets 4 tries and the rest goes on" (([regex]::Matches($log, "Broken: try \d, result")).Count -eq 4)
 $failed = @(Get-Content "$home2\state.ini" | Where-Object { $_ -match "=3$" }); check "nothing else failed ($($failed -join ' '))" ($failed.Count -eq 1)
-check "packages removed again" (-not (Test-Path "$home2\packages")); check "no longer starts by itself" (-not (Get-ScheduledTask | Where-Object TaskName -match "Flashr"))
+check "no longer starts by itself" (-not (Get-ScheduledTask | Where-Object TaskName -match "Flashr"))
 $app = Get-Process flashr-deployer -ErrorAction Ignore; check "window is still open" ($app -and $app.MainWindowTitle -eq "Flashr-Deployer")
 if ($app) { $app.CloseMainWindow() | Out-Null; $app.WaitForExit(10000) | Out-Null }
-Start-Sleep 7; check "program cleaned up, log kept" (-not (Test-Path "$home2\flashr-deployer.exe") -and (Test-Path "$home2\log.txt"))
+Start-Sleep 7; if (Test-Path "$home2\packages") { Get-ChildItem "$home2\packages" -Recurse -File | ForEach-Object { "LEFT $($_.FullName)" } }
+$wait = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations -match "Flashr Deployer"
+check "packages removed, or at the next restart" (-not (Test-Path "$home2\packages") -or $wait)
+check "program cleaned up, log kept" (-not (Test-Path "$home2\flashr-deployer.exe") -and (Test-Path "$home2\log.txt"))
 exit $bad
