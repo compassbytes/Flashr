@@ -1,32 +1,32 @@
 {
   "en": [
-    "Removing or changing the Backup password now asks for the current password first, even when Backup is unlocked.",
-    "Click a running task, in Tasks or in the catalog, to see its progress window again.",
-    "Installing is faster: files are checked on your PC, and no longer read back from the stick afterwards."
+    "Netboot: the graphical menu now also appears on PCs where the screen stayed black, such as Lenovo laptops.",
+    "Netboot: Linux, Memtest86+, netboot.xyz and Windows 11 from Flashr now start correctly over the network.",
+    "The network menu shows the address of the server in a clear label, in every theme, and the download screen stays calm."
   ],
   "nl": [
-    "Het Backup-wachtwoord verwijderen of wijzigen vraagt nu eerst om het huidige wachtwoord, ook als Backup ontgrendeld is.",
-    "Klik op een lopende taak, bij Taken of in de catalogus, en je ziet het voortgangsvenster weer.",
-    "Installeren gaat sneller: bestanden worden op je pc gecontroleerd en daarna niet meer teruggelezen van de stick."
+    "Netboot: het grafische menu verschijnt nu ook op pc's waar het scherm zwart bleef, zoals Lenovo-laptops.",
+    "Netboot: Linux, Memtest86+, netboot.xyz en Windows 11 vanuit Flashr starten nu goed op via het netwerk.",
+    "Het netwerkmenu toont het adres van de server in een duidelijk label, in elk thema, en het downloadscherm blijft rustig."
   ],
   "de": [
-    "Zum Entfernen oder Ändern des Backup-Passworts brauchst du jetzt erst das aktuelle Passwort, auch wenn Backup entsperrt ist.",
-    "Klicke auf eine laufende Aufgabe, oben oder im Katalog, um das Fortschrittsfenster wieder zu sehen.",
-    "Installieren geht schneller: Dateien werden auf deinem PC geprüft und danach nicht mehr vom Stick zurückgelesen."
+    "Netboot: Das grafische Menü erscheint jetzt auch auf PCs, deren Bildschirm schwarz blieb, etwa Lenovo-Laptops.",
+    "Netboot: Linux, Memtest86+, netboot.xyz und Windows 11 aus Flashr starten jetzt richtig über das Netzwerk.",
+    "Das Netzwerkmenü zeigt die Adresse des Servers in einem klaren Label, in jedem Design, und der Download-Bildschirm bleibt ruhig."
   ],
   "fr": [
-    "Supprimer ou changer le mot de passe de Backup demande d'abord le mot de passe actuel, même si Backup est déverrouillé.",
-    "Cliquez sur une tâche en cours, dans Tâches ou le catalogue, pour revoir sa fenêtre de progression.",
-    "Installation plus rapide : les fichiers sont vérifiés sur votre PC et ne sont plus relus depuis la clé USB."
+    "Netboot : le menu graphique s'affiche aussi sur les PC dont l'écran restait noir, comme des portables Lenovo.",
+    "Netboot : Linux, Memtest86+, netboot.xyz et Windows 11 depuis Flashr démarrent maintenant bien par le réseau.",
+    "Le menu réseau montre l'adresse du serveur dans une étiquette claire, dans chaque thème, et l'écran de téléchargement reste stable."
   ],
   "es": [
-    "Quitar o cambiar la contraseña de Backup pide primero la contraseña actual, aunque Backup esté desbloqueado.",
-    "Haz clic en una tarea en curso, en Tareas o en el catálogo, para volver a ver su ventana de progreso.",
-    "Instalar es más rápido: los archivos se comprueban en tu PC y ya no se releen desde el USB."
+    "Netboot: el menú gráfico aparece ahora también en PC donde la pantalla quedaba negra, como portátiles Lenovo.",
+    "Netboot: Linux, Memtest86+, netboot.xyz y Windows 11 desde Flashr ahora arrancan bien por la red.",
+    "El menú de red muestra la dirección del servidor en una etiqueta clara, en cada tema, y la pantalla de descarga no parpadea."
   ],
   "it": [
-    "Rimuovere o cambiare la password di Backup richiede prima la password attuale, anche se Backup è sbloccato.",
-    "Clicca su un'attività in corso, in Attività o nel catalogo, per rivedere la finestra di avanzamento.",
-    "Installare è più veloce: i file vengono controllati sul PC e non più riletti dalla chiavetta."
+    "Netboot: il menu grafico appare ora anche sui PC dove lo schermo restava nero, come i portatili Lenovo.",
+    "Netboot: Linux, Memtest86+, netboot.xyz e Windows 11 da Flashr ora si avviano bene dalla rete.",
+    "Il menu di rete mostra l'indirizzo del server in un'etichetta chiara, in ogni tema, e la schermata di download resta stabile."
   ]
 }
