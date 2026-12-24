@@ -1,32 +1,32 @@
 {
   "en": [
-    "Netboot: the graphical menu now also appears on PCs where the screen stayed black, such as Lenovo laptops.",
-    "Netboot: Linux, Memtest86+, netboot.xyz and Windows 11 from Flashr now start correctly over the network.",
-    "The network menu shows the address of the server in a clear label, in every theme, and the download screen stays calm."
+    "The icons are back in the boot menu for Netboot and for all systems. Update your stick to see them.",
+    "The Netboot server screen on the stick and the download screen now follow the theme of your stick.",
+    "It is now called Netboot everywhere, and the label in the menu shows the version next to the address."
   ],
   "nl": [
-    "Netboot: het grafische menu verschijnt nu ook op pc's waar het scherm zwart bleef, zoals Lenovo-laptops.",
-    "Netboot: Linux, Memtest86+, netboot.xyz en Windows 11 vanuit Flashr starten nu goed op via het netwerk.",
-    "Het netwerkmenu toont het adres van de server in een duidelijk label, in elk thema, en het downloadscherm blijft rustig."
+    "De iconen in het bootmenu zijn terug, voor Netboot en voor alle systemen. Werk je stick bij om ze te zien.",
+    "Het scherm van de Netboot server op de stick en het downloadscherm volgen nu het thema van je stick.",
+    "Alles heet nu overal Netboot, en het label in het menu toont de versie naast het adres."
   ],
   "de": [
-    "Netboot: Das grafische Menü erscheint jetzt auch auf PCs, deren Bildschirm schwarz blieb, etwa Lenovo-Laptops.",
-    "Netboot: Linux, Memtest86+, netboot.xyz und Windows 11 aus Flashr starten jetzt richtig über das Netzwerk.",
-    "Das Netzwerkmenü zeigt die Adresse des Servers in einem klaren Label, in jedem Design, und der Download-Bildschirm bleibt ruhig."
+    "Die Symbole im Bootmenü sind zurück, für Netboot und alle Systeme. Aktualisiere deinen Stick, um sie zu sehen.",
+    "Der Bildschirm des Netboot-Servers auf dem Stick und der Download-Bildschirm folgen jetzt dem Design deines Sticks.",
+    "Überall heißt es jetzt Netboot, und das Label im Menü zeigt die Version neben der Adresse."
   ],
   "fr": [
-    "Netboot : le menu graphique s'affiche aussi sur les PC dont l'écran restait noir, comme des portables Lenovo.",
-    "Netboot : Linux, Memtest86+, netboot.xyz et Windows 11 depuis Flashr démarrent maintenant bien par le réseau.",
-    "Le menu réseau montre l'adresse du serveur dans une étiquette claire, dans chaque thème, et l'écran de téléchargement reste stable."
+    "Les icônes sont de retour dans le menu de démarrage, pour Netboot et tous les systèmes. Mettez votre clé à jour pour les voir.",
+    "L'écran du serveur Netboot sur la clé et l'écran de téléchargement suivent maintenant le thème de votre clé.",
+    "Tout s'appelle maintenant Netboot, et l'étiquette du menu montre la version à côté de l'adresse."
   ],
   "es": [
-    "Netboot: el menú gráfico aparece ahora también en PC donde la pantalla quedaba negra, como portátiles Lenovo.",
-    "Netboot: Linux, Memtest86+, netboot.xyz y Windows 11 desde Flashr ahora arrancan bien por la red.",
-    "El menú de red muestra la dirección del servidor en una etiqueta clara, en cada tema, y la pantalla de descarga no parpadea."
+    "Los iconos vuelven al menú de arranque, para Netboot y todos los sistemas. Actualiza tu memoria USB para verlos.",
+    "La pantalla del servidor Netboot en la memoria USB y la de descarga siguen ahora el tema de tu memoria USB.",
+    "Ahora todo se llama Netboot, y la etiqueta del menú muestra la versión junto a la dirección."
   ],
   "it": [
-    "Netboot: il menu grafico appare ora anche sui PC dove lo schermo restava nero, come i portatili Lenovo.",
-    "Netboot: Linux, Memtest86+, netboot.xyz e Windows 11 da Flashr ora si avviano bene dalla rete.",
-    "Il menu di rete mostra l'indirizzo del server in un'etichetta chiara, in ogni tema, e la schermata di download resta stabile."
+    "Le icone sono tornate nel menu di avvio, per Netboot e per tutti i sistemi. Aggiorna la chiavetta per vederle.",
+    "La schermata del server Netboot sulla chiavetta e quella di download seguono ora il tema della chiavetta.",
+    "Ora si chiama Netboot ovunque, e l'etichetta nel menu mostra la versione accanto all'indirizzo."
   ]
 }
