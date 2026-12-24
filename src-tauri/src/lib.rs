@@ -15,8 +15,10 @@ mod update;
 mod health;
 mod isoinfo;
 mod netserver;
+mod iscsi;
 mod netcard;
 mod netd;
+mod wim;
 mod netpanel;
 
 pub fn netserver_main() -> i32 { netd::main() }

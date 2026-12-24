@@ -1,6 +1,6 @@
 name: iPXE
 
-# Builds the iPXE files for older PCs (BIOS) in src-tauri/netboot. Runs when the start script or the settings change.
+# Builds the iPXE files in src-tauri/netboot (without Secure Boot; that one is signed and comes from ipxe.org). Runs when the start script or the settings change.
 on:
   workflow_dispatch:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  bios:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -30,12 +30,12 @@ jobs:
       - name: Build
         run: |
           mkdir out
-          make -C /tmp/ipxe/src -j"$(nproc)" bin/undionly.kpxe bin/ipxe.lkrn EMBED="$PWD/src-tauri/netboot/embed.ipxe" > /tmp/make.log 2>&1 || { tail -40 /tmp/make.log; exit 1; }
-          cp /tmp/ipxe/src/bin/undionly.kpxe /tmp/ipxe/src/bin/ipxe.lkrn out/
+          make -C /tmp/ipxe/src -j"$(nproc)" bin/undionly.kpxe bin/ipxe.lkrn bin-x86_64-efi/snponly.efi bin-x86_64-efi/ipxe.efi EMBED="$PWD/src-tauri/netboot/embed.ipxe" > /tmp/make.log 2>&1 || { tail -40 /tmp/make.log; exit 1; }
+          cp /tmp/ipxe/src/bin/undionly.kpxe /tmp/ipxe/src/bin/ipxe.lkrn /tmp/ipxe/src/bin-x86_64-efi/{snponly,ipxe}.efi out/
           sha256sum out/*
       # Also in the log, to copy it without a download
-      - run: for f in undionly.kpxe ipxe.lkrn; do echo "BEGIN $f"; base64 -w 4000 out/$f; echo "END $f"; done
+      - run: for f in undionly.kpxe ipxe.lkrn snponly.efi ipxe.efi; do echo "BEGIN $f"; base64 -w 4000 out/$f; echo "END $f"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ipxe-bios
+          name: ipxe
           path: out

@@ -82,7 +82,9 @@ enum Boot {
 enum St { Missing, Down(f64), Failed(String), Checking, Ready(Box<Ready>) }
 struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64,
     /// Zip met de map OSDCloud van een WinPE-ISO: over het netwerk is er geen cd of stick waar WinPE die kan vinden.
-    extra: Option<Arc<Vec<u8>>> }
+    extra: Option<Arc<Vec<u8>>>,
+    /// winpeshl.ini voor een WinPE: eerst de ISO aankoppelen (flashr.cmd), dan wat hij zelf al deed.
+    shell: Option<String> }
 struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
 
 /// `plain`: onze eigen, niet ondertekende iPXE startte al eens, dus Secure Boot staat uit.
@@ -99,6 +101,8 @@ struct Srv {
     smb_pass: String,
     host: String,
     mounted: Mutex<Vec<String>>,
+    /// Pc's die een ISO als dvd-station hebben (sinds wanneer).
+    discs: Mutex<HashMap<(String, usize), Instant>>,
     blocked: Mutex<std::collections::HashSet<String>>,
     /// Keuze uit het grafische menu (GRUB) per pc: daarna start iPXE opnieuw en pakt dit item
     picks: Mutex<HashMap<String, (usize, Instant)>>,
@@ -169,7 +173,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), discs: Mutex::new(HashMap::new()), blocked: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
@@ -611,7 +615,7 @@ fn prepare(s: &Arc<Srv>, n: usize, path: String) {
             if let (Some(wim), Some(bcd), Some(sdi)) = (f(&["sources/boot.wim"]), f(&["boot/bcd", "efi/microsoft/boot/bcd"]), f(&["boot/boot.sdi"])) { boot = Boot::WinPe { root: None, wim, bcd, sdi }; }
         }
     }
-    let looks_win = windows || idx.as_ref().map(|ix| !ix.has("sources/boot.wim") && ix.files.len() < 5 && !ix.has("EFI/BOOT/BOOTX64.EFI")).unwrap_or(true);
+    let looks_win = windows || idx.as_ref().is_some_and(|ix| ix.has("sources/boot.wim") && ix.has("setup.exe")) || idx.as_ref().map(|ix| !ix.has("sources/boot.wim") && ix.files.len() < 5 && !ix.has("EFI/BOOT/BOOTX64.EFI")).unwrap_or(true);
     if matches!(boot, Boot::San) && looks_win {
         match win_prepare(s, n, &path) { Ok(b) => boot = b, Err(e) => if windows { s.log(format!("{name}: {e}")); } }
     }
@@ -621,9 +625,11 @@ fn prepare(s: &Arc<Srv>, n: usize, path: String) {
         s.log(format!("{name}: {n} files from the OSDCloud folder go along to the other PC{}", if skipped > 0 { format!(", {skipped} left out (too big)") } else { String::new() }));
         Arc::new(z)
     });
+    let shell = pe_shell(&boot, idx.as_ref(), &path);
+    if matches!(boot, Boot::WinPe { .. }) && shell.is_none() { s.log(format!("{name}: its boot.wim could not be read, so it starts without the rest of the ISO")); }
     s.ev(serde_json::json!({"ev":"item","n":n,"kind":kind}));
     let mut it = s.items.lock().unwrap();
-    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size, extra })); x.last = Instant::now(); x.told_idle = false; }
+    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size, extra, shell })); x.last = Instant::now(); x.told_idle = false; }
 }
 
 /// OSDCloud leest zijn instellingen uit \\OSDCloud op een schijf. Die map gaat als zip mee en wordt op X: uitgepakt. (zip, aantal, te groot)
@@ -670,13 +676,30 @@ fn osdcloud_zip(boot: &Boot, idx: Option<&IsoIdx>, iso: &str) -> Option<(Vec<u8>
     Some((z.finish().ok()?.into_inner(), n, skipped))
 }
 
-/// Start in WinPE: eerst de map OSDCloud terugzetten op X:, daarna gewoon wat de WinPE zelf doet.
-const PE_CMD: &str = r#"@echo off
-echo Flashr: copying the OSDCloud folder...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-Type -A System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::OpenRead($env:SystemRoot + '\System32\flashr.zip'); foreach ($e in $z.Entries) { $f = Join-Path ($env:SystemDrive + '\') $e.FullName; if (-not (Test-Path -LiteralPath $f)) { [void](New-Item -Force -ItemType Directory (Split-Path $f)); [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $f) } }"
-@echo on
-%SYSTEMROOT%\System32\startnet.cmd
-"#;
+/// Wat deze WinPE zelf start (winpeshl.ini in boot.wim, anders startnet.cmd), met flashr.cmd ervoor. None = boot.wim niet te lezen, dan niets aanpassen.
+fn pe_shell(boot: &Boot, idx: Option<&IsoIdx>, iso: &str) -> Option<String> {
+    let Boot::WinPe { root, wim, .. } = boot else { return None };
+    let mut w = match root {
+        Some(root) => {
+            #[cfg(target_os = "linux")]
+            let f = lx::find_ci(root, wim)?;
+            #[cfg(not(target_os = "linux"))]
+            let f = format!("{root}{wim}");
+            let f = std::fs::File::open(f).ok()?;
+            let n = f.metadata().ok()?.len();
+            crate::wim::Wim::open(f, vec![(0, n)])?
+        }
+        None => crate::wim::Wim::open(std::fs::File::open(iso).ok()?, idx?.ext(wim)?.clone())?,
+    };
+    Some(crate::wim::shell_with(w.file("Windows/System32/winpeshl.ini").ok()?.as_deref(), "flashr.cmd"))
+}
+
+/// In WinPE: de hele ISO als dvd-station aankoppelen, dat blijft zo tot de pc herstart. Lukt dat niet, dan tenminste de map OSDCloud op X: zetten.
+fn pe_cmd(zip: bool) -> String {
+    let mut o = format!("@echo off\ntitle Flashr\necho Flashr: connecting the ISO as a drive...\n{}if defined ISO echo Flashr: the ISO is drive %ISO%\n", crate::iscsi::find_cmd());
+    if zip { o += "if defined ISO exit /b\necho Flashr: copying the OSDCloud folder...\npowershell -NoProfile -ExecutionPolicy Bypass -Command \"Add-Type -A System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::OpenRead($env:SystemRoot + '\\System32\\flashr.zip'); foreach ($e in $z.Entries) { $f = Join-Path ($env:SystemDrive + '\\') $e.FullName; if (-not (Test-Path -LiteralPath $f)) { [void](New-Item -Force -ItemType Directory (Split-Path $f)); [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $f) } }\"\n"; }
+    o.replace('\n', "\r\n")
+}
 
 fn first_entry(cfg: &str) -> Option<(String, Vec<String>, Vec<String>)> {
     let (mut k, mut ir, mut a): (Option<String>, Vec<String>, Vec<String>) = (None, vec![], vec![]);
@@ -887,10 +910,12 @@ fn win_user(s: &Srv) {
 }
 
 fn win_cmd(s: &Srv, n: usize) -> String {
-    format!("@echo off\r\ntitle Flashr network install\r\ncolor f1\r\necho.\r\necho   Flashr - Windows network install\r\necho   Connecting to the Flashr server {ip} ...\r\nwpeinit\r\nset n=0\r\n:retry\r\n\
-net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\r\nset /a n+=1\r\nif %n% GEQ 40 goto fail\r\nping -n 3 127.0.0.1 >nul\r\ngoto retry\r\n:go\r\n\
-echo   Connected. Starting Windows Setup...\r\nZ:\\setup.exe\r\nexit\r\n:fail\r\necho.\r\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\r\necho   Type \"exit\" to restart.\r\ncmd\r\n",
-        ip = s.cfg.ip, pw = s.smb_pass, host = s.host)
+    // Eerst de ISO als dvd-station; lukt dat niet, dan de gedeelde map
+    format!("@echo off\ntitle Flashr network install\ncolor f1\necho.\necho   Flashr - Windows network install\necho   Connecting to the Flashr server {ip} ...\nwpeinit\n{attach}\
+if defined ISO if exist %ISO%\\setup.exe goto go\nset ISO=Z:\nset n=0\n:retry\n\
+net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n\
+echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
+        ip = s.cfg.ip, pw = s.smb_pass, host = s.host, attach = crate::iscsi::find_cmd()).replace('\n', "\r\n")
 }
 
 fn password() -> String {
@@ -1039,6 +1064,21 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
     c.set_read_timeout(Some(Duration::from_secs(30)))?;
     c.set_write_timeout(Some(Duration::from_secs(90)))?;
     let peer = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+    // Een pc in WinPE of Windows Setup koppelt de ISO aan als dvd-station
+    let mut one = [0u8];
+    if c.peek(&mut one)? == 1 && crate::iscsi::is_login(one[0]) {
+        if s.blocked.lock().unwrap().contains(&peer) { return Ok(()); }
+        let ready = |n: usize| match s.items.lock().unwrap().get(n) { Some(Item { st: St::Ready(r), c, .. }) => Some((c.name.clone(), r.path.clone(), r.size)), _ => None };
+        return crate::iscsi::serve(&mut c, &|n| ready(n).map(|(_, path, size)| crate::iscsi::Disc { path, size }),
+            &|| (0..s.items.lock().unwrap().len()).filter(|n| ready(*n).is_some()).collect(),
+            &mut |n, b| if let Some((name, ..)) = ready(n) { served(s, &peer, n, b, &name, "ISO"); },
+            &|n, on| {
+                touch(s, n, if on { 1 } else { -1 });
+                // iPXE koppelt aan, WinPE neemt over en kan opnieuw verbinden: één melding is genoeg
+                let first = on && s.discs.lock().unwrap().insert((peer.clone(), n), Instant::now()).is_none_or(|t| t.elapsed() > Duration::from_secs(600));
+                if let (true, Some((name, ..))) = (first, ready(n)) { s.log(format!("{peer}: {name} stays connected as a drive until that PC restarts")); }
+            });
+    }
     if s.blocked.lock().unwrap().contains(&peer) {
         // Geblokkeerde pc: alleen een korte uitleg, verder niets
         let b = "#!ipxe\necho This PC is blocked on the Flashr server.\nsleep 10\nexit 1\n";
@@ -1150,12 +1190,12 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(rest) = p.strip_prefix("w/") {
         let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
         let n: usize = n.parse().unwrap_or(usize::MAX);
-        let extra = match s.items.lock().unwrap().get(n).map(|x| &x.st) { Some(St::Ready(r)) => r.extra.clone(), _ => None };
-        if let Some(z) = extra {
-            return match f {
-                "winpeshl.ini" => send_bytes(c, "text/plain", b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/k %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n", head),
-                "flashr.cmd" => send_bytes(c, "text/plain", PE_CMD.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes(), head),
-                "flashr.zip" => send_bytes(c, "application/zip", &z, head),
+        let pe = match s.items.lock().unwrap().get(n).map(|x| &x.st) { Some(St::Ready(r)) => r.shell.clone().map(|x| (x, r.extra.clone())), _ => None };
+        if let Some((ini, zip)) = pe {
+            return match (f, zip) {
+                ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
+                ("flashr.cmd", z) => send_bytes(c, "text/plain", pe_cmd(z.is_some()).as_bytes(), head),
+                ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
             };
         }
@@ -1387,6 +1427,7 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
         St::Ready(r) => {
             drop_log(s, format!("{peer} starts {}", x.c.name));
             s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
+            let disc = crate::iscsi::hook(&ip, s.cfg.port, n);
             match &r.boot {
                 // Memtest86+ en dergelijke: de ISO is niet meer dan één UEFI-programma, dat start rechtstreeks.
                 Boot::San if one_efi(r) => format!("#!ipxe\n{clean_up}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n{RESET}\
@@ -1402,10 +1443,11 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
                     o + RESET + "boot || goto failed\n" + &fail
                 }
-                Boot::WinPe { wim, bcd, sdi, .. } => { let more = if r.extra.is_some() { ["winpeshl.ini", "flashr.cmd", "flashr.zip"].map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} || goto failed\n")).concat() } else { String::new() };
-                    format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n{more}\
+                Boot::WinPe { wim, bcd, sdi, .. } => { let files: &[&str] = match (&r.shell, &r.extra) { (None, _) => &[], (_, None) => &["winpeshl.ini", "flashr.cmd"], _ => &["winpeshl.ini", "flashr.cmd", "flashr.zip"] };
+                    let more: String = files.iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} || goto failed\n")).collect();
+                    format!("#!ipxe\n{clean_up}echo Starting {name}...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{more}\
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}") }
-                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
+                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
             }
