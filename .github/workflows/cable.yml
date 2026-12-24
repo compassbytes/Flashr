@@ -14,15 +14,31 @@ permissions:
   contents: read
 
 jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --locked
+        working-directory: src-tauri
+      - shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/try_cable.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
+      - if: always()
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./tools/try_winpe.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
+
   osdcloud:
     runs-on: windows-2025
     timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        try: ["none", "0xe0"]
-    env:
-      FLASHR_TRY: ${{ matrix.try }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -34,11 +50,7 @@ jobs:
       - run: npm run build
       - shell: pwsh
         run: |
-          $j = Start-Job {
-            foreach ($x in @("2120254", "OptionId.DeploymentTools"), @("2120253", "OptionId.WindowsPreinstallationEnvironment")) {
-              Invoke-WebRequest "https://go.microsoft.com/fwlink/?linkid=$($x[0])" -OutFile "$env:TEMP\$($x[0]).exe"; (Get-Item "$env:TEMP\$($x[0]).exe").VersionInfo.ProductVersion
-              (Start-Process "$env:TEMP\$($x[0]).exe" -ArgumentList "/quiet /norestart /features $($x[1])" -Wait -PassThru).ExitCode
-            } }
+          $j = Start-Job { choco install windows-adk windows-adk-winpe -y --no-progress 2>&1 | Select-Object -Last 8 }
           cargo build --locked --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE) { exit 1 }
           Receive-Job $j -Wait; exit 0
       - shell: pwsh

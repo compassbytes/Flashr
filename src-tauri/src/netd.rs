@@ -1465,8 +1465,6 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
             drop_log(s, format!("{peer} starts {}", x.c.name));
             s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
             let disc = crate::iscsi::hook(&ip, s.cfg.port, n);
-            let t = std::env::var("FLASHR_TRY").unwrap_or_default();
-            let disc = match t.as_str() { "" | "debug" => disc, "none" => String::new(), d => disc.replace("0xe0", d) };
             match &r.boot {
                 // Memtest86+ en dergelijke: de ISO is niet meer dan één UEFI-programma, dat start rechtstreeks.
                 Boot::San if one_efi(r) => format!("#!ipxe\n{clean_up}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n{RESET}\
