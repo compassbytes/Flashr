@@ -107,10 +107,10 @@ boot_lines() {
     # De hele ISO als dvd-station; WinPE neemt dat over en houdt het tot de herstart
     echo "sanhook --drive 0xe0 iscsi:\${srv}::80::iqn.2025-12.com.compassbytes.flashr:iso$n ||"
     echo "kernel http://\${srv}/wimboot gui || goto failed"
-    for x in winpeshl.ini flashr.cmd; do [ ! -f /srv/www/win/$n/$x ] || echo "initrd --name $x http://\${srv}/win/$n/$x || goto failed"; done
-    echo "initrd --name BCD http://\${srv}/m/$n$BCD || goto failed"
-    echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI || goto failed"
-    echo "initrd --name boot.wim http://\${srv}/m/$n$WIM || goto failed"
+    for x in winpeshl.ini flashr.cmd; do [ ! -f /srv/www/win/$n/$x ] || echo "initrd --name $x http://\${srv}/win/$n/$x $x || goto failed"; done
+    echo "initrd --name BCD http://\${srv}/m/$n$BCD BCD || goto failed"
+    echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI boot.sdi || goto failed"
+    echo "initrd --name boot.wim http://\${srv}/m/$n$WIM boot.wim || goto failed"
   else
     il=""; j=0; for x in $i; do j=$((j+1)); il="$il initrd=i$j"; done
     echo "kernel http://\${srv}/m/$n$k$il $a || goto failed"

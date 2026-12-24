@@ -1481,12 +1481,12 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     o + RESET + "boot || goto failed\n" + &fail
                 }
                 Boot::WinPe { wim, bcd, sdi, .. } => { let files: &[&str] = match (&r.shell, &r.extra) { (None, _) => &[], (_, None) => &["winpeshl.ini", "flashr.cmd"], _ => &["winpeshl.ini", "flashr.cmd", "flashr.zip"] };
-                    let more: String = files.iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} || goto failed\n")).collect();
+                    let more: String = files.iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} {f} || goto failed\n")).collect();
                     format!("#!ipxe\n{clean_up}echo Starting {name}...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{more}\
-initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}") }
+initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}") }
                 Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n\
-initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
-initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
+initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd flashr.cmd || goto failed\n\
+initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}"),
             }
         }
         St::Checking => wait(101, "The Flashr server is checking the download...".into()),

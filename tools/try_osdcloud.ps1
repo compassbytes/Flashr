@@ -37,22 +37,26 @@ if (-not (Get-NetAdapter -Name Cable -ErrorAction SilentlyContinue)) {
 }
 New-VM -Name osd -Generation 2 -MemoryStartupBytes 3GB -NoVHD -SwitchName cable | Out-Null
 Set-VMMemory osd -DynamicMemoryEnabled $false; Set-VMFirmware osd -EnableSecureBoot Off -FirstBootDevice (Get-VMNetworkAdapter osd)
+# An older PC, without UEFI
+New-VM -Name old -Generation 1 -MemoryStartupBytes 3GB -NoVHD | Out-Null; Set-VMMemory old -DynamicMemoryEnabled $false
+Get-VMNetworkAdapter old | Remove-VMNetworkAdapter; Add-VMNetworkAdapter old -IsLegacy $true -SwitchName cable; Set-VMBios old -StartupOrder @("LegacyNetworkAdapter", "CD", "IDE", "Floppy")
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $bad = 0
-function try_iso($file, $want) {
+function try_iso($vm, $file, $want) {
   $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
   $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(@{ name = "PE"; folder = "Own"; path = "$w\$file.iso"; size = 1 }); opts = @{} } | ConvertTo-Json -Compress -Depth 5))
-  Start-Sleep 20; Start-VM osd
+  Start-Sleep 20; Start-VM $vm
   $t = Get-Date; while (-not $l.Pending() -and ((Get-Date) - $t).TotalSeconds -lt 270) { Start-Sleep 1 }
   $said = "nothing"
   if ($l.Pending()) { $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $r = [IO.StreamReader]::new($s); $said = [Uri]::UnescapeDataString($r.ReadLine()); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length); $c.Close() }
-  Stop-VM osd -TurnOff -Force
+  Stop-VM $vm -TurnOff -Force
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
   $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
-  if ($said -match $want) { "ok   ${file}: $said" } else { "FAIL ${file}: $said"; $script:bad = 1 }
+  if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
-try_iso pe "found=1,edition=Pro,from=[D-W],big=$big"
-try_iso win "setup from [D-Y] CDRom"
+try_iso old pe "found=1,edition=Pro,from=[D-W],big=$big"
+try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
+try_iso osd win "setup from [D-Y] CDRom"
 exit $bad

@@ -38,7 +38,7 @@ jobs:
 
   osdcloud:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -54,5 +54,5 @@ jobs:
           cargo build --locked --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE) { exit 1 }
           Receive-Job $j -Wait; exit 0
       - shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: ./tools/try_osdcloud.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
