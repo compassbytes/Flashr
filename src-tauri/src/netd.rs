@@ -80,7 +80,9 @@ enum Boot {
     San,
 }
 enum St { Missing, Down(f64), Failed(String), Checking, Ready(Box<Ready>) }
-struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64 }
+struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64,
+    /// Zip met de map OSDCloud van een WinPE-ISO: over het netwerk is er geen cd of stick waar WinPE die kan vinden.
+    extra: Option<Arc<Vec<u8>>> }
 struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
 
 /// `plain`: onze eigen, niet ondertekende iPXE startte al eens, dus Secure Boot staat uit.
@@ -615,10 +617,66 @@ fn prepare(s: &Arc<Srv>, n: usize, path: String) {
     }
     let kind = match &boot { Boot::Linux { sure: true, .. } => "linux", Boot::Linux { .. } => "try", Boot::Windows { .. } | Boot::WinPe { .. } => "windows", Boot::San => "sanboot" };
     s.log(format!("{name}: ready ({kind})"));
+    let extra = osdcloud_zip(&boot, idx.as_ref(), &path).map(|(z, n, skipped)| {
+        s.log(format!("{name}: {n} files from the OSDCloud folder go along to the other PC{}", if skipped > 0 { format!(", {skipped} left out (too big)") } else { String::new() }));
+        Arc::new(z)
+    });
     s.ev(serde_json::json!({"ev":"item","n":n,"kind":kind}));
     let mut it = s.items.lock().unwrap();
-    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size })); x.last = Instant::now(); x.told_idle = false; }
+    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size, extra })); x.last = Instant::now(); x.told_idle = false; }
 }
+
+/// OSDCloud leest zijn instellingen uit \\OSDCloud op een schijf. Die map gaat als zip mee en wordt op X: uitgepakt. (zip, aantal, te groot)
+fn osdcloud_zip(boot: &Boot, idx: Option<&IsoIdx>, iso: &str) -> Option<(Vec<u8>, usize, usize)> {
+    const ONE: u64 = 16 << 20; // alles staat straks in het geheugen van de andere pc
+    const ALL: u64 = 48 << 20;
+    let mut files: Vec<(String, u64, Option<std::path::PathBuf>)> = vec![];
+    match boot {
+        Boot::WinPe { root: Some(root), .. } => {
+            let top = std::fs::read_dir(root).ok()?.flatten().find(|e| e.file_name().eq_ignore_ascii_case("OSDCloud"))?.path();
+            let mut todo = vec![(top, "OSDCloud".to_string())];
+            while let Some((d, rel)) = todo.pop() {
+                for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                    let n = format!("{rel}/{}", e.file_name().to_string_lossy());
+                    let Ok(m) = std::fs::metadata(e.path()) else { continue };
+                    if m.is_dir() { todo.push((e.path(), n)); } else { files.push((n, m.len(), Some(e.path()))); }
+                }
+            }
+        }
+        Boot::WinPe { root: None, .. } => for (k, parts) in &idx?.files { if k.starts_with("osdcloud/") { files.push((k.clone(), parts.iter().map(|p| p.1).sum(), None)); } },
+        _ => return None,
+    }
+    // Instellingen eerst, dan van klein naar groot
+    files.sort_by_key(|f| (!f.0.to_lowercase().contains("/automate/") && !f.0.to_lowercase().contains("/config/"), f.1));
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    let (mut n, mut skipped, mut total) = (0, 0, 0);
+    for (name, size, path) in files {
+        if size > ONE || total + size > ALL { skipped += 1; continue; }
+        let data = match path {
+            Some(p) => std::fs::read(p).ok(),
+            None => idx.and_then(|i| i.ext(&name)).and_then(|e| {
+                let mut f = std::fs::File::open(iso).ok()?;
+                let mut o = vec![];
+                for (at, len) in e { f.seek(SeekFrom::Start(*at)).ok()?; (&mut f).take(*len).read_to_end(&mut o).ok()?; }
+                Some(o)
+            }),
+        };
+        let Some(data) = data else { skipped += 1; continue };
+        z.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).ok()?;
+        z.write_all(&data).ok()?;
+        n += 1; total += size;
+    }
+    if n == 0 { return None; }
+    Some((z.finish().ok()?.into_inner(), n, skipped))
+}
+
+/// Start in WinPE: eerst de map OSDCloud terugzetten op X:, daarna gewoon wat de WinPE zelf doet.
+const PE_CMD: &str = r#"@echo off
+echo Flashr: copying the OSDCloud folder...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-Type -A System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::OpenRead($env:SystemRoot + '\System32\flashr.zip'); foreach ($e in $z.Entries) { $f = Join-Path ($env:SystemDrive + '\') $e.FullName; if (-not (Test-Path -LiteralPath $f)) { [void](New-Item -Force -ItemType Directory (Split-Path $f)); [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $f) } }"
+@echo on
+%SYSTEMROOT%\System32\startnet.cmd
+"#;
 
 fn first_entry(cfg: &str) -> Option<(String, Vec<String>, Vec<String>)> {
     let (mut k, mut ir, mut a): (Option<String>, Vec<String>, Vec<String>) = (None, vec![], vec![]);
@@ -1092,6 +1150,15 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(rest) = p.strip_prefix("w/") {
         let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
         let n: usize = n.parse().unwrap_or(usize::MAX);
+        let extra = match s.items.lock().unwrap().get(n).map(|x| &x.st) { Some(St::Ready(r)) => r.extra.clone(), _ => None };
+        if let Some(z) = extra {
+            return match f {
+                "winpeshl.ini" => send_bytes(c, "text/plain", b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/k %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n", head),
+                "flashr.cmd" => send_bytes(c, "text/plain", PE_CMD.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes(), head),
+                "flashr.zip" => send_bytes(c, "application/zip", &z, head),
+                _ => not_found(c),
+            };
+        }
         if f == "winpeshl.ini" { return send_bytes(c, "text/plain", b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n", head); }
         if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n).as_bytes(), head); }
         return not_found(c);
@@ -1335,8 +1402,9 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
                     o + RESET + "boot || goto failed\n" + &fail
                 }
-                Boot::WinPe { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n\
-initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
+                Boot::WinPe { wim, bcd, sdi, .. } => { let more = if r.extra.is_some() { ["winpeshl.ini", "flashr.cmd", "flashr.zip"].map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} || goto failed\n")).concat() } else { String::new() };
+                    format!("#!ipxe\n{clean_up}echo Starting {name}...\nkernel http://{srv}/wimboot gui || goto failed\n{more}\
+initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}") }
                 Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\nkernel http://{srv}/wimboot gui || goto failed\n\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} || goto failed\n{RESET}boot || goto failed\n{fail}"),
@@ -1795,6 +1863,21 @@ mod tests {
         for i in 0..150 { lease(&mut l, &i.to_string()); }
         assert_eq!(l.len(), 101);
         assert_eq!(lease(&mut l, "149"), lease(&mut l, "149"));
+    }
+    #[test]
+    fn osdcloud_folder_goes_along() {
+        let d = std::env::temp_dir().join(format!("flashr-osd-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("osdcloud/Automate/sub")).unwrap();
+        std::fs::write(d.join("osdcloud/Automate/Start-OSDCloudGUI.json"), b"{}").unwrap();
+        std::fs::write(d.join("osdcloud/Automate/sub/a.txt"), b"a").unwrap();
+        std::fs::File::create(d.join("osdcloud/big.wim")).unwrap().set_len(17 << 20).unwrap();
+        let pe = |root| Boot::WinPe { root, wim: String::new(), bcd: String::new(), sdi: String::new() };
+        let (z, n, skipped) = osdcloud_zip(&pe(Some(d.to_string_lossy().to_string())), None, "").unwrap();
+        let mut a = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
+        assert_eq!((n, skipped, a.len()), (2, 1, 2));
+        assert!(a.by_name("OSDCloud/Automate/Start-OSDCloudGUI.json").is_ok());
+        assert!(osdcloud_zip(&pe(Some(d.join("osdcloud").to_string_lossy().to_string())), None, "").is_none());
+        std::fs::remove_dir_all(&d).unwrap();
     }
     #[test]
     fn menu_fits_in_grub() {
