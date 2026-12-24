@@ -1,26 +1,32 @@
 {
   "en": [
-    "Flashr now also starts when you sign in without administrator rights and use a separate administrator account, as on many work PCs.",
-    "New name: starting PCs over your network is now called FlashrNet, in the app, on the stick and on the screens of those PCs."
+    "FlashrNet now also works with only a network cable between two PCs, without a router or internet: start the ISOs from your offline folder that way.",
+    "The window now fits on every screen scale and on small screens, also the first time.",
+    "PCs with an old BIOS no longer show an old name if the connection fails."
   ],
   "nl": [
-    "Flashr start nu ook als je zonder beheerrechten bent ingelogd en een apart beheeraccount gebruikt, zoals op veel werk-pc's.",
-    "Nieuwe naam: pc's starten via je netwerk heet nu FlashrNet, in de app, op de stick en op het scherm van die pc's."
+    "FlashrNet werkt nu ook met alleen een netwerkkabel tussen twee pc's, zonder router of internet: zo start je de ISO's uit je offline map.",
+    "Het venster past nu op elke schermschaal en op kleine schermen, ook de eerste keer.",
+    "Pc's met een oude BIOS tonen geen oude naam meer als de verbinding mislukt."
   ],
   "de": [
-    "Flashr startet jetzt auch, wenn du ohne Administratorrechte angemeldet bist und ein eigenes Administratorkonto nutzt, wie oft im Büro.",
-    "Neuer Name: PCs über dein Netzwerk starten heißt jetzt FlashrNet, in der App, auf dem Stick und auf diesen PCs."
+    "FlashrNet geht jetzt auch nur mit einem Netzwerkkabel zwischen zwei PCs, ohne Router und Internet: So startest du die ISOs aus deinem Offline-Ordner.",
+    "Das Fenster passt jetzt bei jeder Skalierung und auf kleine Bildschirme, auch beim ersten Mal.",
+    "PCs mit altem BIOS zeigen keinen alten Namen mehr, wenn die Verbindung scheitert."
   ],
   "fr": [
-    "Flashr démarre aussi si votre session n'a pas les droits d'administrateur et que vous utilisez un compte administrateur séparé.",
-    "Nouveau nom : démarrer des PC par votre réseau s'appelle désormais FlashrNet, dans l'app, sur la clé et sur ces PC."
+    "FlashrNet fonctionne aussi avec un simple câble réseau entre deux PC, sans routeur ni internet, pour démarrer les ISO de votre dossier hors ligne.",
+    "La fenêtre s'adapte à toute mise à l'échelle et aux petits écrans, même la première fois.",
+    "Les PC avec un ancien BIOS n'affichent plus un ancien nom si la connexion échoue."
   ],
   "es": [
-    "Flashr también se inicia si tu sesión no tiene permisos de administrador y usas una cuenta de administrador aparte, como en muchos PC de trabajo.",
-    "Nombre nuevo: arrancar PC por tu red ahora se llama FlashrNet, en la app, en el USB y en esos PC."
+    "FlashrNet también funciona solo con un cable de red entre dos PC, sin router ni internet: así arrancas las ISO de tu carpeta sin conexión.",
+    "La ventana cabe con cualquier escala y en pantallas pequeñas, también la primera vez.",
+    "Los PC con BIOS antigua ya no muestran un nombre antiguo si falla la conexión."
   ],
   "it": [
-    "Flashr si avvia anche se il tuo accesso non ha diritti di amministratore e usi un account amministratore separato, come su molti PC di lavoro.",
-    "Nuovo nome: avviare i PC tramite la rete ora si chiama FlashrNet, nell'app, sulla chiavetta e su quei PC."
+    "FlashrNet funziona anche solo con un cavo di rete tra due PC, senza router né internet: così avvii le ISO della tua cartella offline.",
+    "La finestra si adatta a ogni scala e agli schermi piccoli, anche la prima volta.",
+    "I PC con un vecchio BIOS non mostrano più un vecchio nome se la connessione fallisce."
   ]
 }
