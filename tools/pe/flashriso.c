@@ -53,8 +53,8 @@ static void device(void) {
   static const struct { const WCHAR *name; DWORD v; } set[] = {
     { L"MaxTransferLength", 262144 }, { L"MaxBurstLength", 262144 }, { L"FirstBurstLength", 65536 }, { L"MaxRecvDataSegmentLength", 65536 },
     { L"MaxPendingRequests", 255 }, { L"MaxConnectionRetries", 0xffffffff }, { L"MaxRequestHoldTime", 60 }, { L"LinkDownTime", 15 }, { L"DelayBetweenReconnect", 5 },
-    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", 10 },
-    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", 60 } };
+    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", 1 },
+    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", 1 } };
   l = SetupDiCreateDeviceInfoList(&scsi, NULL); d.cbSize = sizeof d;
   if (!SetupDiCreateDeviceInfoW(l, L"iSCSIPrt", &scsi, L"Microsoft iSCSI Initiator", NULL, DICD_GENERATE_ID, &d)) e = GetLastError();
   if (!e && !SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_HARDWAREID, (const BYTE *)hw, sizeof hw)) e = GetLastError();
@@ -76,7 +76,7 @@ static void device(void) {
 }
 
 /* Never keeps the start of the PC waiting: the server has another way to hand over the files. */
-static DWORD WINAPI enough(void *x) { (void)x; Sleep(60000); printf("too long\n"); ExitProcess(9); }
+static DWORD WINAPI enough(void *x) { (void)x; Sleep(150000); printf("too long\n"); ExitProcess(9); }
 
 int main(int c, char **v) {
   if (c < 4) return 2;
@@ -86,7 +86,8 @@ int main(int c, char **v) {
   if (!instance(name, 512)) device();
   for (i = 0; !instance(name, 512); i++) { if (i == 10) return 3; Sleep(500); }
   printf("driver %ls\n", name);
-  HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
+  ULONG was = GetTickCount(); HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
+  printf("ready %lu ms\n", GetTickCount() - was);
   unsigned a, b, d, f; if (sscanf(v[1], "%u.%u.%u.%u", &a, &b, &d, &f) != 4) return 2;
   for (i = 0; i < 6; i++) {
     static Login l; Result r = {0}; ULONG n = sizeof r;

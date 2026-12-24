@@ -60,7 +60,7 @@ function try_iso($vm, $file, $want) {
   "TIME $vm $env:FLASHR_TRY $([int]((Get-Date) - $t).TotalSeconds) s: $said"
   Stop-VM $vm -TurnOff -Force
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
-  if (-not $env:FLASHR_TRY) { $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" } }
+  if (1) { $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" } }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
 try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
