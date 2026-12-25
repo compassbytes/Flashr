@@ -1,5 +1,6 @@
 /* Connects an ISO of the FlashrNet server as a DVD drive in WinPE. WinPE has the iSCSI driver but not the program for it,
    so this asks the driver itself. Usage: flashriso <address> <port> <name> */
+#include <winsock2.h>
 #include <windows.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
@@ -78,8 +79,6 @@ static void device(void) {
   r = CM_Get_DevNode_Status(&st, &pr, n, 0); printf(" cr %lu status %lx problem %lu\n", r, st, pr);
 }
 
-/* Never keeps the start of the PC waiting: the server has another way to hand over the files. */
-static DWORD WINAPI enough(void *x) { (void)x; Sleep(150000); printf("too long\n"); ExitProcess(9); }
 
 /* The driver asks the iSCSI service for its consent before every connection, and WinPE has no such service.
    This answers in its place, as long as the PC runs, so a lost connection comes back too. */
@@ -108,15 +107,26 @@ static int answer(void) {
   return 6;
 }
 
+/* Tells the server that this did not work here: then the next start connects the drive another way. */
+static int failed(char **v, int why) {
+  WSADATA w; WSAStartup(0x202, &w); SOCKET s = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a = { AF_INET, htons(atoi(v[2])) }; a.sin_addr.s_addr = inet_addr(v[1]);
+  const char *n = strrchr(v[3], ':'); char t[200]; if (!n || strncmp(n, ":iso", 4)) return why; printf("failed %d\n", why);
+  if (!connect(s, (struct sockaddr *)&a, sizeof a)) { int k = snprintf(t, sizeof t, "GET /w/%d/nodisc HTTP/1.1\r\nHost: flashr\r\nConnection: close\r\n\r\n", atoi(n + 4)); send(s, t, k, 0); recv(s, t, sizeof t, 0); }
+  closesocket(s); return why;
+}
+
+/* Never keeps the start of the PC waiting: the server has another way to hand over the files. */
+static DWORD WINAPI enough(void *v) { Sleep(60000); ExitProcess(failed(v, 9)); }
+
 int main(int c, char **v) {
   if (c == 2 && !strcmp(v[1], "answer")) return answer();
   if (c < 4) return 2;
   WCHAR name[512], me[MAX_PATH + 20]; int i;
   setvbuf(stdout, NULL, _IONBF, 0);
-  CreateThread(NULL, 0, enough, NULL, 0, NULL);
+  CreateThread(NULL, 0, enough, v, 0, NULL);
   if (!instance(name, 512)) device();
-  for (i = 0; !instance(name, 512); i++) { if (i == 100) return 3; Sleep(50); }
-  HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
+  for (i = 0; !instance(name, 512); i++) { if (i == 100) return failed(v, 3); Sleep(50); }
+  HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return failed(v, 4); }
   { STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p; me[0] = '"'; i = GetModuleFileNameW(NULL, me + 1, MAX_PATH); wcscpy(me + 1 + i, L"\" answer"); if (CreateProcessW(NULL, me, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &s, &p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); } }
   unsigned a, b, d, f; if (sscanf(v[1], "%u.%u.%u.%u", &a, &b, &d, &f) != 4) return 2;
   for (i = 0; i < 5; i++) {
@@ -132,5 +142,5 @@ int main(int c, char **v) {
     if (!e && (!r.status || r.status == 0xefff003f)) return 0;
     Sleep(500);
   }
-  return 1;
+  return failed(v, 1);
 }

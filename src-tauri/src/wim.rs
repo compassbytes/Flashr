@@ -105,6 +105,13 @@ impl Wim {
     }
 }
 
+/// Is deze Windows 32-bit? Daar werkt flashriso.exe niet.
+pub fn old32(w: &mut Wim) -> bool {
+    let Ok(Some(b)) = w.file("Windows/System32/cmd.exe") else { return false };
+    let at = b.get(60..64).map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
+    b.get(at..).is_some_and(|p| p.starts_with(b"PE\0\0\x4c\x01"))
+}
+
 /// winpeshl.ini die eerst `first` (in System32) draait en daarna start wat er al stond; zonder eigen winpeshl.ini is dat startnet.cmd.
 pub fn shell_with(own: Option<&[u8]>, first: &str) -> String {
     let own = own.unwrap_or(&[]);

@@ -12,23 +12,14 @@ foreach ($c in "WMI", "NetFx", "Scripting", "PowerShell") { "adding $c"; Add-Win
 "[LaunchApps]`r`nwpeinit.exe`r`npowershell.exe, -NoProfile -ExecutionPolicy Bypass -File %SYSTEMROOT%\System32\say.ps1`r`n" | Set-Content "$w\mount\Windows\System32\winpeshl.ini" -Encoding ascii
 # Looks for its settings the way OSDCloud does, reads a file from the ISO a while later, and says what it found
 @'
-$up = [Environment]::TickCount64; if (-not $up) { $up = [Environment]::TickCount }
-$now = Get-Date
-$say = "up=$up," + ((Get-Process winpeshl, wpeinit, smss, services, wininit, csrss, winlogon -ErrorAction Ignore | ForEach-Object { "$($_.Name)=" + [int]($up - ($now - $_.StartTime).TotalMilliseconds) }) -join ",")
 $f = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -ne 'C' } | ForEach-Object { Get-ChildItem "$($_.Root)OSDCloud\Automate" -Include "Start-OSDCloudGUI.json" -File -Force -Recurse -ErrorAction Ignore })
 $e = if ($f) { (Get-Content $f[0].FullName -Raw | ConvertFrom-Json).OSEdition } else { "none" }
-Start-Sleep 5
-$log = [Uri]::EscapeDataString((Get-Content X:\iso.log -ErrorAction Ignore) -join " | ")
+Start-Sleep 60
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
-for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,$say,log=$log"); break } catch { Start-Sleep 2 } }
+for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
 Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
-reg load HKLM\pe "$w\mount\Windows\System32\config\SYSTEM" | Out-Null
-reg query HKLM\pe\ControlSet001\Services\iScsiPrt /s; reg query HKLM\pe\ControlSet001\Enum\ROOT /s /f iscsi; reg query HKLM\pe\ControlSet001\Services\MSiSCSI
-Get-ChildItem "$w\mount\Windows\System32\newdev.dll", "$w\mount\Windows\System32\setupapi.dll", "$w\mount\Windows\INF\iscsi.inf" -ErrorAction Ignore | ForEach-Object FullName
-Get-Content "$w\mount\Windows\INF\iscsi.inf" | ForEach-Object { "inf: $_" }
-[gc]::Collect(); reg unload HKLM\pe | Out-Null
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
 '{ "OSEdition": "Pro" }' | Set-Content "$m\OSDCloud\Automate\Start-OSDCloudGUI.json"
 New-Item -ItemType Directory "$m\extra" | Out-Null
@@ -46,26 +37,45 @@ if (-not (Get-NetAdapter -Name Cable -ErrorAction SilentlyContinue)) {
 }
 New-VM -Name osd -Generation 2 -MemoryStartupBytes 3GB -NoVHD -SwitchName cable | Out-Null
 Set-VMMemory osd -DynamicMemoryEnabled $false; Set-VMFirmware osd -EnableSecureBoot Off -FirstBootDevice (Get-VMNetworkAdapter osd)
+# An older PC, without UEFI. Windows has no driver for the card such a virtual PC starts from, so a second card does the work in WinPE:
+# the ISO drive hangs on the first card and can't come back here, the OSDCloud folder must still arrive.
+New-VM -Name old -Generation 1 -MemoryStartupBytes 3GB -NoVHD | Out-Null; Set-VMMemory old -DynamicMemoryEnabled $false
+Get-VMNetworkAdapter old | Remove-VMNetworkAdapter; Add-VMNetworkAdapter old -IsLegacy $true -SwitchName cable; Add-VMNetworkAdapter old -SwitchName cable; Set-VMBios old -StartupOrder @("LegacyNetworkAdapter", "CD", "IDE", "Floppy")
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $bad = 0
+# The screen of a virtual PC as a small picture in the log (base64), only when it changed
+Add-Type -AssemblyName System.Drawing
+$script:last = ""
+function shot($vm) {
+  try {
+    $ns = "root\virtualization\v2"; $c = Get-CimInstance -Namespace $ns Msvm_ComputerSystem -Filter "ElementName='$vm'"
+    $v = $c | Get-CimAssociatedInstance -ResultClassName Msvm_VirtualSystemSettingData | Where-Object VirtualSystemType -eq "Microsoft:Hyper-V:System:Realized"
+    $x, $y = 720, 400
+    $r = Get-CimInstance -Namespace $ns Msvm_VirtualSystemManagementService | Invoke-CimMethod -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [CimInstance]$v; WidthPixels = [uint16]$x; HeightPixels = [uint16]$y }
+    if (-not $r.ImageData) { return }
+    $h = [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]$r.ImageData)); if ($h -eq $script:last) { return }; $script:last = $h
+    $b = [Drawing.Bitmap]::new($x, $y, [Drawing.Imaging.PixelFormat]::Format16bppRgb565)
+    $d = $b.LockBits([Drawing.Rectangle]::new(0, 0, $x, $y), "WriteOnly", $b.PixelFormat); [Runtime.InteropServices.Marshal]::Copy([byte[]]$r.ImageData, 0, $d.Scan0, $r.ImageData.Length); $b.UnlockBits($d)
+    $m = [IO.MemoryStream]::new(); $b.Save($m, [Drawing.Imaging.ImageFormat]::Png)
+    if ($m.Length -lt 60KB) { Write-Host "SHOT $vm $(Get-Date -Format HH:mm:ss) $([Convert]::ToBase64String($m.ToArray()))" }
+  } catch { Write-Host "no shot: $_" }
+}
 function try_iso($vm, $file, $want) {
   $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
   $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(@{ name = "PE"; folder = "Own"; path = "$w\$file.iso"; size = 1 }); opts = @{} } | ConvertTo-Json -Compress -Depth 5))
-  Start-Sleep 20; Start-VM $vm
-  $t = Get-Date; while (-not $l.Pending() -and ((Get-Date) - $t).TotalSeconds -lt 270) { Start-Sleep 1 }
+  Start-Sleep 20; Start-VM $vm; $from = Get-Date
+  $t = Get-Date; while (-not $l.Pending() -and ((Get-Date) - $t).TotalSeconds -lt 270) { Start-Sleep 3; if ($vm -eq "old") { shot $vm } }
   $said = "nothing"
   if ($l.Pending()) { $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $r = [IO.StreamReader]::new($s); $said = [Uri]::UnescapeDataString($r.ReadLine()); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length); $c.Close() }
-  "TIME $vm $env:FLASHR_TRY $([int]((Get-Date) - $t).TotalSeconds) s: $said"
+  "$vm ${file}: started after $([int]((Get-Date) - $from).TotalSeconds) s"
   Stop-VM $vm -TurnOff -Force
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
-  "ISCSI notes: $([IO.File]::Exists([IO.Path]::GetTempPath() + 'iscsi.txt'))"
-  Get-ChildItem $env:TEMP, C:\Windows\Temp -Filter iscsi.txt -ErrorAction Ignore | ForEach-Object { Get-Content $_.FullName | Select-Object -First 90 | ForEach-Object { "ISCSI $_" } }
-  if (1) { $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" } }
+  $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
+try_iso old pe "found=1,edition=Pro"
 try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
-if ($env:FLASHR_TRY) { exit 0 }
 try_iso osd win "setup from [D-Y] CDRom"
 exit $bad

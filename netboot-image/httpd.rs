@@ -2,7 +2,7 @@
 //! de HTTP-driver van UEFI hergebruikt altijd dezelfde verbinding en GRUB liep daar op vast.
 //! Gebruik: flashr-httpd <poort> <map>. Bestanden met HEAD en Range, plus scripts in /cgi-bin/.
 //! Op dezelfde poort zijn de ISO's in <map>/f ook een dvd-station (iSCSI) voor WinPE en Windows Setup, tot die pc herstart.
-//! flashr-httpd winpe <boot.wim> geeft de winpeshl.ini voor een eigen WinPE, flashr-httpd find de opdrachten om de schijf te zoeken.
+//! flashr-httpd winpe <boot.wim> geeft de winpeshl.ini voor een eigen WinPE, flashr-httpd find <nummer> de opdrachten om de schijf aan te koppelen en te zoeken.
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
@@ -98,6 +98,12 @@ fn client(mut c: TcpStream, root: &str) -> std::io::Result<()> {
         let Some(path) = decode(url.split('?').next().unwrap_or("")) else { return empty(&mut c, "404 Not Found") };
         let path = path.trim_start_matches('/');
         let _ = writeln!(std::io::stderr(), "[{}]:{}: url:/{path}", peer.ip(), peer.port());
+        if let Some(n) = path.strip_prefix("w/").and_then(|p| p.strip_suffix("/nodisc")).and_then(|n| n.parse::<usize>().ok()) {
+            // Zelf aankoppelen lukte daar niet: de volgende start van deze ISO doet het via iPXE
+            let f = format!("{root}/boot/{n}.ipxe");
+            if let Ok(t) = std::fs::read_to_string(&f) { let _ = std::fs::write(&f, t.replace("#slow ", "")); }
+            empty(&mut c, "200 OK")?; if close { return Ok(()); } continue;
+        }
         match path.strip_prefix("cgi-bin/") {
             Some(s) => script(&mut c, root, s, &peer.ip().to_string(), head)?,
             None => file(&mut c, &format!("{root}/{path}"), rng.as_deref(), head)?,
@@ -109,11 +115,13 @@ fn client(mut c: TcpStream, root: &str) -> std::io::Result<()> {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a[1].as_str() {
-        "find" => return print!("{}", iscsi::find_cmd()),
+        "find" => return print!("{}", iscsi::find_cmd("@SRV@", 80, &a[2])),
         "winpe" => {
-            let own = File::open(&a[2]).ok().and_then(|f| { let n = f.metadata().ok()?.len(); wim::Wim::open(f, vec![(0, n)]) }).and_then(|mut w| w.file("Windows/System32/winpeshl.ini").ok());
-            let Some(own) = own else { std::process::exit(1) };
-            return print!("{}", wim::shell_with(own.as_deref(), "flashr.cmd"));
+            let own = File::open(&a[2]).ok().and_then(|f| { let n = f.metadata().ok()?.len(); wim::Wim::open(f, vec![(0, n)]) }).and_then(|mut w| Some((w.file("Windows/System32/winpeshl.ini").ok()?, wim::old32(&mut w))));
+            let Some((own, old)) = own else { std::process::exit(1) };
+            print!("{}", wim::shell_with(own.as_deref(), "flashr.cmd"));
+            if old { let _ = std::io::stdout().flush(); std::process::exit(32) }
+            return;
         }
         _ => {}
     }

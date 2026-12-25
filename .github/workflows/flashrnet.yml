@@ -34,7 +34,7 @@ jobs:
       - name: Install what the build needs
         run: |
           sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends busybox-static dnsmasq-base console-setup-linux grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools cpio zstd kmod dosfstools qemu-system-x86 ovmf \
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends busybox-static dnsmasq-base console-setup-linux grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools cpio zstd kmod dosfstools wimtools qemu-system-x86 ovmf \
             build-essential autoconf automake libtool pkg-config libglib2.0-dev libnl-3-dev libnl-genl-3-dev
           rustup toolchain install "$RUST" --profile minimal -t x86_64-unknown-linux-musl && rustup default "$RUST"
       - name: Kernel, firmware and ksmbd
@@ -61,6 +61,9 @@ jobs:
           sudo chmod 666 /dev/kvm || true
           truncate -s 64M /tmp/stick.img && mkfs.vfat -n FLASHR /tmp/stick.img > /dev/null
           echo '{}' > /tmp/flashr.json && mcopy -i /tmp/stick.img /tmp/flashr.json ::flashr.json
+          # An own WinPE on the stick: just the files the server looks at
+          mkdir -p /tmp/pe/{sources,boot} /tmp/pw/Windows/System32 && echo x | tee /tmp/pe/boot/bcd > /tmp/pe/boot/boot.sdi && printf '[LaunchApps]\r\nwpeinit.exe\r\n' > /tmp/pw/Windows/System32/winpeshl.ini
+          wimlib-imagex capture /tmp/pw /tmp/pe/sources/boot.wim PE --boot --compress=LZX > /dev/null && xorriso -as mkisofs -quiet -J -r -o /tmp/pe.iso /tmp/pe && mcopy -i /tmp/stick.img /tmp/pe.iso ::pe.iso
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
           try() { # name, port, extra options
             n=$1; p=$2; shift 2
@@ -70,6 +73,9 @@ jobs:
             q=$!
             for i in $(seq 1 75); do curl -sf -m 3 "http://127.0.0.1:$p/menu.ipxe" -o "/tmp/$n.ipxe" && grep -q '^#!ipxe' "/tmp/$n.ipxe" && break; sleep 2; done
             curl -sf -m 5 "http://127.0.0.1:$p/wimboot" | cmp - src-tauri/netboot/wimboot || { echo "$n: FAIL"; cat "/tmp/$n.log"; kill $q; return 1; }
+            u="http://127.0.0.1:$p"; k=$(curl -sf "$u/menu.ipxe" | grep -o 'boot/[0-9]*\.ipxe' | head -1); k=${k//[!0-9]/}; k=${k:-1}
+            { curl -sf "$u/flashriso.exe" | cmp - src-tauri/netboot/flashriso.exe && curl -sf "$u/win/$k/winpeshl.ini" | grep flashr.cmd && curl -sf "$u/win/$k/flashr.cmd" | grep "flashriso.exe [0-9.]* 80 .*:iso$k " \
+              && curl -sf "$u/boot/$k.ipxe" | grep -E '^#slow sanhook|flashriso' && curl -sf "$u/w/$k/nodisc" && curl -sf "$u/boot/$k.ipxe" | grep '^sanhook'; } || { echo "$n: FAIL WinPE $k"; curl -s "$u/boot/$k.ipxe"; curl -s "$u/win/$k/flashr.cmd"; kill $q; return 1; }
             echo "$n: the server answers"; kill $q
           }
           try bios 8081 & a=$!

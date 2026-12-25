@@ -10,6 +10,7 @@ These files are included in the repository:
 | iPXE signed for Secure Boot v2.0.0 | `src-tauri/netboot/sb/snponly.efi` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe/releases, unchanged from `ipxeboot.tar.gz` |
 | shim (signed by Microsoft for iPXE) | `src-tauri/netboot/sb/shimx64.efi` | BSD-2-Clause | https://github.com/ipxe/shim, unchanged from `ipxeboot.tar.gz` |
 | wimboot 2.9.0 | `src-tauri/netboot/wimboot` | GPL-2.0-or-later | https://github.com/ipxe/wimboot |
+| flashriso | `src-tauri/netboot/flashriso.exe` | GPL-3.0, like Flashr | `tools/pe/flashriso.c` in this repository |
 | GNU GRUB | `src-tauri/netboot/core.0` | GPL-3.0-or-later | https://www.gnu.org/software/grub/, start script `src-tauri/netboot/early-bios.cfg` |
 | GNU GRUB (UEFI FlashrNet menu) | `src-tauri/netboot/grubmenu.efi.gz` | GPL-3.0-or-later | Ubuntu source package grub2 2.12-1ubuntu7.3, built with `netboot-image/grub/build.sh` and `flashrpick.c` |
 | webview2-com-sys, modified to load an embedded loader | `src-tauri/vendor/webview2-com-sys/` | MIT (`licenses/webview2-rs-MIT.txt`) | https://github.com/wravery/webview2-rs |

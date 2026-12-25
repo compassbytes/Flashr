@@ -104,10 +104,12 @@ boot_lines() {
     echo "sanboot --no-describe http://\${srv}/f/$n.iso || goto failed"
   elif [ "$kind" = windows ]; then
     . /srv/www/win/$n/paths
-    # De hele ISO als dvd-station; WinPE neemt dat over en houdt het tot de herstart
-    echo "sanhook --drive 0xe0 iscsi:\${srv}::80::iqn.2025-12.com.compassbytes.flashr:iso$n ||"
+    # De hele ISO als dvd-station, tot de herstart. Dat doet flashriso.exe in WinPE zelf; via iPXE duurt de start minuten langer, dus alleen als het moet
+    slow='#slow '; { [ -f /srv/www/win/$n/flashr.cmd ] && [ ! -f /srv/www/win/$n/slow ]; } || slow=
+    echo "${slow}sanhook --drive 0xe0 iscsi:\${srv}::80::iqn.2025-12.com.compassbytes.flashr:iso$n ||"
     echo "kernel http://\${srv}/wimboot gui || goto failed"
     for x in winpeshl.ini flashr.cmd; do [ ! -f /srv/www/win/$n/$x ] || echo "initrd --name $x http://\${srv}/win/$n/$x $x || goto failed"; done
+    [ -z "$slow" ] || echo "initrd --name flashriso.exe http://\${srv}/flashriso.exe flashriso.exe || goto failed"
     echo "initrd --name BCD http://\${srv}/m/$n$BCD BCD || goto failed"
     echo "initrd --name boot.sdi http://\${srv}/m/$n$SDI boot.sdi || goto failed"
     echo "initrd --name boot.wim http://\${srv}/m/$n$WIM boot.wim || goto failed"
@@ -222,9 +224,11 @@ win_setup() {
   SDI=$(ifind $m boot/boot.sdi); [ -n "$BCD" ] && [ -n "$SDI" ] || return 1
   d=/srv/www/win/$n; mkdir -p $d
   echo "WIM=${WIM#$m}; BCD=${BCD#$m}; SDI=${SDI#$m}" > $d/paths
-  flashr-httpd find > /run/find.cmd
+  flashr-httpd find $n > /run/find.cmd
   if [ -z "$SETUP" ]; then # eigen WinPE: alleen wachten op de schijf, daarna doet hij wat hij altijd doet
-    flashr-httpd winpe "$WIM" > $d/winpeshl.ini || { rm $d/winpeshl.ini; echo "iso $n: boot.wim could not be read" >> /run/flashr.log; return 0; }
+    flashr-httpd winpe "$WIM" > $d/winpeshl.ini; r=$?
+    [ $r != 32 ] || touch $d/slow # 32-bit: flashriso.exe werkt daar niet
+    [ $r = 0 ] || [ $r = 32 ] || { rm $d/winpeshl.ini; echo "iso $n: boot.wim could not be read" >> /run/flashr.log; return 0; }
     win_cmd winpe.cmd $n > $d/flashr.cmd
     return 0
   fi

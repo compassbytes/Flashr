@@ -38,7 +38,7 @@ cp $N/core.0 $N/ipxe.lkrn $N/fonts/*.pf2 $N/../theme/flashr/pill*.png $R/lib/fla
 # UEFI: GRUB zonder netwerk; roomoff = plek waar gfx.sh het hele menu (tar) in zet
 gunzip -c $N/grubmenu.efi.gz > $R/lib/flashr/grub/grubmenu.efi
 grep -obUa FLASHRMENUDISK__ $R/lib/flashr/grub/grubmenu.efi | head -n 1 | cut -d: -f1 > $R/lib/flashr/grub/roomoff
-mkdir -p $R/srv/www; cp $N/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot
+mkdir -p $R/srv/www; cp $N/bg.png $R/srv/www/bg.png; cp $W/wimboot $R/srv/www/wimboot; cp $N/flashriso.exe $R/srv/www/flashriso.exe
 chmod +x $R/init $R/lib/flashr/*.sh $R/srv/www/cgi-bin/*
 # ISO
 I=$W/iso; rm -rf $I; mkdir -p $I/boot/grub
