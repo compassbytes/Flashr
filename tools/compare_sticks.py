@@ -1,5 +1,6 @@
 """Compare two stick images byte for byte. Fields that are random on every stick (ids and the checksums over them) are blanked in both first.
-usage: compare_sticks.py A B [--fs]    --fs: also compare partition 1.  Raw images and .vhd files both work."""
+usage: compare_sticks.py A B [--fs]    --fs: also compare partition 1.  Raw images and .vhd files both work.
+--windows: accept up to 4 sectors that Windows wrote itself on connecting (folder System Volume Information, with the time)"""
 import os, sys, struct, zlib
 S=512
 def rd(f,a,n): f.seek(a); return bytearray(f.read(n))
@@ -52,6 +53,11 @@ def filled(a,b,s,e):
             else: end=e
             todo.update(range((at-s)//M,(end-s+M-1)//M)); at=end
     for i in sorted(todo): yield s+i*M,min(M,e-s-i*M)
+def files(b):
+    """First sector of the root folder on exFAT or FAT32; everything before it is the layout."""
+    if b[3:8]==b'EXFAT': return struct.unpack_from('<I',b,88)[0]+(struct.unpack_from('<I',b,96)[0]-2<<b[109])
+    if b[82:87]==b'FAT32': return struct.unpack_from('<H',b,14)[0]+b[16]*struct.unpack_from('<I',b,36)[0]+(struct.unpack_from('<I',b,44)[0]-2)*b[13]
+    return 1<<62
 def main():
     a,b=load(sys.argv[1]),load(sys.argv[2]); n=size(a); bad=0
     if n!=size(b): print('sizes differ',n,size(b)); return 1
@@ -71,14 +77,16 @@ def main():
         for t in (x,y): norm_gpt(t,32*S,0)
         bad|=diff('backup GPT',x,y)
     if '--fs' in sys.argv:
-        s,e=pa[0][0]*S,(pa[0][1]+1)*S; cnt=0; first=None
+        s,e=pa[0][0]*S,(pa[0][1]+1)*S; cnt=0; first=None; own=0; root=files(rd(a,s,512))
         for at,m in filled(a,b,s,e):
             x,y=rd(a,at,m),rd(b,at,m)
             if x!=y:
                 for o in range(0,m,512):
                     if x[o:o+512]!=y[o:o+512]:
+                        if '--windows' in sys.argv and (at+o-s)//512>=root and own<4: own+=1; continue
                         cnt+=1
                         if first is None: first=(at+o-s)//512; d=[(i,x[o+i],y[o+i]) for i in range(512) if x[o+i]!=y[o+i]][:8]
+        if own: print(f'  partition 1: {own} sectors by Windows itself, from sector {root} (root folder) on')
         if cnt: print(f'  partition 1: {cnt} sectors differ, first is sector {first}, bytes {d}'); bad=1
         else: print(f'  partition 1: identical ({(e-s)>>20} MB)')
     return bad

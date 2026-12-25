@@ -14,7 +14,7 @@ def diskpart(*l):
     if r.returncode: raise SystemExit(r.stdout)
 def attach(p):
     """The disk number. Checked twice: a wrong number would mean writing to another disk."""
-    n=ps(f"Mount-DiskImage -ImagePath '{p}' -StorageType VHD -Access ReadWrite -NoDriveLetter | Out-Null; for($i=0;$i -lt 40;$i++){{ $d=Get-Disk | Where-Object Location -eq '{p}'; if($d){{ break }}; Start-Sleep -Milliseconds 250 }}; if($d.IsOffline){{ Set-Disk $d.Number -IsOffline $false }}; $d.Number")
+    n=ps(f"Mount-DiskImage -ImagePath '{p}' -StorageType VHD -Access ReadWrite | Out-Null; for($i=0;$i -lt 40;$i++){{ $d=Get-Disk | Where-Object Location -eq '{p}'; if($d){{ break }}; Start-Sleep -Milliseconds 250 }}; if($d.IsOffline){{ Set-Disk $d.Number -IsOffline $false }}; $d.Number")
     if not n.isdigit() or int(n)==0: raise SystemExit(f'virtual disk not attached: {n!r} '+ps('Get-Disk | Format-List Number,Location,Size,BusType'))
     return int(n)
 def detach(p): ps(f"Dismount-DiskImage -ImagePath '{p}' | Out-Null")
@@ -36,7 +36,7 @@ def flashr(n,op,gpt=False,sb=True,fs='exfat',reserve=0):
 def look(n):
     return ps(f"Get-Partition -DiskNumber {n} | ForEach-Object {{ $v=Get-Volume -Partition $_ -ErrorAction SilentlyContinue; \"$($_.Offset) $($_.Size) letter=$([bool][int]$_.DriveLetter) $($v.FileSystem) $($v.FileSystemLabel) $($v.AllocationUnitSize) $($v.HealthStatus)\" }}").splitlines()
 def same(name,v,f,fs):
-    old=sys.argv; sys.argv=['',v,f]+(['--fs'] if fs else [])
+    old=sys.argv; sys.argv=['',v,f]+(['--fs','--windows'] if fs else [])
     try: return compare_sticks.main()==0
     finally: sys.argv=old
 def case(name,mb,vargs,fargs,before=None,exact=False):
@@ -51,7 +51,7 @@ def case(name,mb,vargs,fargs,before=None,exact=False):
     detach(f); print('  Ventoy',lv); print('  Flashr',lf); ok&=lv==lf and same(name,v,f,exact)
     os.remove(v); os.remove(f); print('ok  ' if ok else 'FAIL',name,flush=True); return ok
 def own(style,size=''):   # a stick with files of your own
-    return lambda n: print(ps(f"Initialize-Disk {n} -PartitionStyle {style}; $p=New-Partition -DiskNumber {n} {size or '-UseMaximumSize'} -AssignDriveLetter; Format-Volume -Partition $p -FileSystem NTFS -NewFileSystemLabel Mine -Confirm:$false | Out-Null; Set-Content \"$($p.DriveLetter):\\mine.txt\" 'keep me'"),end='')
+    return lambda n: print(ps(f"Initialize-Disk {n} -PartitionStyle {style}; Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Remove-Partition -Confirm:$false; $p=New-Partition -DiskNumber {n} -Offset 1MB {size or '-UseMaximumSize'} -AssignDriveLetter; Format-Volume -Partition $p -FileSystem NTFS -NewFileSystemLabel Mine -Confirm:$false | Out-Null; Set-Content \"$($p.DriveLetter):\\mine.txt\" 'keep me'"),end='')
 def stick(*a):
     def f(n):
         ventoy(n,'/I',*a)
