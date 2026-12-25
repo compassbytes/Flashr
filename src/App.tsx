@@ -1172,6 +1172,10 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
   const t = useT();
   const [pct, setPct] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
+  // Smart App Control aan: eerst uitleggen, niet bijwerken. null = nog aan het kijken
+  const [sac, setSac] = useState<boolean | null>(null);
+  const look = () => { setSac(null); api.smartAppControl().then(setSac).catch(() => setSac(false)); };
+  useEffect(look, []);
   const go = async () => {
     setPct(0); setMsg("");
     try {
@@ -1183,6 +1187,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
       setPct(null);
       const err = String(e);
       if (/stopped by you/i.test(err)) { onClose(); return; }
+      if (err.includes("SMART_APP_CONTROL")) { setSac(true); return; }
       if (err.includes("PORTABLE")) { if (u.page) api.openLink(u.page); setMsg(t.upPortable); }
       else setMsg(fill(t.upFail, { e: err }));
     }
@@ -1192,7 +1197,8 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
       <div className="sheet-back center" onClick={() => pct === null && onClose()}>
         <div className="dialog whatsnew" onClick={(e) => e.stopPropagation()}>
           <div className="wn-head"><span className="wn-badge"><Icon name="gift" /></span><div><h2>{fill(t.upTitle, { v: u.version })}</h2><span className="target-chip">Flashr {APP_VERSION} → {u.version}</span></div></div>
-          <p className="muted">{t.upText}</p>
+          {sac ? <div className="up-sac" role="alert"><span className="action-icon"><Icon name="shield" /></span><div><strong>{t.sacT}</strong><p>{t.sacA}</p><p>{t.sacB}</p><button onClick={() => api.openLink("https://support.microsoft.com/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions")}>{t.sacMore} ↗</button></div></div>
+            : <p className="muted">{t.upText}</p>}
           {(() => {
             // Wat is er nieuw: 2-3 regels in de eigen taal (EN als terugval), anders de korte notitie
             const n = u.notesI18n ?? {};
@@ -1205,7 +1211,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
             {pct !== null
               ? <button className="btn" onClick={() => api.cancelDownloads("update")}>{t.cancel}</button>
               : <button className="btn" onClick={onClose}>{t.upLater}</button>}
-            {(!msg || pct !== null) && <button className="btn primary" disabled={pct !== null} onClick={go}>{t.upNow}</button>}
+            {sac ? <button className="btn primary" onClick={look}>{t.sacAgain}</button> : (!msg || pct !== null) && <button className="btn primary" disabled={pct !== null || sac === null} onClick={go}>{t.upNow}</button>}
           </div>
         </div>
       </div>

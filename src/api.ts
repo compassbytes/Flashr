@@ -584,6 +584,9 @@ export async function pendingUpdate(): Promise<AppUpdate | null> {
   return invoke<AppUpdate | null>("pending_update");
 }
 
+/** Staat Smart App Control van Windows 11 aan? Dan start een nieuwe Flashr niet en werken we niet bij. */
+export async function smartAppControl(): Promise<boolean> { return isDemo ? false : invoke<boolean>("smart_app_control"); }
+
 /** Downloadt de nieuwe versie (https + sha256 uit de ondertekende version.json) en start de installatie. */
 export async function installUpdate(onP: (f: number) => void, onNote?: (n: string) => void): Promise<string> {
   const un = await listen<number>("app-update", (e) => onP(e.payload));
