@@ -75,9 +75,10 @@ def main():
     if '--windows' in sys.argv and len(x)==len(y):
         d=[i for i in range(len(x)) if x[i]!=y[i]]
         # Only the times of the folder System Volume Information and what Windows puts in it
-        names={bytes(x[i//32*32:i//32*32+11]) for i in d}
+        line=lambda i: bytes(x[i//32*32:i//32*32+11]); inside=b'\x0c\0\0\0'   # WPSettings.dat: its length and a time
+        names={line(i) for i in d if line(i)[:4]!=inside}
         if d: print('  partition 2: other times on',sorted(n.decode('latin1').strip() for n in names))
-        if d and all(i%32 in (13,14,15,16,17,18,19,22,23,24,25) for i in d) and {n[:8].strip() for n in names}<={b'SYSTEM~1',b'.',b'..',b'WPSETT~1',b'INDEXE~1'}: y=x
+        if {n[:8].strip() for n in names}<={b'SYSTEM~1',b'.',b'..',b'WPSETT~1',b'INDEXE~1'} and all(4<=i%32<12 if line(i)[:4]==inside else i%32 in (13,14,15,16,17,18,19,22,23,24,25) for i in d): y=x
     bad|=diff('partition 2',x,y)
     if gpt:
         x,y=[rd(f,n-33*S,33*S) for f in (a,b)]
