@@ -37,6 +37,7 @@ include_dir = "0.7"
 md-5 = "0.10"
 flate2 = "1"
 bzip2 = "0.6"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "gif", "bmp"] }
 msi = "0.11"
 base64 = "0.22"

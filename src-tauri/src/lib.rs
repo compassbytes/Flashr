@@ -7,6 +7,7 @@ mod deploy;
 mod winget;
 mod disks;
 mod engine;
+mod stick;
 mod portable;
 mod tools;
 mod unattend;
@@ -26,6 +27,7 @@ mod wim;
 mod netpanel;
 
 pub fn netserver_main() -> i32 { netd::main() }
+pub fn stick_main() -> i32 { stick::main() }
 
 #[tauri::command]
 fn get_catalog() -> catalog::Catalog {
