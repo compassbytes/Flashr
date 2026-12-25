@@ -21,6 +21,7 @@ import * as api from "./api";
 import { OpenSet, ReviewSet, ShareSet, useR, useSetDrop } from "./SetDialogs";
 import { parseSet, sameLang, setFromPath, type StickSet } from "./stickset";
 import { Select } from "./Select";
+import { StickFit, roomOn, useF } from "./StickFit";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
@@ -1662,7 +1663,7 @@ export function usePwGate(): [(diskId: string, stickName: string) => Promise<boo
 let toApps = false;
 window.addEventListener("flashr-programs", () => { toApps = true; });
 function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () => void; onOwn: () => void }) {
-  const w = useW();
+  const w = useW(), f = useF();
   const t = useT(); const gb = useGb();
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -1692,6 +1693,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [outdated, setOutdated] = useState<api.Outdated[]>([]);
   const [askUpd, setAskUpd] = useState<string[] | null>(null);
   const [askAdd, setAskAdd] = useState<string[] | null>(null);
+  // Aangevinkt maar nog niet geplaatst; blijft staan als je een andere stick kiest
+  const [picked, setPicked] = useState<string[]>([]);
   const [st, setSt] = useState<api.StickStatus | null>(null);
   const [updOpen, setUpdOpen] = useState(false);
   const [stBusy, setStBusy] = useState(false);
@@ -1769,6 +1772,16 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     startInstall(catalog, target, stickName, ids, isUpdate, lib);
     if (!isUpdate) openWatch(ids);
   }
+  const pending = catalog.items.filter((i) => queuedIds().has(i.id) || busy?.ids.includes(i.id));
+  const picks = isLib ? [] : catalog.items.filter((i) => picked.includes(i.id) && !installed.has(i.id) && !pending.includes(i));
+  const pickNeed = picks.reduce((a, i) => a + i.sizeBytes, 0);
+  const room = isLib ? null : roomOn(sticks?.find((x) => x.id === target), pending);
+  const noRoom = (i: Item) => room != null && i.sizeBytes > room - pickNeed && !installed.has(i.id) && !pending.includes(i) && !picks.includes(i);
+  const toggle = (id: string) => setPicked((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  const place = () => {
+    const ids = picks.map((i) => i.id);
+    if (ids.some((id) => libIds.has(id))) setAskAdd(ids); else install(ids);
+  };
   // Klaar terwijl je ergens anders was? Dan nu bijwerken en melden.
   useEffect(() => {
     if (!job || job.state === "busy" || job.seen) return;
@@ -1776,6 +1789,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (job.target === target) {
       api.installedItems(job.target).then((ids) => setInstalled(new Set(ids)));
       api.outdatedItems(job.target).then(setOutdated);
+      api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {});
     }
     if (job.state === "error") setError(job.err ?? "");
     else if (job.lib) { setToast({ text: fill(t.libDone, { n: job.names }), kind: "ok" }); api.libraryList().then((l) => setLibIds(new Set(l.map((f) => f.id ?? "")))); }
@@ -1794,6 +1808,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       setRm({ item, phase: "busy", step: 2 });
       const [now] = await Promise.all([api.installedItems(target), pause(600)]);
       setInstalled(new Set(now));
+      setPicked((l) => l.filter((id) => id !== item.id));
+      api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {});
       if (now.includes(item.id)) throw new Error(item.name);
       setRm(null);
       api.addLog({ stick: stickName, action: "remove", detail: `${item.name} ${item.version}` });
@@ -1831,26 +1847,28 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
     if (old) return <button className={cls + " upd"} title={`${old.oldVersion} → ${newVer(t, old)}`} onClick={(e) => { e.stopPropagation(); setAskUpd([item.id]); }}><Icon name="refresh" />{t.updBtn}</button>;
     if (installed.has(item.id)) return <button className={cls + " done"} onClick={(e) => { e.stopPropagation(); remove(item); }} title={t.clickRemove}><Icon name="check" /><em data-remove={t.removeIt}>{t.onStick}</em></button>;
-    return <button className={cls} disabled={!target && !mustPick} onClick={(e) => { e.stopPropagation(); setAskAdd([item.id]); }}>{t.get}</button>;
+    if (picked.includes(item.id)) return <button className={cls + " picked"} aria-pressed title={fill(f.drop, { n: item.name })} onClick={(e) => { e.stopPropagation(); toggle(item.id); }}><Icon name="check" />{f.pick}</button>;
+    return <button className={cls} disabled={!target && !mustPick} onClick={(e) => { e.stopPropagation(); toggle(item.id); }}>{t.get}</button>;
   };
 
   const renderTile = (i: Item) => {
           const fam = familyOf(i);
           const many = fam.length > 1;
           const on = fam.filter((x) => (isLib ? libIds : installed).has(x.id)).length;
+          const sel = picks.filter((x) => fam.includes(x)).length;
           const run = busy && fam.some((x) => busy.ids.includes(x.id));
           return (
             <div key={i.id} className="tile" title={!many && running(i.id) ? t.watchIt : summary(t, i)} onClick={() => (!many && running(i.id) ? openWatch([i.id]) : setOpen(i))}>
               <AppIcon item={many ? { ...i, name: i.family! } : i} size={50} />
               <div className="grow">
                 <strong>{many ? i.family : i.name}</strong>
-                <span className="muted small">{many ? fill(t.famCount, { n: fam.length }) : (i.sizeBytes ? `${i.version} · ${gb(i.sizeBytes)}` : t.drvLink)}</span>
+                <span className="muted small">{many ? fill(t.famCount, { n: fam.length }) : (!i.sizeBytes ? t.drvLink : noRoom(i) ? <>{gb(i.sizeBytes)} · <span className="no-fit">{f.noFit}</span></> : `${i.version} · ${gb(i.sizeBytes)}`)}</span>
                 {!isLib && libOn && fam.some((x) => libIds.has(x.id)) && <span className="lib-badge"><Icon name="folder" />{t.libInFolder}</span>}
               </div>
               {many
                 ? (run
                   ? <button className="get busy" title={t.watchIt} onClick={(e) => { e.stopPropagation(); openWatch(busy.ids); }}><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></button>
-                  : <button className={"get" + (on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
+                  : <button className={"get" + (sel ? " picked" : on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{sel ? <><Icon name="check" />{sel}</> : on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
                 : action(i)}
             </div>
           );
@@ -1928,7 +1946,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       )}
 
       {!needle && cat === "all" && <StoreBanner catalog={catalog} installed={installed} action={(i) => action(i, true)} open={setOpen}
-        addAll={(ids) => setAskAdd(ids)} canAdd={(!!target || mustPick) && !isLib} />}
+        picked={picked} addAll={(ids) => setPicked((l) => [...new Set([...l, ...ids])])} canAdd={(!!target || mustPick) && !isLib} />}
       <div className="seg cat-tabs">
         {cats.map((c) => <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => setCat(c.id)}>{c.label}</button>)}
       </div>
@@ -1944,10 +1962,10 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       {(() => {
         const st = sticks?.find((x) => x.id === target);
         if (!st && !libOn && !mustPick) return null;
-        const pend = catalog.items.filter((i) => queuedIds().has(i.id) || busy?.ids.includes(i.id));
-        const need = pend.reduce((a, i) => a + i.sizeBytes, 0);
-        return <div className="store-foot">
-          {st && !isLib && <BigStick disk={st} items={catalog.items.filter((i) => installed.has(i.id) || pend.includes(i))} />}
+        const need = pending.reduce((a, i) => a + i.sizeBytes, 0);
+        return <div className={"store-foot" + (picks.length ? " has-fit" : "")}>
+          {picks.length > 0 && <StickFit disk={st} others={sticks?.filter((x) => x.id !== target) ?? []} picks={picks} pending={pending} onDrop={toggle} onClear={() => setPicked([])} onStick={choose} onGo={place} />}
+          {st && !isLib && <BigStick disk={st} items={catalog.items.filter((i) => installed.has(i.id) || pending.includes(i))} />}
           <div className="grow"><strong>{isLib ? t.libChip : mustPick ? t.pickStick : st?.name}</strong><span className="muted small">{isLib ? libDir : st?.freeBytes != null ? fill(t.spFree, { f: gb(Math.max(0, st.freeBytes - need)), t: gb(st.sizeBytes) }) : ""}</span></div>
           <span className="muted small">{t.installOn}</span>
           <div className="seg">
@@ -1973,7 +1991,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
               {familyOf(open).map((v) => (
                 <div key={v.id} className={"fam-row" + (running(v.id) ? " watch" : "")} title={running(v.id) ? t.watchIt : undefined} onClick={running(v.id) ? () => { setOpen(null); openWatch([v.id]); } : undefined}>
                   <AppIcon item={v} size={34} />
-                  <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}</span></div>
+                  <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}{noRoom(v) && <> · <span className="no-fit">{f.noFit}</span></>}</span></div>
                   {action(v)}
                 </div>
               ))}
@@ -2096,8 +2114,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
 }
 
 /** Grote schuivende banner met uitgelichte systemen en voorstellen. */
-function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { catalog: Catalog; installed: Set<string>; action: (i: Item) => React.ReactNode; open: (i: Item) => void; addAll: (ids: string[]) => void; canAdd: boolean }) {
-  const t = useT(); const gb = useGb();
+function StoreBanner({ catalog, installed, picked, action, open, addAll, canAdd }: { catalog: Catalog; installed: Set<string>; picked: string[]; action: (i: Item) => React.ReactNode; open: (i: Item) => void; addAll: (ids: string[]) => void; canAdd: boolean }) {
+  const t = useT(), f = useF(); const gb = useGb();
   const [[at, was], setPos] = useState([0, -1]);
   const [hold, setHold] = useState(false);
   const box = useRef<HTMLElement>(null);
@@ -2130,7 +2148,7 @@ function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { cat
               <div className="ban-t">
                 <small>{s.k}</small><h2>{s.h}</h2><p>{s.p}</p>
                 <div className="ban-go">
-                  {s.list.length === 1 ? action(s.list[0]) : left.length
+                  {s.list.length === 1 ? action(s.list[0]) : left.length && left.every((x) => picked.includes(x.id)) ? <span className="get big done"><Icon name="check" /><em>{f.pick}</em></span> : left.length
                     ? <button className="get big" disabled={!canAdd} onClick={() => addAll(left.map((x) => x.id))}>{t.addAll}</button>
                     : <span className="get big done"><Icon name="check" /><em>{t.onStick}</em></span>}
                   <span>{s.list.length === 1 ? s.list[0].version : s.list.map((x) => x.name).join(", ")}{s.list.some((x) => x.sizeBytes) ? ` · ${gb(s.list.reduce((a, x) => a + x.sizeBytes, 0))}` : ""}</span>
