@@ -31,7 +31,6 @@ jobs:
         run: ./tools/try_disc.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
 
   osdcloud:
-    if: false
     runs-on: windows-2025
     timeout-minutes: 50
     strategy:

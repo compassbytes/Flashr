@@ -1,6 +1,5 @@
 /* Connects an ISO of the FlashrNet server as a DVD drive in WinPE. WinPE has the iSCSI driver but not the program for it,
    so this asks the driver itself. Usage: flashriso <address> <port> <name> */
-#include <winsock2.h>
 #include <windows.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
@@ -26,16 +25,6 @@ ULONG WINAPI WmiExecuteMethodW(HANDLE, const WCHAR *, ULONG, ULONG, void *, ULON
 static GUID ops = { 0xea4d82bf, 0x29da, 0x4e12, { 0x80, 0x0a, 0xe5, 0x43, 0x79, 0x64, 0x46, 0x2c } };
 static GUID hba = { 0x58515bf3, 0x2f59, 0x4f37, { 0xb7, 0x4f, 0x85, 0xae, 0xec, 0x65, 0x2a, 0xd6 } };
 
-/* Try-out: can this PC reach the server at all? */
-static void reach(const char *ip, int port) {
-  WSADATA w; WSAStartup(0x202, &w); ULONG t = GetTickCount();
-  for (int i = 0; i < 20; i++) {
-    SOCKET s = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a = { AF_INET, htons(port) }; a.sin_addr.s_addr = inet_addr(ip);
-    int r = connect(s, (struct sockaddr *)&a, sizeof a), e = r ? WSAGetLastError() : 0; closesocket(s);
-    printf("tcp %d: %d after %lu ms\n", i, e, GetTickCount() - t); if (!r) return; Sleep(500);
-  }
-}
-
 /* Text in these structures starts with its length in bytes. */
 static void counted(WCHAR *to, const WCHAR *t) { wcscpy(to + 1, t); to[0] = (WCHAR)(wcslen(t) * 2); }
 
@@ -51,7 +40,6 @@ static int instance(WCHAR *name, int max) {
 
 /* The driver only starts by itself when the firmware passed on an iSCSI disk. Otherwise its device has to be made or started. */
 static GUID scsi = { 0x4d36e97b, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
-static const char *way = "";
 static void device(void) {
   SP_DEVINFO_DATA d = { sizeof d }; HDEVINFO l = SetupDiGetClassDevsW(NULL, L"ROOT", NULL, DIGCF_ALLCLASSES); int have = 0;
   for (DWORD i = 0; SetupDiEnumDeviceInfo(l, i, &d); i++) {
@@ -68,8 +56,8 @@ static void device(void) {
   struct { const WCHAR *name; DWORD v; } set[] = {
     { L"MaxTransferLength", 262144 }, { L"MaxBurstLength", 262144 }, { L"FirstBurstLength", 65536 }, { L"MaxRecvDataSegmentLength", 65536 },
     { L"MaxPendingRequests", 255 }, { L"MaxConnectionRetries", 0xffffffff }, { L"MaxRequestHoldTime", 60 }, { L"LinkDownTime", 15 }, { L"DelayBetweenReconnect", 5 },
-    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", strcmp(way, "wmi2") ? 1 : 10 },
-    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", strcmp(way, "wmi3") ? 1 : 0 } };
+    { L"TCPConnectTime", 15 }, { L"TCPDisconnectTime", 15 }, { L"WMIRequestTimeout", 30 }, { L"SrbTimeoutDelta", 15 }, { L"PortalRetryCount", 5 }, { L"NetworkReadyRetryCount", 1 },
+    { L"ErrorRecoveryLevel", 2 }, { L"ImmediateData", 1 }, { L"InitialR2T", 0 }, { L"EnableNOPOut", 0 }, { L"IPSecConfigTimeout", 1 } };
   l = SetupDiCreateDeviceInfoList(&scsi, NULL); d.cbSize = sizeof d;
   if (!SetupDiCreateDeviceInfoW(l, L"iSCSIPrt", &scsi, L"Microsoft iSCSI Initiator", NULL, DICD_GENERATE_ID, &d)) e = GetLastError();
   if (!e && !SetupDiSetDeviceRegistryPropertyW(l, &d, SPDRP_HARDWAREID, (const BYTE *)hw, sizeof hw)) e = GetLastError();
@@ -93,55 +81,56 @@ static void device(void) {
 /* Never keeps the start of the PC waiting: the server has another way to hand over the files. */
 static DWORD WINAPI enough(void *x) { (void)x; Sleep(150000); printf("too long\n"); ExitProcess(9); }
 
-/* The request with which the driver asks the service for help */
-static DWORD WINAPI serve(void *x) {
-  (void)x; static UCHAR in[0x10840]; DWORD n = 0; GUID g = { 0x2accfe60, 0xc130, 0x11d2, { 0xb0, 0x82, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b } };
-  HDEVINFO l = SetupDiGetClassDevsW(&g, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE); SP_DEVICE_INTERFACE_DATA d = { sizeof d };
-  for (int i = 0; SetupDiEnumDeviceInterfaces(l, NULL, &g, i, &d); i++) {
-    static BYTE b[2000]; SP_DEVICE_INTERFACE_DETAIL_DATA_W *t = (void *)b; t->cbSize = sizeof *t; if (!SetupDiGetDeviceInterfaceDetailW(l, &d, t, sizeof b, NULL, NULL)) continue;
-    WCHAR u[600]; wcsncpy(u, t->DevicePath, 599); u[599] = 0; CharUpperW(u); if (!wcsstr(u, L"ISCSIPRT")) continue;
-    HANDLE f = CreateFileW(t->DevicePath, GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL); printf("port %ls %lu\n", t->DevicePath, f == INVALID_HANDLE_VALUE ? GetLastError() : 0);
-    for (int t = 0; t < 6; t++) {
-      memset(in, 0, sizeof in); ((ULONG *)in)[0] = 1; ((ULONG *)in)[2] = 0x438; ((ULONG *)in)[3] = 0x11; static UCHAR out[0x10878]; memset(out, 0, sizeof out);
-      BOOL ok = DeviceIoControl(f, 0x4d038, in, sizeof in, out, sizeof out, &n, NULL);
-      printf("request %d ok %d error %lu size %lu at %lu\n", t, ok, GetLastError(), n, GetTickCount());
-      for (DWORD k = 0; k < sizeof out; k += 16) { int any = 0; for (int q = 0; q < 16; q++) any |= out[k + q]; if (!any) continue; printf("  %04lx", k); for (int q = 0; q < 16; q++) printf(" %02x", out[k + q]); printf("\n"); }
-    }
+/* The driver asks the iSCSI service for its consent before every connection, and WinPE has no such service.
+   This answers in its place, as long as the PC runs, so a lost connection comes back too. */
+static HANDLE port(void) {
+  static BYTE b[2000]; GUID g = { 0x2accfe60, 0xc130, 0x11d2, { 0xb0, 0x82, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b } };
+  HDEVINFO l = SetupDiGetClassDevsW(&g, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE); SP_DEVICE_INTERFACE_DATA d = { sizeof d }; HANDLE f = INVALID_HANDLE_VALUE;
+  for (int i = 0; f == INVALID_HANDLE_VALUE && SetupDiEnumDeviceInterfaces(l, NULL, &g, i, &d); i++) {
+    SP_DEVICE_INTERFACE_DETAIL_DATA_W *t = (void *)b; WCHAR u[600]; t->cbSize = sizeof *t;
+    if (!SetupDiGetDeviceInterfaceDetailW(l, &d, t, sizeof b, NULL, NULL)) continue;
+    wcsncpy(u, t->DevicePath, 599); u[599] = 0; CharUpperW(u);
+    if (wcsstr(u, L"ISCSIPRT")) f = CreateFileW(t->DevicePath, GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL);
   }
-  return 0;
+  SetupDiDestroyDeviceInfoList(l); return f;
+}
+typedef struct { ULONG version, pad, size, what; ULONGLONG a, id; UCHAR rest[0x10820]; } Ask;
+static int answer(void) {
+  static Ask in, out; static UCHAR more[0x10878]; HANDLE f = port(), r = port(); DWORD n; int bad = 0;
+  if (f == INVALID_HANDLE_VALUE || r == INVALID_HANDLE_VALUE) return 5;
+  while (bad < 200) {
+    memset(&in, 0, sizeof in); in.version = 1; in.size = 0x438; in.what = 0x11; memset(more, 0, sizeof more);
+    if (!DeviceIoControl(f, 0x4d038, &in, sizeof in, more, sizeof more, &n, NULL) || n < 0x20) { bad++; Sleep(50); continue; }
+    Ask *q = (void *)more; if (q->what != 5) continue;
+    memset(&out, 0, 0x840); out.version = 1; out.size = 0x438; out.what = 0x0e; out.id = q->a;
+    DeviceIoControl(r, 0x4d038, &out, 0x840, NULL, 0, &n, NULL); bad = 0;
+  }
+  return 6;
 }
 
 int main(int c, char **v) {
+  if (c == 2 && !strcmp(v[1], "answer")) return answer();
   if (c < 4) return 2;
-  WCHAR name[512]; int i;
-  if (c > 4) way = v[4];
+  WCHAR name[512], me[MAX_PATH + 20]; int i;
   setvbuf(stdout, NULL, _IONBF, 0);
   CreateThread(NULL, 0, enough, NULL, 0, NULL);
-  reach(v[1], atoi(v[2]));
   if (!instance(name, 512)) device();
-  for (i = 0; !instance(name, 512); i++) { if (i == 10) return 3; Sleep(500); }
-  printf("driver %ls\n", name);
-  ULONG was = GetTickCount(); HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
-  printf("ready %lu ms\n", GetTickCount() - was);
+  for (i = 0; !instance(name, 512); i++) { if (i == 100) return 3; Sleep(50); }
+  HANDLE h; ULONG e = WmiOpenBlock(&ops, 0x13, &h); if (e) { printf("open %lu\n", e); return 4; }
+  { STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p; me[0] = '"'; i = GetModuleFileNameW(NULL, me + 1, MAX_PATH); wcscpy(me + 1 + i, L"\" answer"); if (CreateProcessW(NULL, me, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &s, &p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); } }
   unsigned a, b, d, f; if (sscanf(v[1], "%u.%u.%u.%u", &a, &b, &d, &f) != 4) return 2;
-  static const ULONGLONG sec[] = { 1, 0, 1, 1 };
-  for (i = 0; i < 4; i++) {
-    /* What the Windows service does when it starts: name of this PC, then a zero, then a request that stays open */
-    if (i == 1) { static WCHAR me[224]; ULONG z = 0, st[4] = {0}, m = sizeof st; wcscpy(me + 1, L"iqn.1991-05.com.microsoft:winpe"); me[0] = 446;
-      e = WmiExecuteMethodW(h, name, 92, sizeof me, me, &m, st); printf("name %lu %lx size %lu\n", e, st[0], m);
-      m = sizeof st; e = WmiExecuteMethodW(h, name, 71, 4, &z, &m, st); printf("zero %lu %lx size %lu\n", e, st[0], m); }
-    if (i == 2) CreateThread(NULL, 0, serve, NULL, 0, NULL), Sleep(1500);
+  for (i = 0; i < 5; i++) {
     static Login l; Result r = {0}; ULONG n = sizeof r; WCHAR tx[224];
     memset(&l, 0, sizeof l);
-    l.port = 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1; l.security = sec[i];
+    l.port = 0xffffffff; l.kind = 2; l.portal.port = atoi(v[2]); l.isid = 1; l.security = 1;
     l.portal.addr.type = 1; l.portal.addr.v4 = a | b << 8 | d << 16 | f << 24;
     counted(l.me, L"iqn.1991-05.com.microsoft:winpe");
     MultiByteToWideChar(CP_ACP, 0, v[3], -1, tx, 224); counted(l.target, tx);
-    if (i == 3) { MultiByteToWideChar(CP_ACP, 0, v[1], -1, tx, 224); counted(l.portal.addr.text, tx); l.map.bus = l.map.target = 0; } else l.map.bus = l.map.target = 0xffffffff;
+    l.map.bus = l.map.target = 0xffffffff;
     ULONG t = GetTickCount(); e = WmiExecuteMethodW(h, name, 30, sizeof l, &l, &n, &r);
-    printf("login %d: security %llx error %lu status %lx session %llx size %lu, %lu ms\n", i, sec[i], e, r.status, r.session, n, GetTickCount() - t);
-    if (!e && !r.status) return 0;
-    Sleep(1000);
+    printf("login %d: error %lu status %lx, %lu ms\n", i, e, r.status, GetTickCount() - t);
+    if (!e && (!r.status || r.status == 0xefff003f)) return 0;
+    Sleep(500);
   }
   return 1;
 }
