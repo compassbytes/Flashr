@@ -8,7 +8,8 @@ SBMB=${SBMB:-1024}; W=$(mktemp -d); L=
 trap 'mountpoint -q "$W/m" && umount "$W/m"; [ -z "$L" ] || losetup -d "$L"; rm -rf "$W"' EXIT
 mkdir "$W/m" "$W/t"; rm -f "$IMG"; truncate -s "${GB}G" "$IMG"
 TOT=$((GB*2097152)); S3=$((TOT-2048-SBMB*2048)); S2=$((S3-65536))
-sgdisk -a 2048 -n1:2048:$((S2-1)) -t1:0700 -c1:Flashr -n2:$S2:$((S3-1)) -t2:ef00 -c2:VTOYEFI -n3:$S3:$((S3+SBMB*2048-1)) -t3:0700 -c3:FLASHR-SB "$IMG" >/dev/null
+# Deel 2 is een gewoon, verborgen deel (net als bij Ventoy): bij het type EFI stopt Windows Setup onder UEFI bij de schijfkeuze
+sgdisk -a 2048 -n1:2048:$((S2-1)) -t1:0700 -c1:Flashr -n2:$S2:$((S3-1)) -t2:0700 -A2:set:63 -c2:VTOYEFI -n3:$S3:$((S3+SBMB*2048-1)) -t3:0700 -c3:FLASHR-SB "$IMG" >/dev/null
 # Deel 2: de motor met ons menu
 P=$W/p2; cp "$H/motor/vtoyefi.img" "$P"
 cat "$H/motor/motor.cfg" "$H/eigen/menu.cfg" > "$W/grub.cfg"
