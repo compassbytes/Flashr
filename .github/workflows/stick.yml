@@ -32,11 +32,11 @@ jobs:
           rustup default "$RUST"
           mkdir -p dist
           cd src-tauri
-          cargo build --locked --target "$TARGET"
+          cargo build --release --locked --target "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: app-for-stick-test
-          path: src-tauri/target/x86_64-pc-windows-gnu/debug/flashr-app.exe
+          path: src-tauri/target/x86_64-pc-windows-gnu/release/flashr-app.exe
           retention-days: 1
 
   compare:
