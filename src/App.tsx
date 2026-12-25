@@ -2071,8 +2071,8 @@ function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { cat
   const one = catalog.items[0];
   const slides = [
     { k: t.featured, h: one?.name, p: one ? summary(t, one) : "", bg: "#071b3c", c: one?.color ?? "#e95420", ids: one ? [one.id] : [] },
-    { k: t.sug, h: t.colRescue, p: t.colRescueN, bg: "#0b63e5", c: "#0a4fb8", ids: [...COLLECTIONS[0].items] },
     { k: t.bnMs, h: "Windows 11", p: t.bnMsSub, bg: "#062a55", c: "#0078d4", ids: ["win11"] },
+    { k: t.sug, h: t.colRescue, p: t.colRescueN, bg: "#0b63e5", c: "#0a4fb8", ids: [...COLLECTIONS[0].items] },
     { k: t.sug, h: t.bnFix, p: t.bnFixSub, bg: "#053f49", c: "#0a7f8f", ids: ["rescuezilla", "gparted", "foxclone"] },
     { k: t.sug, h: t.colHome, p: t.colHomeN, bg: "#101a33", c: "#3b5bdb", ids: [...COLLECTIONS[1].items] },
     { k: t.sug, h: t.colInstall, p: t.colInstallN, bg: "#3d1608", c: "#b8431a", ids: [...COLLECTIONS[2].items] },
