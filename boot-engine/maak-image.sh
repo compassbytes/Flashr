@@ -15,7 +15,7 @@ cat "$H/motor/motor.cfg" "$H/eigen/menu.cfg" > "$W/grub.cfg"
 mcopy -o -i "$P" "$W/grub.cfg" ::/grub/grub.cfg; mcopy -o -i "$P" "$H/motor/motor.cfg" ::/grub/motor.cfg
 mcopy -o -i "$P" "$H/eigen/eigen.cfg" ::/grub/eigen.cfg
 TH=$H/eigen/thema; [ -d "$TH" ] || TH=$H/../src-tauri/theme/flashr
-cp -r "$TH" "$W/flashr"; sed -i 's/Flashr @FLASHR_VERSION@/Flashr proef/' "$W/flashr/theme.txt"; mcopy -s -i "$P" "$W/flashr" ::/grub/flashr
+cp -r "$TH" "$W/flashr"; sed -i 's/Flashr @FLASHR_VERSION@/Flashr proef/; s/@VTOY_HOTKEY_TIP@/Enter: start    Esc: back    F5: tools/' "$W/flashr/theme.txt"; mcopy -s -i "$P" "$W/flashr" ::/grub/flashr
 mdel -i "$P" ::/EFI/BOOT/BOOTX64.EFI ::/EFI/BOOT/mmx64.efi ::/EFI/BOOT/fbx64.efi
 mcopy -i "$P" "$H/eigen/efi/BOOTX64.EFI" "$H/eigen/efi/grubx64.efi" "$H/eigen/efi/mmx64.efi" ::/EFI/BOOT/
 mmd -i "$P" ::/EFI/ubuntu; mcopy -i "$P" "$H/eigen/start.cfg" ::/EFI/ubuntu/grub.cfg
@@ -23,7 +23,7 @@ dd if="$P" of="$IMG" bs=1M seek=$((S2*512)) oflag=seek_bytes conv=notrunc status
 # Deel 1: hier komen de ISO's
 L=$(losetup -f --show -o 1048576 --sizelimit $(((S2-2048)*512)) "$IMG")
 mkfs.ntfs -Q -q -L Flashr -p 2048 -H 255 -S 63 "$L" >/dev/null
-ntfs-3g "$L" "$W/m"; mkdir "$W/m/iso" "$W/m/windows"; for i in "$@"; do cp "$i" "$W/m/iso/"; done
+ntfs-3g "$L" "$W/m"; mkdir "$W/m/iso" "$W/m/windows"; for i in "$@"; do cp "$i" "$W/m/iso/"; done; [ -z "${EXTRA:-}" ] || cp -r "$EXTRA"/. "$W/m/"
 # Deel 3: startbestanden voor Secure Boot
 truncate -s "${SBMB}M" "$W/p3"; mkfs.fat -F32 -n FLASHR-SB "$W/p3" >/dev/null; "$H/eigen/secureboot.sh" "$W/p3" "$W/m/windows" "$@"
 dd if="$W/p3" of="$IMG" bs=4M seek=$((S3*512)) oflag=seek_bytes conv=notrunc,sparse status=none

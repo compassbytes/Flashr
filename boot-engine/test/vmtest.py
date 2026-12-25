@@ -17,6 +17,7 @@ if mode != "bios":
     shutil.copy(f"/usr/share/OVMF/OVMF_VARS_4M{ms}.fd", f"{d}/v.fd")
     cmd += ["-global", "driver=cfi.pflash01,property=secure,value=on", "-drive", f"if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M{'.ms' if ms else ''}.fd", "-drive", f"if=pflash,format=raw,file={d}/v.fd"]
     if not ms: cmd = [c for c in cmd if c not in ("-global", "driver=cfi.pflash01,property=secure,value=on")]
+if os.environ.get("INSTALL"): cmd.append("-no-reboot")
 vm = subprocess.Popen(cmd)
 time.sleep(2)
 s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m")
@@ -31,13 +32,30 @@ def show(tag):
     print(f"BEELD {tag} {base64.b64encode(b).decode()}")
 def out(ok, t):
     print("LAATSTE SCHERM:", t[-1500:]); show("eind"); print("OK  " if ok else "FOUT", mode, os.path.basename(img), want); vm.kill(); sys.exit(0 if ok else 1)
+def second():
+    """Windows is gekopieerd en wil herstarten: start nu zonder de stick, van de schijf zelf."""
+    global vm, s, t0
+    print("kopieren klaar na", int(time.time() - t0), "s, start van de schijf")
+    i = next(k for k, c in enumerate(cmd) if c.startswith(f"file={img}")); c2 = cmd[:i - 1] + cmd[i + 3:]; c2.remove("-no-reboot")
+    os.unlink(f"{d}/m"); vm = subprocess.Popen(c2); time.sleep(2)
+    s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m"); t0 = time.time()
 t0 = time.time(); text = ""
 menu = r"What do you want|GNU GRUB"
 while not re.search(menu, text):
     if time.time() - t0 > 90: out(False, "geen menu: " + text)
     time.sleep(3); text = screen()
 print("menu na", int(time.time() - t0), "s:", text[:400])
-for k in keys.split(): say(f"sendkey {k}"); time.sleep(1.2)
+for k in keys.split():
+    if re.fullmatch(r"\d+s", k): time.sleep(int(k[:-1]))
+    else: say(f"sendkey {k}"); time.sleep(1.2)
+if os.environ.get("INSTALL"):
+    while vm.poll() is None:
+        if time.time() - t0 > 1200: out(False, "installeren duurt te lang: " + screen())
+        time.sleep(20)
+        if vm.poll() is None:
+            try: print(int(time.time() - t0), screen()[-160:])
+            except OSError: break
+    vm.wait(); second()
 while time.time() - t0 < limit:
     time.sleep(6); text = screen()
     if re.search(want, text, re.I):
