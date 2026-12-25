@@ -46,15 +46,41 @@ static S value(const wchar_t *part, const wchar_t *key, const S &file) {
 }
 static S text(const wchar_t *key) { return value(L"text", key, home + L"deploy.ini"); }
 
-/// Runs a program and waits. Returns its exit code, or -1 when it did not start, -2 when it took too long.
+/// How many programs Windows says are installed.
+static DWORD listed() {
+  const wchar_t *k = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"; DWORD all = 0; HKEY h;
+  struct { HKEY root; REGSAM view; } at[] = { { HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY }, { HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY }, { HKEY_CURRENT_USER, 0 } };
+  for (auto &x : at) if (!RegOpenKeyExW(x.root, k, 0, KEY_READ | x.view, &h)) { DWORD n = 0; RegQueryInfoKeyW(h, NULL, NULL, NULL, &n, NULL, NULL, NULL, NULL, NULL, NULL, NULL); all += n; RegCloseKey(h); }
+  return all;
+}
+/// Bytes written on the whole PC: some installers leave the work to a service.
+static ULONGLONG written() {
+  static auto ask = (LONG (WINAPI *)(int, void *, ULONG, ULONG *))(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation");
+  ULONGLONG b[128] = {}; ULONG n; return ask && ask(2, b, sizeof b, &n) >= 0 ? b[2] : 0;
+}
+static bool msi() { HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, L"Global\\_MSIExecute"); if (m) { CloseHandle(m); return true; } return GetLastError() == ERROR_ACCESS_DENIED; }
+
+/// Runs a program and waits. Returns its exit code, -1 when it did not start, -2 when it took too long or nothing happened any more (a question on the screen).
 static DWORD run(S line, const S &dir, bool hidden, DWORD minutes, HANDLE as = NULL) {
   STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p = {}; if (hidden) { s.dwFlags = STARTF_USESHOWWINDOW; s.wShowWindow = SW_HIDE; }
-  std::vector<wchar_t> l(line.begin(), line.end()); l.push_back(0); const wchar_t *d = dir.empty() ? NULL : dir.c_str(); BOOL ok;
-  if (as) { wchar_t desk[] = L"winsta0\\default"; s.lpDesktop = desk; ok = CreateProcessWithTokenW(as, LOGON_WITH_PROFILE, NULL, l.data(), 0, NULL, d, &s, &p); }
-  else ok = CreateProcessW(NULL, l.data(), NULL, NULL, FALSE, hidden ? CREATE_NO_WINDOW : 0, NULL, d, &s, &p);
+  std::vector<wchar_t> l(line.begin(), line.end()); l.push_back(0); const wchar_t *d = dir.empty() ? NULL : dir.c_str(); BOOL ok; DWORD before = hidden ? 0 : listed();
+  if (as) { wchar_t desk[] = L"winsta0\\default"; s.lpDesktop = desk; ok = CreateProcessWithTokenW(as, LOGON_WITH_PROFILE, NULL, l.data(), CREATE_SUSPENDED, NULL, d, &s, &p); }
+  else ok = CreateProcessW(NULL, l.data(), NULL, NULL, FALSE, CREATE_SUSPENDED | (hidden ? CREATE_NO_WINDOW : 0), NULL, d, &s, &p);
   if (!ok) { say(L"  not started, Windows error " + num(GetLastError())); return (DWORD)-1; }
-  CloseHandle(p.hThread); DWORD c = 0;
-  if (WaitForSingleObject(p.hProcess, minutes * 60000) != WAIT_OBJECT_0) { run(L"taskkill.exe /T /F /PID " + num(p.dwProcessId), L"", true, 1); c = (DWORD)-2; } else GetExitCodeProcess(p.hProcess, &c);
+  HANDLE job = CreateJobObjectW(NULL, NULL); bool in = job && AssignProcessToJobObject(job, p.hProcess);
+  ResumeThread(p.hThread); CloseHandle(p.hThread); DWORD c = (DWORD)-2, quiet = 0; LONGLONG cpu = 0; ULONGLONG io = 0, disk = written();
+  for (DWORD m = 0; m < minutes; m++) {
+    if (WaitForSingleObject(p.hProcess, 60000) == WAIT_OBJECT_0) { GetExitCodeProcess(p.hProcess, &c); break; }
+    JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION j = {}; if (hidden || !in || !QueryInformationJobObject(job, JobObjectBasicAndIoAccountingInformation, &j, sizeof j, NULL)) continue;
+    LONGLONG u = j.BasicInfo.TotalUserTime.QuadPart + j.BasicInfo.TotalKernelTime.QuadPart; ULONGLONG i = j.IoInfo.ReadTransferCount + j.IoInfo.WriteTransferCount + j.IoInfo.OtherTransferCount, w = written();
+    bool still = u - cpu < 15000000 && i - io < 512 * 1024 && w - disk < 20 * 1024 * 1024 && !msi(); cpu = u; io = i; disk = w; quiet = still ? quiet + 1 : 0;
+    if (quiet < 5) continue;
+    // Installed, but the installer waits for the program it opened: leave that open
+    if (listed() > before) { say(L"  installed, still open"); c = 0; } else say(L"  nothing happened for 5 minutes");
+    break;
+  }
+  if (c == (DWORD)-2) { if (in) TerminateJobObject(job, 1); else if (!hidden) run(L"taskkill.exe /T /F /PID " + num(p.dwProcessId), L"", true, 1); else TerminateProcess(p.hProcess, 1); }
+  if (job) CloseHandle(job);
   CloseHandle(p.hProcess); return c;
 }
 static S quoted(const S &s) { return L"\"" + s + L"\""; }

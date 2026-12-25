@@ -104,7 +104,7 @@ const LOGOS: Record<string, string> = {
 export const logoOf = (id: string): string | undefined => files[`./assets/logos/${LOGOS[id]}.svg`] ?? files[`./assets/logos/${LOGOS[id]}.webp`];
 
 const COLS = 28;
-const NONE = new Set(["AtomixProductions.VirtualDJ", "FastStone.Viewer", "FarManager.FarManager", "valinet.ExplorerPatcher", "HiBitSoftware.HiBitUninstaller", "MasterPackager.MasterPackager", "LibreHardwareMonitor.LibreHardwareMonitor", "TechPowerUp.NVCleanstall", "Poly.PlantronicsHub", "Telerik.Fiddler.Classic", "AngusJohnson.ResourceHacker", "BurntSushi.ripgrep.MSVC"]);
+const NONE = new Set(["AtomixProductions.VirtualDJ", "FastStone.Viewer", "FarManager.FarManager", "valinet.ExplorerPatcher", "HiBitSoftware.HiBitUninstaller", "MasterPackager.MasterPackager", "LibreHardwareMonitor.LibreHardwareMonitor", "Poly.PlantronicsHub", "Telerik.Fiddler.Classic", "AngusJohnson.ResourceHacker", "BurntSushi.ripgrep.MSVC"]);
 const place = new Map(READY.map((r, i) => [r.id, i]));
 const rows = Math.ceil(READY.length / COLS);
 /** Stukje van de plaat als achtergrond, of niets als er geen logo is. */
