@@ -439,7 +439,6 @@ export const READY: Ready[] = ([
   ["safe", "AxCrypt.AxCrypt", "AxCrypt", "Bestanden versleutelen", "Encrypt files"],
   ["safe", "Terrapane.AESCrypt", "AES Crypt", "Bestanden versleutelen", "Encrypt files"],
   ["safe", "Eraser.Eraser", "Eraser", "Voorgoed wissen", "Erase for good"],
-  ["safe", "GnuPG.GnuPG", "GnuPG", "Versleutelen en ondertekenen", "Encrypt and sign"],
   ["safe", "ACROSSecurity.0patch", "0patch", "Kleine beveiligingsupdates", "Small security patches"],
   ["admin", "Microsoft.Sysinternals.Suite", "Sysinternals Suite", "Alle hulpjes van Microsoft", "All Microsoft admin tools"],
   ["admin", "Microsoft.Sysinternals.Autoruns", "Autoruns", "Wat start er mee op", "What starts with Windows"],
