@@ -23,7 +23,7 @@ dd if="$P" of="$IMG" bs=1M seek=$((S2*512)) oflag=seek_bytes conv=notrunc status
 # Deel 1: hier komen de ISO's
 L=$(losetup -f --show -o 1048576 --sizelimit $(((S2-2048)*512)) "$IMG")
 mkfs.ntfs -Q -q -L Flashr -p 2048 -H 255 -S 63 "$L" >/dev/null
-ntfs-3g "$L" "$W/m"; mkdir "$W/m/iso" "$W/m/windows"; for i in "$@"; do cp "$i" "$W/m/iso/"; done; [ -z "${EXTRA:-}" ] || cp -r "$EXTRA"/. "$W/m/"
+ntfs-3g "$L" "$W/m"; mkdir "$W/m/iso" "$W/m/windows"; [ -n "${ZONDER_ISO:-}" ] || for i in "$@"; do cp "$i" "$W/m/iso/"; done; [ -z "${EXTRA:-}" ] || cp -r "$EXTRA"/. "$W/m/"
 # Deel 3: startbestanden voor Secure Boot
 truncate -s "${SBMB}M" "$W/p3"; mkfs.fat -F32 -n FLASHR-SB "$W/p3" >/dev/null; "$H/eigen/secureboot.sh" "$W/p3" "$W/m/windows" "$@"
 dd if="$W/p3" of="$IMG" bs=4M seek=$((S3*512)) oflag=seek_bytes conv=notrunc,sparse status=none

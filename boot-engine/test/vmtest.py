@@ -37,7 +37,8 @@ def second():
     global vm, s, t0
     print("kopieren klaar na", int(time.time() - t0), "s, start van de schijf")
     i = next(k for k, c in enumerate(cmd) if c.startswith(f"file={img}")); c2 = cmd[:i - 1] + cmd[i + 3:]; c2.remove("-no-reboot")
-    os.unlink(f"{d}/m"); vm = subprocess.Popen(c2); time.sleep(2)
+    if os.path.exists(f"{d}/m"): os.unlink(f"{d}/m")
+    vm = subprocess.Popen(c2); time.sleep(2)
     s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m"); t0 = time.time()
 t0 = time.time(); text = ""
 menu = r"What do you want|GNU GRUB"
