@@ -3,7 +3,7 @@ usage: try_stick.py flashr-app.exe ventoy.zip [part of a case name]"""
 import hashlib, json, os, shutil, subprocess, sys, tempfile, zipfile
 import compare_sticks
 APP,ZIP=map(os.path.abspath,sys.argv[1:3]); ONLY=sys.argv[3] if len(sys.argv)>3 else ''
-W=tempfile.mkdtemp(); SHA=hashlib.sha256(open(ZIP,'rb').read()).hexdigest(); zipfile.ZipFile(ZIP).extractall(W+'/v')
+W=os.path.realpath(tempfile.mkdtemp()); SHA=hashlib.sha256(open(ZIP,'rb').read()).hexdigest(); zipfile.ZipFile(ZIP).extractall(W+'/v')
 VENTOY=next(os.path.join(d,'') for d,_,f in os.walk(W+'/v') if 'Ventoy2Disk.exe' in f)
 def ps(s):
     r=subprocess.run(['powershell','-NoProfile','-Command',"$ProgressPreference='SilentlyContinue';"+s],capture_output=True,text=True)
@@ -12,8 +12,12 @@ def ps(s):
 def diskpart(*l):
     p=W+'/dp.txt'; open(p,'w').write('\n'.join(l)); r=subprocess.run(['diskpart','/s',p],capture_output=True,text=True)
     if r.returncode: raise SystemExit(r.stdout)
-def attach(p): diskpart(f'select vdisk file="{p}"','attach vdisk'); return int(ps(f"(Get-DiskImage '{p}').Number"))
-def detach(p): diskpart(f'select vdisk file="{p}"','detach vdisk')
+def attach(p):
+    """The disk number. Checked twice: a wrong number would mean writing to another disk."""
+    n=ps(f"Mount-DiskImage -ImagePath '{p}' -StorageType VHD -Access ReadWrite -NoDriveLetter | Out-Null; for($i=0;$i -lt 40;$i++){{ $d=Get-Disk | Where-Object Location -eq '{p}'; if($d){{ break }}; Start-Sleep -Milliseconds 250 }}; if($d.IsOffline){{ Set-Disk $d.Number -IsOffline $false }}; $d.Number")
+    if not n.isdigit() or int(n)==0: raise SystemExit(f'virtual disk not attached: {n!r} '+ps('Get-Disk | Format-List Number,Location,Size,BusType'))
+    return int(n)
+def detach(p): ps(f"Dismount-DiskImage -ImagePath '{p}' | Out-Null")
 def new(p,mb): diskpart(f'create vdisk file="{p}" maximum={mb} type=expandable'); return attach(p)
 def ventoy(n,*a):
     log=VENTOY+'cli_done.txt'
