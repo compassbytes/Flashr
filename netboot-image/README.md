@@ -4,7 +4,7 @@ These files build `flashr-netserver_VTGRUB2.iso` (about 44 MB), a small Linux sy
 
 ## Build
 
-Use Ubuntu 24.04 as root, with an empty work folder:
+The workflow `flashrnet.yml` does all of this on GitHub, starts the result in a virtual PC and can put it in a draft release. By hand: use Ubuntu 24.04 as root, with an empty work folder:
 
 1. Unpack the Ubuntu 6.8 kernel packages (linux-image, linux-modules, linux-modules-extra) to `<work>/kroot` and run `depmod -b`.
 2. Unpack linux-firmware-realtek and linux-firmware-misc to `<work>/fw`.
