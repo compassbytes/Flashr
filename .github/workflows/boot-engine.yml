@@ -1,0 +1,64 @@
+name: Boot engine
+
+# Trial: starts real ISOs from a stick image made with boot-engine, in a virtual PC with old BIOS, UEFI and Secure Boot.
+on:
+  workflow_dispatch:
+    inputs:
+      ventoy:
+        description: Ventoy version to take the start parts from
+        default: 1.1.19
+  push:
+    paths: ["boot-engine/**", .github/workflows/boot-engine.yml]
+
+concurrency:
+  group: boot-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu, modes: bios uefi sb own, want: "Select your language|Welcome! Bienvenue|Willkommen|English|Use UP, DOWN", url: "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-live-server-amd64.iso", sha: 97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8 }
+          - { name: gparted, modes: bios uefi sb own, want: "keymap|Configuring|Which language", url: "https://downloads.sourceforge.net/gparted/gparted-live-1.8.1-6-amd64.iso", sha: d789c38779f0d6f7026c12f44c2c52a04f66e28a1aea7d51f3045ad1bbf28411 }
+          - { name: clonezilla, modes: bios uefi sb own, want: "Choose language|Which language|keyboard", url: "https://downloads.sourceforge.net/clonezilla/clonezilla-live-3.3.5-7-amd64.iso", sha: 4e45d76586bfdfa41490141d5f416cfe8d84b9f655a572acd40001b24f123573 }
+          - { name: fedora, modes: bios uefi sb own, want: "Install Fedora|Welcome to Fedora|Not Now|Live System User", url: "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/x86_64/iso/Fedora-Workstation-Live-45-1.4.x86_64.iso", sha: 68338c6bfe4f0d64151f2e47efe9f44a8855ad05b460e56b844fb3fa2c9a3beb }
+          - { name: arch, modes: bios uefi own, want: "root@archiso|archiso login", url: "https://geo.mirror.pkgbuild.com/iso/2026.12.01/archlinux-2026.12.01-x86_64.iso", sha: f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468 }
+          - { name: alpine, modes: bios uefi, want: "localhost login", url: "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-standard-3.25.1-x86_64.iso", sha: 13057c3b790989a1a37a7543818545152a78d6eb7e90c8cbe7b48e98fc19fbc9 }
+          - { name: debian, modes: bios uefi, want: "Select a language|Choose the language", url: "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso", sha: 3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e }
+          - { name: win11, modes: bios uefi sb, want: "language settings|Language to install|Install now|Time and currency", url: "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso", after: "beeld alt-n 4s beeld alt-n 5s beeld" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g xorriso wimtools p7zip-full grub-common shim-signed imagemagick tesseract-ocr >/dev/null
+          df -h / /mnt | tail -2; ls -la /dev/kvm
+      - name: Make the stick image
+        run: |
+          ./boot-engine/overnemen.sh ${{ inputs.ventoy || '1.1.19' }}
+          ./boot-engine/ondertekend.sh
+          curl -fsSL --retry 3 -o ${{ matrix.name }}.iso "${{ matrix.url }}"
+          [ -z "${{ matrix.sha }}" ] || echo "${{ matrix.sha }}  ${{ matrix.name }}.iso" | sha256sum -c
+          gb=$(( $(stat -c%s ${{ matrix.name }}.iso) / 1073741824 * ${{ matrix.name == 'win11' && 2 || 1 }} + 4 ))
+          sudo ./boot-engine/maak-image.sh stick.img $gb ${{ matrix.name }}.iso
+          sudo chown $USER stick.img; rm ${{ matrix.name }}.iso; df -h / | tail -1
+      - name: Start it
+        run: |
+          bad=0
+          for m in ${{ matrix.modes }}; do
+            echo "=== $m"; k=ret; f=$m; [ $m = own ] && { k="down ret ret"; f=uefi; }
+            python3 boot-engine/test/vmtest.py stick.img $f "$k" "${{ matrix.want }}" 260 "${{ matrix.after }}" || bad=1
+          done
+          exit $bad

@@ -1,0 +1,6 @@
+motor/
+eigen/efi/
+eigen/thema/
+*.img
+*.iso
+uit/
