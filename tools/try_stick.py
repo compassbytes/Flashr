@@ -44,7 +44,8 @@ def case(name,mb,vargs,fargs,before=None,exact=False):
     print('==',name,flush=True); v,f=(os.path.join(W,f'{name}-{x}.vhd') for x in 'vf')
     n=new(v,mb)
     if before: before(n); detach(v); shutil.copy(v,f); n=attach(v,True)
-    ok=ventoy(n,*vargs) or (time.sleep(5) or ventoy(n,*vargs))   # it gives up at once when Windows still has the disk open; lv=look(n); detach(v)
+    # Ventoy2Disk gives up at once when Windows still has the disk open
+    ok=ventoy(n,*vargs) or (time.sleep(5) or ventoy(n,*vargs)); lv=look(n); detach(v)
     n=attach(f,True) if before else new(f,mb)
     ok&=flashr(n,**fargs); lf=look(n)
     if before: kept=ps(f"Get-Partition -DiskNumber {n} | Where-Object DriveLetter | ForEach-Object {{ Get-Content \"$($_.DriveLetter):\\mine.txt\" }}"); ok&=kept=='keep me'; print('  file kept:',kept=='keep me')
