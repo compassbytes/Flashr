@@ -19,7 +19,7 @@ $task = Get-ScheduledTask | Where-Object TaskName -match "Flashr"; check "starts
 (icacls $home2) -join "`n"
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 $task | Start-ScheduledTask
-$end = (Get-Date).AddMinutes(58); $n = 0
+$end = (Get-Date).AddMinutes(16); $n = 0
 while (-not (Test-Path "$home2\finished") -and (Get-Date) -lt $end) { Start-Sleep 5; if ($n++ -in 0, 2, 6, 14, 30) { shot "run$n" } }
 Start-Sleep 4; shot "end"
 Get-Content "$home2\log.txt" | ForEach-Object { "LOG $_" }; Get-Content "$home2\state.ini"

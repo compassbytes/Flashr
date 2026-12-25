@@ -16,25 +16,12 @@ permissions:
 jobs:
   install:
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: 12
       matrix:
         pick:
-          - Gyan.FFmpeg,DuckDuckGo.DesktopBrowser,Cyanfish.NAPS2,Scribus.Scribus,Mattermost.MattermostDesktop,mpc-qt.mpc-qt,AlexanderKojevnikov.Spek,NDI.NDITools,OramaInteractive.Pixelorama,Evolus.Pencil,FarManager.FarManager,BinaryFortress.DisplayFusion,Workrave.Workrave,Balena.Etcher,Botkind.AllwaySync
-          - SiberSystems.RoboForm,Cisco.ClamAV,WinsiderSS.SystemInformer,Bitvise.SSH.Client,EaseUS.PartitionMaster,Logitech.OptionsPlus,Microsoft.VisualStudio.Community,JetBrains.GoLand,Rustlang.Rustup,Kitware.CMake,ApacheFriends.Xampp.8.2,cURL.cURL,Cemu.Cemu,mtkennerly.ludusavi,Betaflight.Betaflight-Configurator
-          - DigitalScholar.Zotero,Ablaze.Floorp,TrackerSoftware.PDF-XChangeEditor,JohannesMillan.superProductivity,Session.Session,Jellyfin.Server,MusicBrainz.Picard,Elgato.StreamDeck,Canva.Affinity,Levitsky.FontBase,flux.flux,SamHocevar.WinCompose,Cryptomator.Cryptomator,Dashlane.Dashlane
-          - AdGuard.AdGuard,Microsoft.Sysinternals.PsTools,Mikrotik.Winbox,Dell.CommandUpdate,OpenRGB.OpenRGB,LongSoft.UEFITool,JetBrains.PhpStorm,ScooterSoftware.BeyondCompare.5,Anaconda.Anaconda3,PostgreSQL.pgAdmin,JanDeDobbeleer.OhMyPosh,Libretro.RetroArch,CloudImperiumGames.RSILauncher,KiCad.KiCad
-          - FreeCAD.FreeCAD,Mozilla.Firefox.ESR,KDE.Okular,calibre.calibre,RocketChat.RocketChat,Daum.PotPlayer,TenacityTeam.Tenacity,Cockos.REAPER,Drawpile.Drawpile,Synfig.SynfigStudio,CodeSector.TeraCopy,GNE.DualMonitorTools,SomePythonThings.ElevenClock,RaspberryPiFoundation.RaspberryPiImager,bcpierce00.unison
-          - Sinew.Enpass,Malwarebytes.AdwCleaner,Microsoft.WindowsADK,TeraTermProject.teraterm,Eassos.DiskGenius,Logitech.LogiTune,Microsoft.VisualStudio.BuildTools,JetBrains.DataGrip,RubyInstallerTeam.RubyWithDevKit.3.4,LLVM.LLVM,LeNgocKhoa.Laragon,JernejSimoncic.Wget,JeffreyPfau.mGBA,LiveSplit.LiveSplit,Balena.BalenaCLI
-          - Apple.iTunes,Zen-Team.Zen-Browser,PDFgear.PDFgear,Anydo.Anydo,Beeper.Beeper,Plex.PlexMediaServer,SergeySerkov.TagScanner,Elgato.WaveLink,Canva.Canva,SaeraSoft.CaesiumImageCompressor,MilosParipovic.OneCommander,Tyrrrz.LightBulb,ModernFlyouts.ModernFlyouts,PowerSoftware.AnyBurn,GermanCoding.SyncTrayzor
-          - LastPass.LastPass,AdGuard.AdGuardVPN,Microsoft.Sysinternals.RDCMan,Mobatek.MobaXterm,Intel.IntelDriverAndSupportAssistant,WhirlwindFX.SignalRgb,Almico.SpeedFan,JetBrains.Rider,Perforce.P4Merge,Anaconda.Miniconda3,Oracle.MySQL,Starship.Starship,DolphinEmulator.Dolphin,NexusMods.Vortex,LightBurnSoftware.LightBurn
-          - JAMSoftware.TreeSize.Free,ImputNet.Helium,eMClient.eMClient,Amazon.SendToKindle,Kakao.KakaoTalk,CodecGuide.K-LiteCodecPack.Standard,OliveTeam.OliveVideoEditor,Musescore.Musescore,jurplel.qView,Giorgiotani.Peazip,HulubuluSoftware.AdvancedRenamer,RamenSoftware.7+TaskbarTweaker,BleachBit.BleachBit,Garmin.Express,Veeam.VeeamAgent
-          - MullvadVPN.MullvadVPN,GlassWire.GlassWire,Debian.Debian,angryziber.AngryIPScanner,Romanitho.Winget-AutoUpdate,SteelSeries.GG,SublimeHQ.SublimeText.4,Unity.UnityHub,Microsoft.DotNet.DesktopRuntime.10,RedHat.Podman-Desktop,Telerik.Fiddler.Classic,OpenJS.NodeJS,DOSBox.DOSBox,Valve.SteamCMD,akeo.ie.Zadig
-          - CrystalDewWorld.CrystalDiskInfo,FreeTube.FreeTube,notable.notable,Anthropic.Claude,Jitsi.Meet,yt-dlp.yt-dlp,Syncplay.Syncplay,OliverBetz.ExifTool,KDE.KDiff3,Wox.Wox,glzr-io.glazewm,amir1376.ABDownloadManager,Internxt.Drive,Apple.iCloud
-          - Cloudflare.Warp,GnuPG.GnuPG,NirSoft.USBDeview,Paessler.PRTGDesktop,Ookla.Speedtest.Desktop,Embarcadero.Dev-C++,TortoiseSVN.TortoiseSVN,Oven-sh.Bun,Google.CloudSDK,x64dbg.x64dbg,HeroicGamesLauncher.HeroicGamesLauncher,WildfireGames.0AD,JASP.JASP
-          - Posit.RStudio,Apple.iCloud
+          - 7zip.7zip,VideoLAN.VLC,KeePassXCTeam.KeePassXC,ShareX.ShareX,Microsoft.WindowsTerminal,jqlang.jq,Rufus.Rufus,Microsoft.Sysinternals.ProcessExplorer,Spotify.Spotify
     env:
       FLASHR_STICK: 'D:\'
       FLASHR_TEXTS: ${{ github.workspace }}\tools\deploy\texts.json
@@ -49,5 +36,5 @@ jobs:
         run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml -- fills_a_real_stick --nocapture
       - name: Install
         shell: pwsh
-        timeout-minutes: 62
+        timeout-minutes: 20
         run: ./tools/try_deployer.ps1 'D:'
