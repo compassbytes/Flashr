@@ -30,7 +30,7 @@ for iso in "$@"; do
   elif pak /images/pxeboot/vmlinuz "$d/vmlinuz" || pak /boot/x86_64/loader/linux "$d/vmlinuz"; then
     pak /images/pxeboot/initrd.img "$d/initrd" || pak /boot/x86_64/loader/initrd "$d/initrd"
     l=$(blkid -o value -s LABEL "$iso"); s=$(tr -dc a-z <<<"${l,,}" | cut -c1-8)
-    via "$s" "root=live:CDLABEL=$l rd.live.image quiet iso-scan/filename=/iso/$n.iso"
+    via "$s" "quiet rhgb root=live:CDLABEL=$l rd.live.image iso-scan/filename=/iso/$n.iso"
   elif 7z l "$iso" sources/boot.wim 2>/dev/null | grep -qi 'boot\.wim'; then
     rm -rf "$d"; "$H/windows.sh" "$iso" "$F" "$WIN/$n"
     printf 'menuentry "%s" { chainloader /EFI/Microsoft/boot/bootmgfw.efi }\n' "$n" >> "$HOOFD"; continue
