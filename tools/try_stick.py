@@ -1,6 +1,6 @@
 """Makes sticks on virtual disks with Ventoy2Disk.exe and with Flashr and compares them byte for byte. Windows, as administrator.
 usage: try_stick.py flashr-app.exe ventoy.zip [part of a case name]"""
-import hashlib, json, os, shutil, subprocess, sys, tempfile, zipfile
+import hashlib, json, os, shutil, subprocess, sys, tempfile, time, zipfile
 import compare_sticks
 APP,ZIP=map(os.path.abspath,sys.argv[1:3]); ONLY=sys.argv[3] if len(sys.argv)>3 else ''
 W=os.path.realpath(tempfile.mkdtemp()); SHA=hashlib.sha256(open(ZIP,'rb').read()).hexdigest(); zipfile.ZipFile(ZIP).extractall(W+'/v')
@@ -36,15 +36,15 @@ def flashr(n,op,gpt=False,sb=True,fs='exfat',reserve=0):
 def look(n):
     return ps(f"Get-Partition -DiskNumber {n} | ForEach-Object {{ $v=Get-Volume -Partition $_ -ErrorAction SilentlyContinue; \"$($_.Offset) $($_.Size) letter=$([bool][int]$_.DriveLetter) $($v.FileSystem) $($v.FileSystemLabel) $($v.AllocationUnitSize) $($v.HealthStatus)\" }}").splitlines()
 def same(name,v,f,fs):
-    old=sys.argv; sys.argv=['',v,f]+(['--fs','--windows'] if fs else [])
+    old=sys.argv; sys.argv=['',v,f]+['--windows']+(['--fs'] if fs else [])
     try: return compare_sticks.main()==0
     finally: sys.argv=old
 def case(name,mb,vargs,fargs,before=None,exact=False):
-    if ONLY not in name: return True
+    if ONLY not in name: return None
     print('==',name,flush=True); v,f=(os.path.join(W,f'{name}-{x}.vhd') for x in 'vf')
     n=new(v,mb)
     if before: before(n); detach(v); shutil.copy(v,f); n=attach(v,True)
-    ok=ventoy(n,*vargs); lv=look(n); detach(v)
+    ok=ventoy(n,*vargs) or (time.sleep(5) or ventoy(n,*vargs))   # it gives up at once when Windows still has the disk open; lv=look(n); detach(v)
     n=attach(f,True) if before else new(f,mb)
     ok&=flashr(n,**fargs); lf=look(n)
     if before: kept=ps(f"Get-Partition -DiskNumber {n} | Where-Object DriveLetter | ForEach-Object {{ Get-Content \"$($_.DriveLetter):\\mine.txt\" }}"); ok&=kept=='keep me'; print('  file kept:',kept=='keep me')
@@ -73,4 +73,4 @@ res=[case(*c) for c in [
  ('keep-gpt-full',4096,['/I','/NonDest','/GPT'],dict(op='keep',gpt=True),own('GPT')),
  ('keep-mbr-room',4096,['/I','/NonDest'],dict(op='keep'),own('MBR','-Size 3GB')),
 ]]
-shutil.rmtree(W,ignore_errors=True); print(sum(res),'of',len(res),'good'); sys.exit(not all(res))
+shutil.rmtree(W,ignore_errors=True); res=[r for r in res if r is not None]; print(sum(res),'of',len(res),'good'); sys.exit(not all(res))

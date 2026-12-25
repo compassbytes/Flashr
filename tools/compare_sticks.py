@@ -1,6 +1,7 @@
 """Compare two stick images byte for byte. Fields that are random on every stick (ids and the checksums over them) are blanked in both first.
 usage: compare_sticks.py A B [--fs]    --fs: also compare partition 1.  Raw images and .vhd files both work.
---windows: accept up to 4 sectors that Windows wrote itself on connecting (folder System Volume Information, with the time)"""
+--windows: accept up to 4 sectors that Windows wrote itself on connecting (folder System Volume Information, with the time),
+and other times of that folder on partition 2"""
 import os, sys, struct, zlib
 S=512
 def rd(f,a,n): f.seek(a); return bytearray(f.read(n))
@@ -70,7 +71,13 @@ def main():
     if pa!=pb: print('  partitions differ',pb); return 1
     norm_head(A,gpt); norm_head(B,gpt)
     bad|=diff('first 1 MB',A,B)
-    bad|=diff('partition 2',*[rd(f,pa[1][0]*S,32<<20) for f in (a,b)],base=0)
+    x,y=[rd(f,pa[1][0]*S,32<<20) for f in (a,b)]
+    if '--windows' in sys.argv and len(x)==len(y):
+        d=[i for i in range(len(x)) if x[i]!=y[i]]
+        # Only the times of the folder System Volume Information: made and changed, in at most 5 folder lines
+        if d and len({i//32 for i in d})<=5 and all(i%32 in (13,14,15,16,17,18,19,22,23,24,25) for i in d) and b'SYSTEM~1' in x[d[0]//32*32:][:8]:
+            print('  partition 2: only the time of System Volume Information differs, written by Windows'); y=x
+    bad|=diff('partition 2',x,y)
     tail=(pa[1][1]+1)*S
     if gpt:
         x,y=[rd(f,n-33*S,33*S) for f in (a,b)]
