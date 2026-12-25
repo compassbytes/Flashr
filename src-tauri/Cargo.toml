@@ -1,6 +1,6 @@
 [package]
 name = "flashr-app"
-version = "0.2.22"
+version = "0.2.23"
 description = "Make one USB stick that boots everything"
 authors = ["Compassbytes"]
 license = "GPL-3.0-or-later"

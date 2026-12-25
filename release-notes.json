@@ -1,26 +1,32 @@
 {
   "en": [
     "New: stick sets. Share what is on your stick as a small .flashr file or a QR code, and someone else makes the same stick in Flashr.",
-    "Your choice in Flashr-Deployer can go along. Passwords, file names, user name and PC name never do."
+    "New in the Catalog: tick what you want first. A bar shows how full your stick gets and tells you if it does not fit.",
+    "Flashr warns before an update if Smart App Control in Windows 11 would block the new version."
   ],
   "nl": [
     "Nieuw: sticksets. Deel wat er op je stick staat als klein .flashr-bestand of QR-code, en een ander maakt in Flashr dezelfde stick.",
-    "Je keuze in Flashr-Deployer kan mee. Wachtwoorden, bestandsnamen, gebruikersnaam en pc-naam nooit."
+    "Nieuw in de Catalogus: vink eerst aan wat je wilt. Een balk toont hoe vol je stick wordt en waarschuwt als het niet past.",
+    "Flashr waarschuwt vóór een update als Smart App Control in Windows 11 de nieuwe versie zou tegenhouden."
   ],
   "de": [
     "Neu: Stick-Sets. Teile den Inhalt deines Sticks als kleine .flashr-Datei oder QR-Code und erstelle damit in Flashr denselben Stick.",
-    "Deine Auswahl in Flashr-Deployer kann mit. Passwörter, Dateinamen, Benutzername und PC-Name nie."
+    "Neu im Katalog: erst auswählen, was du willst. Ein Balken zeigt, wie voll der Stick wird, und warnt, wenn es nicht passt.",
+    "Flashr warnt vor einem Update, wenn Smart App Control in Windows 11 die neue Version blockieren würde."
   ],
   "fr": [
     "Nouveau : les sets. Partagez le contenu de votre clé en fichier .flashr ou en code QR, pour refaire la même clé dans Flashr.",
-    "Votre choix dans Flashr-Deployer peut suivre. Jamais les mots de passe, noms de fichiers, d'utilisateur ou de PC."
+    "Nouveau dans le catalogue : cochez d'abord vos choix. Une barre montre la place prise sur la clé et prévient si ça ne tient pas.",
+    "Flashr prévient avant une mise à jour si Smart App Control de Windows 11 bloquerait la nouvelle version."
   ],
   "es": [
     "Nuevo: sets. Comparte lo que hay en tu USB como archivo .flashr o código QR, y haz el mismo USB en Flashr en otro PC.",
-    "Tu selección de Flashr-Deployer puede ir incluida. Nunca contraseñas, nombres de archivos, de usuario o del PC."
+    "Nuevo en el catálogo: marca primero lo que quieres. Una barra muestra cuánto se llena el USB y avisa si no cabe.",
+    "Flashr avisa antes de actualizar si Smart App Control de Windows 11 bloquearía la nueva versión."
   ],
   "it": [
     "Novità: i set. Condividi il contenuto della chiavetta come file .flashr o codice QR e ricrea la stessa chiavetta in Flashr.",
-    "Può includere la tua scelta in Flashr-Deployer. Mai password, nomi dei file, nome utente o nome del PC."
+    "Novità nel catalogo: prima scegli cosa vuoi. Una barra mostra quanto si riempie la chiavetta e avvisa se non ci sta.",
+    "Flashr avvisa prima di un aggiornamento se Smart App Control di Windows 11 bloccherebbe la nuova versione."
   ]
 }
