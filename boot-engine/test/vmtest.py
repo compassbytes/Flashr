@@ -10,6 +10,9 @@ kvm = os.access("/dev/kvm", os.W_OK)
 cmd = ["qemu-system-x86_64", "-m", "6144", "-smp", "2", "-vga", "std", "-display", "none", "-net", "none", "-monitor", f"unix:{d}/m,server,nowait",
        "-machine", "q35,smm=on", "-accel", "kvm" if kvm else "tcg", "-cpu", "host" if kvm else "max", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-drive", f"file={img},format=raw,if=none,id=d,snapshot=on", "-device", "usb-storage,drive=d,removable=on,bootindex=0"]
+if os.environ.get("CD"):  # vergelijking: de originele ISO als dvd, zonder onze stick (image bevat alleen autounattend.xml)
+    cmd[cmd.index("usb-storage,drive=d,removable=on,bootindex=0")] = "usb-storage,drive=d,removable=on"
+    cmd += ["-drive", f"file={os.environ['CD']},if=none,id=cd,media=cdrom,readonly=on", "-device", "ide-cd,drive=cd,bus=ide.1,bootindex=0"]
 subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", f"{d}/doel.qcow2", "80G"], check=True)
 cmd += ["-drive", f"file={d}/doel.qcow2,if=none,id=t", "-device", "ide-hd,drive=t,bus=ide.0"]
 if mode != "bios":
@@ -36,17 +39,19 @@ def second():
     """Windows is gekopieerd en wil herstarten: start nu zonder de stick, van de schijf zelf."""
     global vm, s, t0
     print("kopieren klaar na", int(time.time() - t0), "s, start van de schijf")
-    i = next(k for k, c in enumerate(cmd) if c.startswith(f"file={img}")); c2 = cmd[:i - 1] + cmd[i + 3:]; c2.remove("-no-reboot")
+    c2 = [c.replace(",bootindex=0", "") for c in cmd if c != "-no-reboot"]; i = next(k for k, c in enumerate(c2) if c.startswith(f"file={img}")); c2 = c2[:i - 1] + c2[i + 3:]
     if os.path.exists(f"{d}/m"): os.unlink(f"{d}/m")
     vm = subprocess.Popen(c2); time.sleep(2)
     s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m"); t0 = time.time()
 t0 = time.time(); text = ""
 menu = r"What do you want|GNU GRUB"
-while not re.search(menu, text):
+if os.environ.get("CD"):
+    for _ in range(12): say("sendkey ret"); time.sleep(1)
+while not os.environ.get("CD") and not re.search(menu, text):
     if time.time() - t0 > 90: out(False, "geen menu: " + text)
     time.sleep(3); text = screen()
-print("menu na", int(time.time() - t0), "s:", text[:400])
-for k in keys.split():
+if not os.environ.get("CD"): print("menu na", int(time.time() - t0), "s:", text[:400])
+for k in [] if os.environ.get("CD") else keys.split():
     if re.fullmatch(r"\d+s", k): time.sleep(int(k[:-1]))
     else: say(f"sendkey {k}"); time.sleep(1.2)
 if os.environ.get("INSTALL"):
@@ -54,7 +59,10 @@ if os.environ.get("INSTALL"):
         if time.time() - t0 > 1200: out(False, "installeren duurt te lang: " + screen())
         time.sleep(20)
         if vm.poll() is None:
-            try: print(int(time.time() - t0), screen()[-160:])
+            try:
+                text = screen(); print(int(time.time() - t0), text[-160:])
+                if re.search("installation has failed", text): out(False, text)
+                if re.search("Select location", text): say("sendkey alt-n")
             except OSError: break
     vm.wait(); second()
 while time.time() - t0 < limit:

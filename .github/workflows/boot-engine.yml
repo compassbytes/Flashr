@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   boot:
+    if: "!contains(github.event.head_commit.message, '[install]')"
     strategy:
       fail-fast: false
       matrix:
@@ -31,9 +32,6 @@ jobs:
           - { name: alpine, limit: 700, modes: bios uefi, want: "localhost login", url: "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-standard-3.25.1-x86_64.iso", sha: 13057c3b790989a1a37a7543818545152a78d6eb7e90c8cbe7b48e98fc19fbc9 }
           - { name: debian, modes: bios uefi, want: "Select a language|Choose the language", keys: "ret 20s ret", url: "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso", sha: 3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e }
           - { name: win11, modes: bios uefi sb, want: "language settings|Language to install|Install now|Time and currency", url: "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso", after: "beeld alt-n 4s beeld alt-n 5s beeld" }
-          - { name: win11, install: uefi, modes: uefi, want: "Getting ready|Getting devices|Just a moment|country or region|Hi there", url: "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso" }
-          - { name: win11, install: uefi, modes: sb, want: "Getting ready|Getting devices|Just a moment|country or region|Hi there", url: "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso" }
-          - { name: win11, install: bios, modes: bios, want: "Getting ready|Getting devices|Just a moment|country or region|Hi there", url: "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso" }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -55,13 +53,46 @@ jobs:
           curl -fsSL --retry 3 -o ${{ matrix.name }}.iso "${{ matrix.url }}"
           [ -z "${{ matrix.sha }}" ] || echo "${{ matrix.sha }}  ${{ matrix.name }}.iso" | sha256sum -c
           gb=$(( $(stat -c%s ${{ matrix.name }}.iso) / 1073741824 * ${{ matrix.name == 'win11' && 2 || 1 }} + 4 ))
-          sudo EXTRA="${{ matrix.install && format('boot-engine/test/{0}', matrix.install) }}" ./boot-engine/maak-image.sh stick.img $gb ${{ matrix.name }}.iso
+          sudo ./boot-engine/maak-image.sh stick.img $gb ${{ matrix.name }}.iso
           sudo chown $USER stick.img; rm ${{ matrix.name }}.iso; df -h / | tail -1
       - name: Start it
         run: |
           bad=0
           for m in ${{ matrix.modes }}; do
             echo "=== $m"; k="${{ matrix.keys || 'ret' }}"; f=$m; [ $m = own ] && { k="down ret ret"; f=uefi; }
-            INSTALL=${{ matrix.install }} python3 boot-engine/test/vmtest.py stick.img $f "$k" "${{ matrix.want }}" ${{ matrix.limit || 260 }} "${{ matrix.after }}" || bad=1
+            python3 boot-engine/test/vmtest.py stick.img $f "$k" "${{ matrix.want }}" ${{ matrix.limit || 260 }} "${{ matrix.after }}" || bad=1
           done
           exit $bad
+
+  # Installs Windows completely, from the stick and (to compare) from the original ISO as a DVD
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, sb]
+        from: [stick, dvd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g xorriso wimtools p7zip-full grub-common shim-signed imagemagick tesseract-ocr >/dev/null
+          df -h / /mnt | tail -2; ls -la /dev/kvm
+      - name: Install
+        run: |
+          curl -fsSL --retry 3 -o win11.iso "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso"
+          answer=boot-engine/test/${{ matrix.mode == 'bios' && 'bios' || 'uefi' }}
+          if [ ${{ matrix.from }} = stick ]; then
+            ./boot-engine/overnemen.sh ${{ inputs.ventoy || '1.1.19' }}; ./boot-engine/ondertekend.sh
+            sudo EXTRA=$answer ./boot-engine/maak-image.sh stick.img 14 win11.iso; sudo chown $USER stick.img; rm win11.iso
+          else
+            truncate -s 64M stick.img; mkfs.fat -F32 stick.img >/dev/null; mcopy -i stick.img $answer/autounattend.xml ::/; export CD=$PWD/win11.iso
+          fi
+          INSTALL=1 python3 -u boot-engine/test/vmtest.py stick.img ${{ matrix.mode }} ret "Getting ready|Getting devices|Just a moment|country or region|Hi there" 420
