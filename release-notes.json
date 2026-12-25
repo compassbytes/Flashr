@@ -1,32 +1,26 @@
 {
   "en": [
-    "New in the catalog: Windows Applications. Answer Windows' questions in advance and pick from 700 programs. Flashr-Deployer installs them after Windows.",
-    "Add your own installers and existing packages too. If a program fails, Flashr tries again and carries on with the rest.",
-    "The catalog shows the real logos and downloads Windows for you. WinPE and OSDCloud start much faster over FlashrNet."
+    "The letter i is easier to read on Windows.",
+    "In the catalog, the light now sweeps across the whole banner and Windows 11 is the second suggestion."
   ],
   "nl": [
-    "Nieuw in de catalogus: Windows Applications. Beantwoord de vragen van Windows vooraf en kies uit 700 programma's. Flashr-Deployer zet ze erop.",
-    "Ook eigen installers en bestaande pakketten kunnen mee. Mislukt een programma, dan probeert Flashr het opnieuw en gaat het door met de rest.",
-    "De catalogus toont de echte logo's en downloadt Windows voor je. WinPE en OSDCloud starten veel sneller via FlashrNet."
+    "De letter i is beter leesbaar op Windows.",
+    "In de catalogus loopt het licht nu over de hele banner en staat Windows 11 op de tweede plek."
   ],
   "de": [
-    "Neu im Katalog: Windows Applications. Beantworte die Fragen von Windows vorab und wähle aus 700 Programmen. Flashr-Deployer installiert sie.",
-    "Auch eigene Installer und Pakete gehen mit. Schlägt ein Programm fehl, versucht Flashr es erneut und macht mit dem Rest weiter.",
-    "Der Katalog zeigt die echten Logos und lädt Windows für dich herunter. WinPE und OSDCloud starten über FlashrNet viel schneller."
+    "Der Buchstabe i ist unter Windows besser lesbar.",
+    "Im Katalog läuft das Licht jetzt über das ganze Banner und Windows 11 steht an zweiter Stelle."
   ],
   "fr": [
-    "Nouveau : Windows Applications. Répondez d'avance aux questions de Windows et choisissez parmi 700 programmes. Flashr-Deployer les installe.",
-    "Vos propres installateurs et paquets aussi. Si un programme échoue, Flashr réessaie puis continue avec le reste.",
-    "Le catalogue montre les vrais logos et télécharge Windows pour vous. WinPE et OSDCloud démarrent bien plus vite avec FlashrNet."
+    "La lettre i est plus lisible sous Windows.",
+    "Dans le catalogue, la lumière traverse toute la bannière et Windows 11 passe en deuxième position."
   ],
   "es": [
-    "Nuevo: Windows Applications. Responde antes a las preguntas de Windows y elige entre 700 programas. Flashr-Deployer los instala.",
-    "También tus propios instaladores y paquetes. Si un programa falla, Flashr lo reintenta y sigue con el resto.",
-    "El catálogo muestra los logos reales y descarga Windows por ti. WinPE y OSDCloud arrancan mucho más rápido con FlashrNet."
+    "La letra i se lee mejor en Windows.",
+    "En el catálogo, la luz recorre todo el banner y Windows 11 pasa al segundo lugar."
   ],
   "it": [
-    "Novità: Windows Applications. Rispondi prima alle domande di Windows e scegli tra 700 programmi. Flashr-Deployer li installa.",
-    "Anche i tuoi installer e pacchetti. Se un programma non riesce, Flashr riprova e continua con il resto.",
-    "Il catalogo mostra i loghi veri e scarica Windows per te. WinPE e OSDCloud partono molto più in fretta con FlashrNet."
+    "La lettera i è più leggibile su Windows.",
+    "Nel catalogo la luce attraversa tutto il banner e Windows 11 passa al secondo posto."
   ]
 }
