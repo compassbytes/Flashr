@@ -16,9 +16,12 @@ import lookDark from "./assets/bootmenu/look-dark.webp";
 import qrDonate from "./assets/qr-donate.svg";
 import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
-import { ProgramsPage, WizSetup, helperTexts, useSetup, useW } from "./WinApps";
+import { ProgramsPage, setupFromSet, WizSetup, helperTexts, useSetup, useW } from "./WinApps";
 import * as api from "./api";
+import { OpenSet, ReviewSet, ShareSet, useR, useSetDrop } from "./SetDialogs";
+import { parseSet, sameLang, setFromPath, type StickSet } from "./stickset";
 import { Select } from "./Select";
+import { StickFit, roomOn, useF } from "./StickFit";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
@@ -97,12 +100,21 @@ function MainApp() {
   const go = (p: Page) => {
     // Weg van de maak-pagina terwijl er niets meer loopt: de volgende keer opnieuw beginnen
     if (page === "wizard" && p !== "wizard" && build && build.state !== "busy") { setBuild(null); setWizKey((k) => k + 1); }
+    if (page === "wizard" && p !== "wizard" && preset && build?.state !== "busy") setPreset(null);
     setPage(p);
   };
   const [allSticks, setAllSticks] = useState<UsbDisk[]>([]);
   const [dragging, setDragging] = useState(false);
   const [dropped, setDropped] = useState<string[] | null>(null);
   const [homeKey, setHomeKey] = useState(0);
+  // Stickset: openen, bekijken en daarna het stappenplan met alles al gekozen
+  const [setsOpen, setSetsOpen] = useState(false);
+  const [incoming, setIncoming] = useState<StickSet | null>(null);
+  const [preset, setPreset] = useState<StickSet | null>(null);
+  const gotSet = (r: StickSet) => { setSetsOpen(false); setDropped(null); setIncoming(r); };
+  useSetDrop(gotSet, () => setDragging(false));
+  // Flashr gestart door dubbelklik op een .flashr-bestand
+  useEffect(() => { api.setStarted().then((s) => { const r = s && parseSet(s); if (r) setIncoming(r); }).catch(() => {}); }, []);
   // "Wat is nieuw" opent alleen via Over Flashr, nooit vanzelf bij het starten
   const [news, setNews] = useState(false);
   const [appUpd, setAppUpd] = useState<api.AppUpdate | null>(null);
@@ -119,7 +131,12 @@ function MainApp() {
     api.onFileDrop(async (e) => {
       if (e.type === "over") setDragging(true);
       else if (e.type === "leave") setDragging(false);
-      else { setDragging(false); setAllSticks(await api.listDisks().catch(() => [])); setDropped(e.paths); }
+      else {
+        setDragging(false);
+        const r = e.paths.length === 1 ? await setFromPath(e.paths[0]) : null;
+        if (r) return gotSet(r);
+        setAllSticks(await api.listDisks().catch(() => [])); setDropped(e.paths);
+      }
     }).then((f) => { un = f; });
     return () => un?.();
   }, []);
@@ -192,12 +209,12 @@ function MainApp() {
         <div className="body">
           {page !== "home" && <Blocks />}
           <main className="main">
-            {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} />}
+            {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} onSet={() => setSetsOpen(true)} />}
             {page === "backup" && <FilesText lang={lang}><BackupPage /></FilesText>}
             {page === "log" && <LogPage />}
             {page === "netboot" && catalog && <NetbootPage catalog={catalog} />}
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
-            {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
+            {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} preset={preset} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
             {page === "catalog" && catalog && <CatalogPage catalog={catalog} onNew={() => go("wizard")} onOwn={async () => { setAllSticks(await api.listDisks().catch(() => [])); setDropped([]); }} />}
             {page === "about" && catalog && <About waiting={waiting} onUpdate={() => setAppUpd(waiting)} catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
           </main>
@@ -205,6 +222,8 @@ function MainApp() {
           {catalog && <CatWatch catalog={catalog} />}
           {dragging && <div className="drop-zone"><div><Icon name="plus" /><h2>{t.dropTitle}</h2><span>{t.dropSub}</span></div></div>}
           {dropped && <DropFlow paths={dropped} sticks={allSticks} onClose={() => { setDropped(null); setHomeKey((k) => k + 1); }} />}
+          {setsOpen && <OpenSet onSet={gotSet} onClose={() => setSetsOpen(false)} />}
+          {incoming && catalog && <ReviewSet set={incoming} catalog={catalog} busy={build?.state === "busy"} onClose={() => setIncoming(null)} onMake={(withDeploy) => { if (withDeploy && incoming.deploy) setupFromSet(incoming.deploy.apps, incoming.deploy.set); setPreset(incoming); setIncoming(null); setProfile(null); setBuild(null); setWizKey((k) => k + 1); setPage("wizard"); }} />}
           {appUpd && <AppUpdateDialog u={appUpd} onClose={() => setAppUpd(null)} />}
           {news && <WhatsNew onClose={() => { setNews(false); try { localStorage.setItem("flashr-seen", APP_VERSION); } catch { /* */ } }} />}
           {profile && catalog && <StickProfile disk={profile} all={allSticks} catalog={catalog} startTab={profileTab} onClose={() => { setProfile(null); setProfileTab("info"); }} onChanged={() => setHomeKey((k) => k + 1)} />}
@@ -294,6 +313,7 @@ function NavBtn(p: { icon: string; label: string; active: boolean; dot?: boolean
 }
 
 const LINE: Record<string, string> = {
+  qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v2.500M17.500 20H20v-1M14 20v-.5",
   home: "M4 11l8-7 8 7v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20v-6h5v6",
   plus: "M12 5v14M5 12h14",
   store: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z",
@@ -383,8 +403,8 @@ const UseBar = ({ disk }: { disk: UsbDisk }) => disk.freeBytes == null ? null
 /** Percentage 0–100, nooit erboven of eronder. */
 const pc = (f: number) => Math.round(Math.min(1, Math.max(0, f || 0)) * 100);
 
-function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; onCatalog: () => void; catalog: Catalog | null; onStick: (d: UsbDisk, all: UsbDisk[]) => void }) {
-  const t = useT(); const gb = useGb();
+function Home({ onStart, onCatalog, catalog, onStick, onSet }: { onSet: () => void; onStart: () => void; onCatalog: () => void; catalog: Catalog | null; onStick: (d: UsbDisk, all: UsbDisk[]) => void }) {
+  const t = useT(); const gb = useGb(); const rt = useR();
   const [disks, setDisks] = useState<UsbDisk[] | null>(null);
   const refresh = () => { setDisks(null); api.listDisks().then(setDisks).catch(() => setDisks([])); };
   useEffect(refresh, []);
@@ -459,6 +479,11 @@ function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; o
             <span className="arrow"><Icon name="chevR" /></span>
           </button>
         )}
+        <button className="card panel upd-card rc-home" onClick={onSet}>
+          <span className="upd-dot"><Icon name="qr" /></span>
+          <span className="grow"><strong>{rt.open}</strong><span className="muted small">{rt.openSub}</span></span>
+          <span className="arrow"><Icon name="chevR" /></span>
+        </button>
         <section className="card panel note">
           <Blocks kind="small" />
           <strong>{t.alwaysChecked}</strong>
@@ -472,14 +497,14 @@ function Home({ onStart, onCatalog, catalog, onStick }: { onStart: () => void; o
 
 /* ---------- Stappenplan ---------- */
 export type BuildStatus = { state: "busy" | "ok" | "error"; pct: number; stick: string } | null;
-function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExit: () => void; onMore?: () => void; onStatus?: (s: BuildStatus) => void }) {
+function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickSet | null; catalog: Catalog; onExit: () => void; onMore?: () => void; onStatus?: (s: BuildStatus) => void }) {
   const t = useT(); const gb = useGb();
   const [step, setStep] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => { bodyRef.current?.scrollTo(0, 0); }, [step]);
   const [disks, setDisks] = useState<UsbDisk[] | null>(null);
   const [disk, setDisk] = useState<UsbDisk | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(preset?.items.filter((id) => catalog.items.some((i) => i.id === id && i.manual == null))));
   const [custom, setCustom] = useState<string[]>([]);
   const [mode, setMode] = useState<"fresh" | "keep" | "update">("fresh");
   const fresh = mode !== "update";
@@ -488,7 +513,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   const [reserve, setReserve] = useState(0);
   const [gpt, setGpt] = useState(false);
   const [secureBoot, setSecureBoot] = useState(true);
-  const [bootStyle, setBootStyle] = useState<api.BootStyle>("light");
+  const [bootStyle, setBootStyle] = useState<api.BootStyle>(preset?.look ?? "light");
   const [dnOpen, setDnOpen] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
@@ -497,7 +522,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   useEffect(() => { if (result !== "ok") return; const id = setTimeout(() => setDnOpen(true), 1200); return () => clearTimeout(id); }, [result]);
   const [many, setMany] = useState(false);
   // Snelstart: alleen een vraag op deze pagina; nee wordt onthouden
-  const [guide, setGuide] = useState<"ask" | "on" | "off">(() => { try { return (localStorage.getItem("flashr-guide") as "off" | null) ?? "ask"; } catch { return "ask"; } });
+  const [guide, setGuide] = useState<"ask" | "on" | "off">(() => { if (preset) return "off"; try { return (localStorage.getItem("flashr-guide") as "off" | null) ?? "ask"; } catch { return "ask"; } });
   const guideOff = () => { setGuide("off"); try { localStorage.setItem("flashr-guide", "off"); } catch { /* */ } };
   const [multi, setMulti] = useState<UsbDisk[]>([]);
   const [copies, setCopies] = useState<Record<string, { p: number; state: "waiting" | "running" | "done" | "error"; err?: string; msg?: string; mbs?: number; eta?: number }>>({});
@@ -519,6 +544,15 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
   const toggleRaw = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   // Windows: 10/11 = taal kiezen (Flashr haalt hem bij Microsoft), 7/8.1 = eigen ISO kiezen
   const [winPicks, setWinPicks] = useState<Record<string, { session: string; sku: string; label: string }>>({});
+  // Windows uit een stickset: zelfde taal opzoeken bij Microsoft; lukt dat niet, dan kies je hem zelf in stap 3
+  const [noWin, setNoWin] = useState<string[]>([]); const rt = useR();
+  useEffect(() => { preset?.win.forEach(async (w) => {
+    try {
+      const l = await api.winLanguages(w.id), hit = l.langs.find((x) => sameLang(x.language, w.lang));
+      if (!hit) throw new Error("no such language");
+      setWinPicks((o) => ({ ...o, [w.id]: { session: l.session, sku: hit.id, label: hit.label ?? hit.language } })); setSelected((s) => new Set(s).add(w.id));
+    } catch { setNoWin((o) => [...o, `Windows ${w.id.slice(3)} (${w.lang})`]); }
+  }); }, []);
   const [winAsk, setWinAsk] = useState<Item | null>(null);
   const toggle = (id: string) => {
     const it = catalog.items.find((i) => i.id === id);
@@ -656,6 +690,7 @@ function Wizard({ catalog, onExit, onMore, onStatus }: { catalog: Catalog; onExi
       </ol>
 
       <div className="wizard-body" ref={bodyRef}>
+        {noWin.length > 0 && step < 5 && <p className="rc-note">{fill(rt.noMs, { x: noWin.join(", ") })}</p>}
         {step === 0 && guide === "ask" && (
           <div className="guide-ask">
             {mascotOn() ? <Flashy mood="wave" size={56} /> : <span className="guide-ico">👋</span>}
@@ -1137,6 +1172,10 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
   const t = useT();
   const [pct, setPct] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
+  // Smart App Control aan: eerst uitleggen, niet bijwerken. null = nog aan het kijken
+  const [sac, setSac] = useState<boolean | null>(null);
+  const look = () => { setSac(null); api.smartAppControl().then(setSac).catch(() => setSac(false)); };
+  useEffect(look, []);
   const go = async () => {
     setPct(0); setMsg("");
     try {
@@ -1148,6 +1187,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
       setPct(null);
       const err = String(e);
       if (/stopped by you/i.test(err)) { onClose(); return; }
+      if (err.includes("SMART_APP_CONTROL")) { setSac(true); return; }
       if (err.includes("PORTABLE")) { if (u.page) api.openLink(u.page); setMsg(t.upPortable); }
       else setMsg(fill(t.upFail, { e: err }));
     }
@@ -1157,7 +1197,8 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
       <div className="sheet-back center" onClick={() => pct === null && onClose()}>
         <div className="dialog whatsnew" onClick={(e) => e.stopPropagation()}>
           <div className="wn-head"><span className="wn-badge"><Icon name="gift" /></span><div><h2>{fill(t.upTitle, { v: u.version })}</h2><span className="target-chip">Flashr {APP_VERSION} → {u.version}</span></div></div>
-          <p className="muted">{t.upText}</p>
+          {sac ? <div className="up-sac" role="alert"><span className="action-icon"><Icon name="shield" /></span><div><strong>{t.sacT}</strong><p>{t.sacA}</p><p>{t.sacB}</p><button onClick={() => api.openLink("https://support.microsoft.com/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions")}>{t.sacMore} ↗</button></div></div>
+            : <p className="muted">{t.upText}</p>}
           {(() => {
             // Wat is er nieuw: 2-3 regels in de eigen taal (EN als terugval), anders de korte notitie
             const n = u.notesI18n ?? {};
@@ -1170,7 +1211,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
             {pct !== null
               ? <button className="btn" onClick={() => api.cancelDownloads("update")}>{t.cancel}</button>
               : <button className="btn" onClick={onClose}>{t.upLater}</button>}
-            {(!msg || pct !== null) && <button className="btn primary" disabled={pct !== null} onClick={go}>{t.upNow}</button>}
+            {sac ? <button className="btn primary" onClick={look}>{t.sacAgain}</button> : (!msg || pct !== null) && <button className="btn primary" disabled={pct !== null || sac === null} onClick={go}>{t.upNow}</button>}
           </div>
         </div>
       </div>
@@ -1575,7 +1616,7 @@ const COLLECTIONS = [
   { id: "install", title: "colInstall", note: "colInstallN", items: ["ubuntu-desktop", "ubuntu-server"] },
 ] as const;
 
-function AppIcon({ item, size = 54 }: { item: Item; size?: number }) {
+export function AppIcon({ item, size = 54 }: { item: Item; size?: number }) {
   const logo = logoOf(item.id);
   if (logo) return <span className="app-icon logo" style={{ width: size, height: size }}><img src={logo} alt="" draggable={false} /></span>;
   return <span className="app-icon" style={{ width: size, height: size, background: item.color ?? tint(item.id), fontSize: size * 0.36 }}>{initials(item.name)}</span>;
@@ -1628,7 +1669,7 @@ export function usePwGate(): [(diskId: string, stickName: string) => Promise<boo
 let toApps = false;
 window.addEventListener("flashr-programs", () => { toApps = true; });
 function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () => void; onOwn: () => void }) {
-  const w = useW();
+  const w = useW(), f = useF();
   const t = useT(); const gb = useGb();
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -1658,6 +1699,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
   const [outdated, setOutdated] = useState<api.Outdated[]>([]);
   const [askUpd, setAskUpd] = useState<string[] | null>(null);
   const [askAdd, setAskAdd] = useState<string[] | null>(null);
+  // Aangevinkt maar nog niet geplaatst; blijft staan als je een andere stick kiest
+  const [picked, setPicked] = useState<string[]>([]);
   const [st, setSt] = useState<api.StickStatus | null>(null);
   const [updOpen, setUpdOpen] = useState(false);
   const [stBusy, setStBusy] = useState(false);
@@ -1735,6 +1778,16 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     startInstall(catalog, target, stickName, ids, isUpdate, lib);
     if (!isUpdate) openWatch(ids);
   }
+  const pending = catalog.items.filter((i) => queuedIds().has(i.id) || busy?.ids.includes(i.id));
+  const picks = isLib ? [] : catalog.items.filter((i) => picked.includes(i.id) && !installed.has(i.id) && !pending.includes(i));
+  const pickNeed = picks.reduce((a, i) => a + i.sizeBytes, 0);
+  const room = isLib ? null : roomOn(sticks?.find((x) => x.id === target), pending);
+  const noRoom = (i: Item) => room != null && i.sizeBytes > room - pickNeed && !installed.has(i.id) && !pending.includes(i) && !picks.includes(i);
+  const toggle = (id: string) => setPicked((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  const place = () => {
+    const ids = picks.map((i) => i.id);
+    if (ids.some((id) => libIds.has(id))) setAskAdd(ids); else install(ids);
+  };
   // Klaar terwijl je ergens anders was? Dan nu bijwerken en melden.
   useEffect(() => {
     if (!job || job.state === "busy" || job.seen) return;
@@ -1742,6 +1795,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (job.target === target) {
       api.installedItems(job.target).then((ids) => setInstalled(new Set(ids)));
       api.outdatedItems(job.target).then(setOutdated);
+      api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {});
     }
     if (job.state === "error") setError(job.err ?? "");
     else if (job.lib) { setToast({ text: fill(t.libDone, { n: job.names }), kind: "ok" }); api.libraryList().then((l) => setLibIds(new Set(l.map((f) => f.id ?? "")))); }
@@ -1760,6 +1814,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       setRm({ item, phase: "busy", step: 2 });
       const [now] = await Promise.all([api.installedItems(target), pause(600)]);
       setInstalled(new Set(now));
+      setPicked((l) => l.filter((id) => id !== item.id));
+      api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {});
       if (now.includes(item.id)) throw new Error(item.name);
       setRm(null);
       api.addLog({ stick: stickName, action: "remove", detail: `${item.name} ${item.version}` });
@@ -1797,26 +1853,28 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
     if (queuedIds().has(item.id)) return <QueuedGet id={item.id} big={big} />;
     if (old) return <button className={cls + " upd"} title={`${old.oldVersion} → ${newVer(t, old)}`} onClick={(e) => { e.stopPropagation(); setAskUpd([item.id]); }}><Icon name="refresh" />{t.updBtn}</button>;
     if (installed.has(item.id)) return <button className={cls + " done"} onClick={(e) => { e.stopPropagation(); remove(item); }} title={t.clickRemove}><Icon name="check" /><em data-remove={t.removeIt}>{t.onStick}</em></button>;
-    return <button className={cls} disabled={!target && !mustPick} onClick={(e) => { e.stopPropagation(); setAskAdd([item.id]); }}>{t.get}</button>;
+    if (picked.includes(item.id)) return <button className={cls + " picked"} aria-pressed title={fill(f.drop, { n: item.name })} onClick={(e) => { e.stopPropagation(); toggle(item.id); }}><Icon name="check" />{f.pick}</button>;
+    return <button className={cls} disabled={!target && !mustPick} onClick={(e) => { e.stopPropagation(); toggle(item.id); }}>{t.get}</button>;
   };
 
   const renderTile = (i: Item) => {
           const fam = familyOf(i);
           const many = fam.length > 1;
           const on = fam.filter((x) => (isLib ? libIds : installed).has(x.id)).length;
+          const sel = picks.filter((x) => fam.includes(x)).length;
           const run = busy && fam.some((x) => busy.ids.includes(x.id));
           return (
             <div key={i.id} className="tile" title={!many && running(i.id) ? t.watchIt : summary(t, i)} onClick={() => (!many && running(i.id) ? openWatch([i.id]) : setOpen(i))}>
               <AppIcon item={many ? { ...i, name: i.family! } : i} size={50} />
               <div className="grow">
                 <strong>{many ? i.family : i.name}</strong>
-                <span className="muted small">{many ? fill(t.famCount, { n: fam.length }) : (i.sizeBytes ? `${i.version} · ${gb(i.sizeBytes)}` : t.drvLink)}</span>
+                <span className="muted small">{many ? fill(t.famCount, { n: fam.length }) : (!i.sizeBytes ? t.drvLink : noRoom(i) ? <>{gb(i.sizeBytes)} · <span className="no-fit">{f.noFit}</span></> : `${i.version} · ${gb(i.sizeBytes)}`)}</span>
                 {!isLib && libOn && fam.some((x) => libIds.has(x.id)) && <span className="lib-badge"><Icon name="folder" />{t.libInFolder}</span>}
               </div>
               {many
                 ? (run
                   ? <button className="get busy" title={t.watchIt} onClick={(e) => { e.stopPropagation(); openWatch(busy.ids); }}><span style={{ transform: `scaleX(${Math.min(1, busy.p)})` }} /><em>{pc(busy.p)}%</em></button>
-                  : <button className={"get" + (on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
+                  : <button className={"get" + (sel ? " picked" : on ? " done" : "")} onClick={(e) => { e.stopPropagation(); setOpen(i); }}>{sel ? <><Icon name="check" />{sel}</> : on ? fill(isLib ? t.famLib : t.famOn, { n: on }) : t.famPick}</button>)
                 : action(i)}
             </div>
           );
@@ -1894,7 +1952,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       )}
 
       {!needle && cat === "all" && <StoreBanner catalog={catalog} installed={installed} action={(i) => action(i, true)} open={setOpen}
-        addAll={(ids) => setAskAdd(ids)} canAdd={(!!target || mustPick) && !isLib} />}
+        picked={picked} addAll={(ids) => setPicked((l) => [...new Set([...l, ...ids])])} canAdd={(!!target || mustPick) && !isLib} />}
       <div className="seg cat-tabs">
         {cats.map((c) => <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => setCat(c.id)}>{c.label}</button>)}
       </div>
@@ -1910,10 +1968,10 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
       {(() => {
         const st = sticks?.find((x) => x.id === target);
         if (!st && !libOn && !mustPick) return null;
-        const pend = catalog.items.filter((i) => queuedIds().has(i.id) || busy?.ids.includes(i.id));
-        const need = pend.reduce((a, i) => a + i.sizeBytes, 0);
-        return <div className="store-foot">
-          {st && !isLib && <BigStick disk={st} items={catalog.items.filter((i) => installed.has(i.id) || pend.includes(i))} />}
+        const need = pending.reduce((a, i) => a + i.sizeBytes, 0);
+        return <div className={"store-foot" + (picks.length ? " has-fit" : "")}>
+          {picks.length > 0 && <StickFit disk={st} others={sticks?.filter((x) => x.id !== target) ?? []} picks={picks} pending={pending} onDrop={toggle} onClear={() => setPicked([])} onStick={choose} onGo={place} />}
+          {st && !isLib && <BigStick disk={st} items={catalog.items.filter((i) => installed.has(i.id) || pending.includes(i))} />}
           <div className="grow"><strong>{isLib ? t.libChip : mustPick ? t.pickStick : st?.name}</strong><span className="muted small">{isLib ? libDir : st?.freeBytes != null ? fill(t.spFree, { f: gb(Math.max(0, st.freeBytes - need)), t: gb(st.sizeBytes) }) : ""}</span></div>
           <span className="muted small">{t.installOn}</span>
           <div className="seg">
@@ -1939,7 +1997,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
               {familyOf(open).map((v) => (
                 <div key={v.id} className={"fam-row" + (running(v.id) ? " watch" : "")} title={running(v.id) ? t.watchIt : undefined} onClick={running(v.id) ? () => { setOpen(null); openWatch([v.id]); } : undefined}>
                   <AppIcon item={v} size={34} />
-                  <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}</span></div>
+                  <div className="grow"><strong>{v.variant ?? v.name}</strong><span className="muted small">{v.version}{v.sizeBytes ? ` · ${gb(v.sizeBytes)}` : ""}{noRoom(v) && <> · <span className="no-fit">{f.noFit}</span></>}</span></div>
                   {action(v)}
                 </div>
               ))}
@@ -2062,8 +2120,8 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
 }
 
 /** Grote schuivende banner met uitgelichte systemen en voorstellen. */
-function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { catalog: Catalog; installed: Set<string>; action: (i: Item) => React.ReactNode; open: (i: Item) => void; addAll: (ids: string[]) => void; canAdd: boolean }) {
-  const t = useT(); const gb = useGb();
+function StoreBanner({ catalog, installed, picked, action, open, addAll, canAdd }: { catalog: Catalog; installed: Set<string>; picked: string[]; action: (i: Item) => React.ReactNode; open: (i: Item) => void; addAll: (ids: string[]) => void; canAdd: boolean }) {
+  const t = useT(), f = useF(); const gb = useGb();
   const [[at, was], setPos] = useState([0, -1]);
   const [hold, setHold] = useState(false);
   const box = useRef<HTMLElement>(null);
@@ -2096,7 +2154,7 @@ function StoreBanner({ catalog, installed, action, open, addAll, canAdd }: { cat
               <div className="ban-t">
                 <small>{s.k}</small><h2>{s.h}</h2><p>{s.p}</p>
                 <div className="ban-go">
-                  {s.list.length === 1 ? action(s.list[0]) : left.length
+                  {s.list.length === 1 ? action(s.list[0]) : left.length && left.every((x) => picked.includes(x.id)) ? <span className="get big done"><Icon name="check" /><em>{f.pick}</em></span> : left.length
                     ? <button className="get big" disabled={!canAdd} onClick={() => addAll(left.map((x) => x.id))}>{t.addAll}</button>
                     : <span className="get big done"><Icon name="check" /><em>{t.onStick}</em></span>}
                   <span>{s.list.length === 1 ? s.list[0].version : s.list.map((x) => x.name).join(", ")}{s.list.some((x) => x.sizeBytes) ? ` · ${gb(s.list.reduce((a, x) => a + x.sizeBytes, 0))}` : ""}</span>
@@ -2633,6 +2691,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 4500); return () => clearTimeout(id); }, [toast]);
   const b = brandOf(disk);
   const [card, setCard] = useState(false);
+  const [share, setShare] = useState(false); const rt = useR();
   const unknown = t.unknown;
   return (
     <Overlay>
@@ -2677,7 +2736,8 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 <button onClick={() => setTab("tools")}><b>{pw ? t.pfOn : t.pfOff}</b><span>{t.pfPw}</span></button>
               </div>}
               {disk.hasEngine && <StickUpdateCard disk={disk} />}
-              {disk.hasEngine && <div className="choice-row pf-btns"><button className="btn" onClick={() => setCard(true)}><Icon name="card" /> {t.scBtn}</button><EjectButton disk={disk} /></div>}
+              {disk.hasEngine && <div className="choice-row pf-btns"><button className="btn" onClick={() => setCard(true)}><Icon name="card" /> {t.scBtn}</button><button className="btn" onClick={() => setShare(true)}><Icon name="qr" /> {rt.btn}</button><EjectButton disk={disk} /></div>}
+              {share && <ShareSet disk={disk} ids={items} own={own} catalog={catalog} onClose={() => setShare(false)} />}
               {card && <StickCard disk={disk} items={catalog.items.filter((i) => items.includes(i.id))} hasPw={!!pw} onClose={() => setCard(false)} />}
               {!b && <p className="muted small">{t.iconNote}</p>}
             </>}

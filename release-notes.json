@@ -1,26 +1,32 @@
 {
   "en": [
-    "The letter i is easier to read on Windows.",
-    "In the catalog, the light now sweeps across the whole banner and Windows 11 is the second suggestion."
+    "New: stick sets. Share what is on your stick as a small .flashr file or a QR code, and someone else makes the same stick in Flashr.",
+    "New in the Catalog: tick what you want first. A bar shows how full your stick gets and tells you if it does not fit.",
+    "Flashr warns before an update if Smart App Control in Windows 11 would block the new version."
   ],
   "nl": [
-    "De letter i is beter leesbaar op Windows.",
-    "In de catalogus loopt het licht nu over de hele banner en staat Windows 11 op de tweede plek."
+    "Nieuw: sticksets. Deel wat er op je stick staat als klein .flashr-bestand of QR-code, en een ander maakt in Flashr dezelfde stick.",
+    "Nieuw in de Catalogus: vink eerst aan wat je wilt. Een balk toont hoe vol je stick wordt en waarschuwt als het niet past.",
+    "Flashr waarschuwt vóór een update als Smart App Control in Windows 11 de nieuwe versie zou tegenhouden."
   ],
   "de": [
-    "Der Buchstabe i ist unter Windows besser lesbar.",
-    "Im Katalog läuft das Licht jetzt über das ganze Banner und Windows 11 steht an zweiter Stelle."
+    "Neu: Stick-Sets. Teile den Inhalt deines Sticks als kleine .flashr-Datei oder QR-Code und erstelle damit in Flashr denselben Stick.",
+    "Neu im Katalog: erst auswählen, was du willst. Ein Balken zeigt, wie voll der Stick wird, und warnt, wenn es nicht passt.",
+    "Flashr warnt vor einem Update, wenn Smart App Control in Windows 11 die neue Version blockieren würde."
   ],
   "fr": [
-    "La lettre i est plus lisible sous Windows.",
-    "Dans le catalogue, la lumière traverse toute la bannière et Windows 11 passe en deuxième position."
+    "Nouveau : les sets. Partagez le contenu de votre clé en fichier .flashr ou en code QR, pour refaire la même clé dans Flashr.",
+    "Nouveau dans le catalogue : cochez d'abord vos choix. Une barre montre la place prise sur la clé et prévient si ça ne tient pas.",
+    "Flashr prévient avant une mise à jour si Smart App Control de Windows 11 bloquerait la nouvelle version."
   ],
   "es": [
-    "La letra i se lee mejor en Windows.",
-    "En el catálogo, la luz recorre todo el banner y Windows 11 pasa al segundo lugar."
+    "Nuevo: sets. Comparte lo que hay en tu USB como archivo .flashr o código QR, y haz el mismo USB en Flashr en otro PC.",
+    "Nuevo en el catálogo: marca primero lo que quieres. Una barra muestra cuánto se llena el USB y avisa si no cabe.",
+    "Flashr avisa antes de actualizar si Smart App Control de Windows 11 bloquearía la nueva versión."
   ],
   "it": [
-    "La lettera i è più leggibile su Windows.",
-    "Nel catalogo la luce attraversa tutto il banner e Windows 11 passa al secondo posto."
+    "Novità: i set. Condividi il contenuto della chiavetta come file .flashr o codice QR e ricrea la stessa chiavetta in Flashr.",
+    "Novità nel catalogo: prima scegli cosa vuoi. Una barra mostra quanto si riempie la chiavetta e avvisa se non ci sta.",
+    "Flashr avvisa prima di un aggiornamento se Smart App Control di Windows 11 bloccherebbe la nuova versione."
   ]
 }

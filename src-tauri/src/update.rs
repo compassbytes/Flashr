@@ -101,15 +101,39 @@ fn replace_self(app: &AppHandle, new: &std::path::Path) -> Result<String, String
     #[cfg(unix)]
     { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)); }
     let _ = std::fs::remove_file(new);
-    restart(app, &target)
+    // Start de nieuwe niet (bijvoorbeeld door Windows tegengehouden), dan komt de oude terug
+    restart(app, &target).inspect_err(|_| {
+        if std::fs::remove_file(&target).is_ok() { let _ = std::fs::rename(&old, &target); }
+    })
 }
 
 /// Nieuwe versie starten en deze afsluiten.
 fn restart(app: &AppHandle, exe: &std::path::Path) -> Result<String, String> {
-    std::process::Command::new(exe).spawn().map_err(|e| format!("The update is installed, but Flashr could not restart ({e}). Open it again yourself."))?;
+    std::process::Command::new(exe).spawn().map_err(|e| format!("Flashr could not restart ({e}). Open it again yourself."))?;
     let h = app.clone();
     tauri::async_runtime::spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(300)).await; h.exit(0); });
     Ok("restarting".into())
+}
+
+/// Smart App Control van Windows 11 houdt programma's zonder bekende uitgever tegen. Staat het aan, dan zou een nieuwe Flashr
+/// na het bijwerken niet meer starten. Elke keer opnieuw gelezen: de gebruiker kan het tussendoor uitzetten.
+pub fn smart_app_control() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("reg").args(["query", r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy", "/v", SAC_VALUE])
+            .creation_flags(crate::util::CREATE_NO_WINDOW).output()
+            .is_ok_and(|o| o.status.success() && sac_on(&String::from_utf8_lossy(&o.stdout)))
+    }
+    #[cfg(not(windows))]
+    { false }
+}
+#[cfg(any(windows, test))]
+const SAC_VALUE: &str = "VerifiedAndReputablePolicyState";
+/// 0 = uit, 1 = aan, 2 = proefperiode (houdt niets tegen).
+#[cfg(any(windows, test))]
+fn sac_on(reg: &str) -> bool {
+    reg.lines().any(|l| { let w: Vec<_> = l.split_whitespace().collect(); w.first() == Some(&SAC_VALUE) && w.last() == Some(&"0x1") })
 }
 
 /// Update loopt (opstartscherm wacht hierop).
@@ -236,6 +260,7 @@ pub fn pending() -> Option<UpdateInfo> { PENDING.lock().unwrap().clone() }
 /// Windows: installer starten en Flashr sluiten. Linux: rpm installeren met beheerdersrechten.
 pub async fn install(app: AppHandle) -> Result<String, String> {
     let info = pending().ok_or("No update available.")?;
+    if smart_app_control() { return Err("SMART_APP_CONTROL".into()); }
     // Nooit twee keer tegelijk (opstartscherm en knop)
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) { return Err("The update is already being installed.".into()); }
@@ -302,6 +327,14 @@ mod tests {
         assert_eq!(parse_version(&json("0.2.4"), "0.2.3").unwrap().unwrap().version, "0.2.4");
         assert!(parse_version(&json("0.2.10"), "0.2.9").unwrap().is_some());
         assert!(parse_version(&json("0.2.3"), "0.2.3").unwrap().is_none());
+    }
+
+    #[test]
+    fn smart_app_control_only_when_on() {
+        let reg = |v: &str| format!("\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy\r\n    VerifiedAndReputablePolicyState    REG_DWORD    {v}\r\n\r\n");
+        assert!(sac_on(&reg("0x1")));
+        for v in ["0x0", "0x2", "0x10"] { assert!(!sac_on(&reg(v))); }
+        assert!(!sac_on(""));
     }
 
     #[test]

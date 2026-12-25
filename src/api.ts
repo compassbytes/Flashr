@@ -405,6 +405,12 @@ export async function openPath(path: string) {
   await revealItemInDir(path);
 }
 
+/** Stickset (.flashr): lezen, opslaan in Documenten/Flashr, en het bestand waarmee Flashr is gestart. */
+export const setRead = (path: string) => invoke<string>("set_read", { path });
+export const setSave = (name: string, ext: string, data: number[]) => invoke<string>("set_save", { name, ext, data });
+export const setStarted = async () => isDemo ? null : invoke<string | null>("set_started");
+export const fsImage = (path: string) => invoke<ArrayBuffer>("fs_image", { path, max: 1600 });
+
 const demoLibrary: LibraryFile[] = [
   { id: "debian", file: "debian-13.8.0-amd64-netinst.iso", path: "debian-13.8.0-amd64-netinst.iso", sizeBytes: 800_000_000 },
 ];
@@ -577,6 +583,9 @@ export async function pendingUpdate(): Promise<AppUpdate | null> {
   if (isDemo) return null;
   return invoke<AppUpdate | null>("pending_update");
 }
+
+/** Staat Smart App Control van Windows 11 aan? Dan start een nieuwe Flashr niet en werken we niet bij. */
+export async function smartAppControl(): Promise<boolean> { return isDemo ? false : invoke<boolean>("smart_app_control"); }
 
 /** Downloadt de nieuwe versie (https + sha256 uit de ondertekende version.json) en start de installatie. */
 export async function installUpdate(onP: (f: number) => void, onNote?: (n: string) => void): Promise<string> {
