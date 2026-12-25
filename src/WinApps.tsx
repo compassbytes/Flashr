@@ -23,6 +23,8 @@ const size = (b: number, loc: string) => { const mb = Math.max(1, Math.round(b /
 export const winAppsLine = () => state.list.filter((p) => !p.off).map((p) => p.name).join(", ");
 
 export const useSetup = useStore;
+/** Keuze uit een stickset overnemen; gebruikersnaam en pc-naam blijven die van jezelf. */
+export const setupFromSet = (apps: string[], win: Partial<api.WinSettings>) => put({ useWin: true, list: apps.filter((id) => READY.some((a) => a.id === id)).map(ready), win: { ...api.WIN_EMPTY, ...win, user: state.win.user, pc: state.win.pc } });
 
 /** Eerst programma's kiezen, dan Windows, dan op een stick; een tab in de Catalogus. */
 export function ProgramsPage() {

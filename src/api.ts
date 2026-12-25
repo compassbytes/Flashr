@@ -405,6 +405,12 @@ export async function openPath(path: string) {
   await revealItemInDir(path);
 }
 
+/** Stickset (.flashr): lezen, opslaan in Documenten/Flashr, en het bestand waarmee Flashr is gestart. */
+export const setRead = (path: string) => invoke<string>("set_read", { path });
+export const setSave = (name: string, ext: string, data: number[]) => invoke<string>("set_save", { name, ext, data });
+export const setStarted = async () => isDemo ? null : invoke<string | null>("set_started");
+export const fsImage = (path: string) => invoke<ArrayBuffer>("fs_image", { path, max: 1600 });
+
 const demoLibrary: LibraryFile[] = [
   { id: "debian", file: "debian-13.8.0-amd64-netinst.iso", path: "debian-13.8.0-amd64-netinst.iso", sizeBytes: 800_000_000 },
 ];

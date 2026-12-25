@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-flashr-set">
+    <comment>Flashr stick set</comment>
+    <comment xml:lang="nl">Flashr-stickset</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="flashr-app"/>
+    <glob pattern="*.flashr"/>
+  </mime-type>
+</mime-info>

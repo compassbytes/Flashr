@@ -75,27 +75,21 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.11" date="2026-12-23">
+    <release version="0.2.21" date="--help">
       <description>
         <ul>
-          <li>Put a password on your Backup: files are encrypted, with a recovery key in case you forget it.</li>
-          <li xml:lang="nl">Zet een wachtwoord op je Backup: bestanden worden versleuteld, met een herstelsleutel als je het vergeet.</li>
-          <li xml:lang="de">Schütze dein Backup mit einem Passwort: Dateien werden verschlüsselt, mit Schlüssel für den Notfall.</li>
-          <li xml:lang="fr">Protégez votre Backup par mot de passe : fichiers chiffrés, avec une clé de récupération en cas d'oubli.</li>
-          <li xml:lang="es">Protege tu Backup con contraseña: los archivos se cifran, con una clave de recuperación por si la olvidas.</li>
-          <li xml:lang="it">Proteggi il tuo Backup con una password: i file vengono cifrati, con una chiave di recupero se la dimentichi.</li>
-          <li>Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.</li>
-          <li xml:lang="nl">Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.</li>
-          <li xml:lang="de">Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.</li>
-          <li xml:lang="fr">Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.</li>
-          <li xml:lang="es">Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.</li>
-          <li xml:lang="it">Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.</li>
-          <li>Arrange Backup folders by dragging, with smarter suggestions. Lists match the app, every stick has its button.</li>
-          <li xml:lang="nl">Deel Backup-mappen in door te slepen, met slimmere voorstellen. Keuzelijsten passen bij de app, elke stick heeft zijn knopje.</li>
-          <li xml:lang="de">Ordne Backup-Ordner durch Ziehen, mit besseren Vorschlägen. Auswahllisten passen zur App, jeder Stick hat seinen Knopf.</li>
-          <li xml:lang="fr">Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions. Listes et clés USB plus soignées.</li>
-          <li xml:lang="es">Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias. Listas y memorias con mejor aspecto.</li>
-          <li xml:lang="it">Organizza le cartelle di Backup trascinandole, con suggerimenti migliori. Elenchi e chiavette più curati.</li>
+          <li>The letter i is easier to read on Windows.</li>
+          <li xml:lang="nl">De letter i is beter leesbaar op Windows.</li>
+          <li xml:lang="de">Der Buchstabe i ist unter Windows besser lesbar.</li>
+          <li xml:lang="fr">La lettre i est plus lisible sous Windows.</li>
+          <li xml:lang="es">La letra i se lee mejor en Windows.</li>
+          <li xml:lang="it">La lettera i è più leggibile su Windows.</li>
+          <li>In the catalog, the light now sweeps across the whole banner and Windows 11 is the second suggestion.</li>
+          <li xml:lang="nl">In de catalogus loopt het licht nu over de hele banner en staat Windows 11 op de tweede plek.</li>
+          <li xml:lang="de">Im Katalog läuft das Licht jetzt über das ganze Banner und Windows 11 steht an zweiter Stelle.</li>
+          <li xml:lang="fr">Dans le catalogue, la lumière traverse toute la bannière et Windows 11 passe en deuxième position.</li>
+          <li xml:lang="es">En el catálogo, la luz recorre todo el banner y Windows 11 pasa al segundo lugar.</li>
+          <li xml:lang="it">Nel catalogo la luce attraversa tutto il banner e Windows 11 passa al secondo posto.</li>
         </ul>
       </description>
     </release>
