@@ -18,7 +18,7 @@ import qrDonateWhite from "./assets/qr-donate-white.svg";
 import qrFlashr from "./assets/qr-flashr.svg";
 import { ProgramsPage, setupFromSet, WizSetup, helperTexts, useSetup, useW } from "./WinApps";
 import * as api from "./api";
-import { OpenSet, ReviewSet, ShareSet, useR, useSetDrop } from "./StickSet";
+import { OpenSet, ReviewSet, ShareSet, useR, useSetDrop } from "./SetDialogs";
 import { parseSet, sameLang, setFromPath, type StickSet } from "./stickset";
 import { Select } from "./Select";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
