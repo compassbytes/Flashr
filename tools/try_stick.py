@@ -12,9 +12,9 @@ def ps(s):
 def diskpart(*l):
     p=W+'/dp.txt'; open(p,'w').write('\n'.join(l)); r=subprocess.run(['diskpart','/s',p],capture_output=True,text=True)
     if r.returncode: raise SystemExit(r.stdout)
-def attach(p):
+def attach(p,letters=False):
     """The disk number. Checked twice: a wrong number would mean writing to another disk."""
-    n=ps(f"Mount-DiskImage -ImagePath '{p}' -StorageType VHD -Access ReadWrite | Out-Null; for($i=0;$i -lt 40;$i++){{ $d=Get-Disk | Where-Object Location -eq '{p}'; if($d){{ break }}; Start-Sleep -Milliseconds 250 }}; if($d.IsOffline){{ Set-Disk $d.Number -IsOffline $false }}; $d.Number")
+    n=ps(f"Mount-DiskImage -ImagePath '{p}' -StorageType VHD -Access ReadWrite {'' if letters else '-NoDriveLetter'} | Out-Null; for($i=0;$i -lt 40;$i++){{ $d=Get-Disk | Where-Object Location -eq '{p}'; if($d){{ break }}; Start-Sleep -Milliseconds 250 }}; if($d.IsOffline){{ Set-Disk $d.Number -IsOffline $false }}; $d.Number")
     if not n.isdigit() or int(n)==0: raise SystemExit(f'virtual disk not attached: {n!r} '+ps('Get-Disk | Format-List Number,Location,Size,BusType'))
     return int(n)
 def detach(p): ps(f"Dismount-DiskImage -ImagePath '{p}' | Out-Null")
@@ -43,12 +43,14 @@ def case(name,mb,vargs,fargs,before=None,exact=False):
     if ONLY not in name: return True
     print('==',name,flush=True); v,f=(os.path.join(W,f'{name}-{x}.vhd') for x in 'vf')
     n=new(v,mb)
-    if before: before(n); detach(v); shutil.copy(v,f); n=attach(v)
+    if before: before(n); detach(v); shutil.copy(v,f); n=attach(v,True)
     ok=ventoy(n,*vargs); lv=look(n); detach(v)
-    n=attach(f) if before else new(f,mb)
+    n=attach(f,True) if before else new(f,mb)
     ok&=flashr(n,**fargs); lf=look(n)
     if before: kept=ps(f"Get-Partition -DiskNumber {n} | Where-Object DriveLetter | ForEach-Object {{ Get-Content \"$($_.DriveLetter):\\mine.txt\" }}"); ok&=kept=='keep me'; print('  file kept:',kept=='keep me')
-    detach(f); print('  Ventoy',lv); print('  Flashr',lf); ok&=lv==lf and same(name,v,f,exact)
+    detach(f); print('  Ventoy',lv); print('  Flashr',lf); ok&=[x.split() for x in lf if '33554432' not in x]==[x.split() for x in lv if '33554432' not in x] and len(lv)==len(lf)
+    ok&=not any('33554432 letter=True' in x for x in lf)   # Ventoy2Disk sometimes leaves a drive letter on the small partition
+    ok&=same(name,v,f,exact)
     os.remove(v); os.remove(f); print('ok  ' if ok else 'FAIL',name,flush=True); return ok
 def own(style,size=''):   # a stick with files of your own
     return lambda n: print(ps(f"Initialize-Disk {n} -PartitionStyle {style}; Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Remove-Partition -Confirm:$false; $p=New-Partition -DiskNumber {n} -Offset 1MB {size or '-UseMaximumSize'} -AssignDriveLetter; Format-Volume -Partition $p -FileSystem NTFS -NewFileSystemLabel Mine -Confirm:$false | Out-Null; Set-Content \"$($p.DriveLetter):\\mine.txt\" 'keep me'"),end='')

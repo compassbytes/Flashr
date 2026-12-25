@@ -37,7 +37,7 @@ class Vhd:
             self.at+=m; n-=m
         return bytes(out)
 def load(path):
-    with open(path,'rb') as f: return Vhd(path) if f.read(8)==b'conectix' else open(path,'rb')
+    with open(path,'rb') as f: return Vhd(path) if f.read(8)==b'conectix' else open(path,'rb',buffering=0)   # unbuffered, because filled() moves the position too
 def filled(a,b,s,e):
     """Blocks of 1 MB that hold data in either image; holes in sparse files read as zeros in both."""
     M=1<<20; todo=set()
