@@ -111,6 +111,8 @@ export const DEMO_PACKS = [
 ];
 let demoDeploy: Deploy = { win: WIN_EMPTY, useWin: true, list: [DEMO_PACKS[0], DEMO_PACKS[2]], copy: true, reboot: true };
 const demoOn: Record<string, string> = {};
+/** Voorbeeld van wat er op een pc staat, voor de demo. */
+export const DEMO_INSTALLED = { ids: ["Google.Chrome", "Mozilla.Firefox", "7zip.7zip", "VideoLAN.VLC", "Spotify.Spotify", "Notepad++.Notepad++", "Microsoft.Teams", "Valve.Steam", "Bitwarden.Bitwarden"], other: ["Boekhouding 4.2", "Printer Software"] };
 export const DEPLOY_EMPTY: Deploy = { win: WIN_EMPTY, useWin: true, list: [], copy: true, reboot: true };
 export async function deployLoad(): Promise<Deploy> { return isDemo ? demoDeploy : invoke("deploy_load"); }
 export async function deploySave(state: Deploy): Promise<void> { if (isDemo) { demoDeploy = state; return; } return invoke("deploy_save", { state }); }

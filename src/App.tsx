@@ -2453,7 +2453,7 @@ export const winErr = (t: ReturnType<typeof useT>, m: string) => ({ WIN_USER: t.
 
 const WIN_DURING = ["privacy", "skipWifi", "noEncryption"] as const;
 const WIN_AFTER = ["noAds", "fewerApps", "showExt", "dark", "taskbarLeft", "classicMenu", "noFastStart"] as const;
-const winLabel = (t: ReturnType<typeof useT>) => ({ privacy: t.wsPrivacy, skipWifi: t.wsWifi, noEncryption: t.wsCrypt, noAds: t.wsAds, fewerApps: t.wsApps, showExt: t.wsExt, dark: t.wsDark, taskbarLeft: t.wsLeft, classicMenu: t.wsMenu, noFastStart: t.wsFast });
+export const winLabel = (t: ReturnType<typeof useT>) => ({ privacy: t.wsPrivacy, skipWifi: t.wsWifi, noEncryption: t.wsCrypt, noAds: t.wsAds, fewerApps: t.wsApps, showExt: t.wsExt, dark: t.wsDark, taskbarLeft: t.wsLeft, classicMenu: t.wsMenu, noFastStart: t.wsFast });
 export const winSummary = (t: ReturnType<typeof useT>, w: api.WinSettings) => [w.user, w.pc, w.region, w.edition && (w.edition === "pro" ? "Pro" : "Home"),
   ...[...WIN_DURING, ...WIN_AFTER].filter((k) => w[k]).map((k) => winLabel(t)[k])].filter(Boolean).join(" · ");
 

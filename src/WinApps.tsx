@@ -4,8 +4,10 @@ import logoDark from "./assets/brand/logo-deployer-dark.svg";
 import { programLogo, programLogos } from "./logos";
 import { READY, READY_CATS } from "./ready";
 import { NAME, catName, winTexts, type Texts } from "./winTexts";
-import { FY_STILL, Icon, Overlay, WinFields, useT, winErr, winSummary } from "./App";
+import { FY_STILL, Icon, Overlay, WinFields, useGb, useT, winErr, winLabel, winSummary } from "./App";
+import { About, CopyList, FromPc, HowTo, Mine, OpenFile, TakeSet, StillAsks, Why, useH, winCount } from "./WinHandy";
 import { throwing } from "./throwing";
+import type { SetDeploy, StickSet } from "./stickset";
 import * as api from "./api";
 
 /* Programma's: Flashr bouwt zelf pakketten van gewone installers en draait ze op een nieuwe pc na de installatie van Windows. */
@@ -27,13 +29,20 @@ export const useSetup = useStore;
 /** Keuze uit een stickset overnemen; gebruikersnaam en pc-naam blijven die van jezelf. */
 export const setupFromSet = (apps: string[], win: Partial<api.WinSettings>) => put({ useWin: true, list: apps.filter((id) => READY.some((a) => a.id === id)).map(ready), win: { ...api.WIN_EMPTY, ...win, user: state.win.user, pc: state.win.pc } });
 
+/** Opstelling van een vorige stick: alles vervangen of erbij zetten. */
+const takeSet = (d: SetDeploy, all: boolean) => { const l = d.apps.filter((id) => all || !state.list.some((p) => p.id === id)).map(ready); put({ useWin: true, list: all ? l : [...state.list, ...l], win: { ...(all ? { ...api.WIN_EMPTY, user: state.win.user, pc: state.win.pc } : state.win), ...d.set } }); };
+
 /** Eerst programma's kiezen, dan Windows, dan op een stick; een tab in de Catalogus. */
 export function ProgramsPage() {
-  const w = useW(); const [tab, setTab] = useState(0);
+  const w = useW(); const h = useH(); const s = useStore(); const [tab, setTab] = useState(0); const [mine, setMine] = useState(false); const [got, setGot] = useState<StickSet | null>(null); const t = useT();
+  const n = s.list.filter((p) => !p.off).length, [set, all] = winCount(s.win);
+  const sub = [n ? h.tabN.replace("{n}", String(n)) : w.choice0, h.tabW.replace("{n}", String(set)).replace("{t}", String(all)), h.tabS];
   return <div className="wa-in-cat wa-page">
-    <div className="wa-topbar"><div className="seg nb-tabs">{[w.t2, w.t1, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} onClick={() => setTab(i)}>{i + 1}. {x}</button>)}</div>
-      <span className="wa-brand"><img className="on-light" src={logo} alt={NAME} /><img className="on-dark" src={logoDark} alt={NAME} /></span></div>
-    {tab === 0 ? <Programs next={() => setTab(1)} /> : tab === 1 ? <WindowsTab next={() => setTab(2)} /> : <StickTab />}
+    <div className="wa-topbar"><div className="wh-tabs">{[w.t2, w.t1, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} aria-pressed={tab === i} onClick={() => setTab(i)}><i>{(i === 0 && n) || (i === 1 && set) ? <Icon name="check" /> : i + 1}</i><span><b>{x}</b><small>{sub[i]}</small></span></button>)}</div>
+      <button className="btn wh-mine" onClick={() => setMine(true)}><Icon name="folder" /> {h.mine}</button><span className="wa-brand"><img className="on-light" src={logo} alt={NAME} /><img className="on-dark" src={logoDark} alt={NAME} /></span></div>
+    {tab === 0 ? <Programs next={() => setTab(1)} onSet={setGot} /> : tab === 1 ? <WindowsTab next={() => setTab(2)} /> : <StickTab />}
+    {mine && <Mine now={{ list: s.list, win: s.win }} use={(k) => { put({ list: k.list, win: { ...api.WIN_EMPTY, ...k.win } }); setMine(false); }} onSet={(x) => { setMine(false); setGot(x); }} onClose={() => setMine(false)} />}
+    {got && <TakeSet set={got} labels={winLabel(t)} have={s.list.length} Tile={Tile} use={(d, all) => { takeSet(d, all); setGot(null); }} onClose={() => setGot(null)} />}
   </div>;
 }
 
@@ -41,26 +50,29 @@ export function ProgramsPage() {
 function Store({ add }: { add: () => void }) {
   const w = useW(); const loc = useT().locale; const nl = loc.startsWith("nl"); const s = useStore();
   const [cat, setCat] = useState("all"); const [q, setQ] = useState("");
+  const h = useH(); const [about, setAbout] = useState<(typeof READY)[number] | null>(null); const [pc, setPc] = useState(false); const ids = s.list.map((p) => p.id);
+  const more = (l: string[]) => put({ list: [...s.list, ...l.filter((id) => !ids.includes(id)).map(ready)] });
   const n = q.trim().toLowerCase();
-  const hits = READY.filter((a) => (n || cat === "all" || a.cat === cat) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
+  const hits = READY.filter((a) => (n || cat === "all" || (cat === "mine" ? ids.includes(a.id) : a.cat === cat)) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
   // Wat met de zoekletters begint staat bovenaan
   if (n) hits.sort((a, b) => Number(b.name.toLowerCase().startsWith(n)) - Number(a.name.toLowerCase().startsWith(n)));
   const flip = (id: string) => put({ list: s.list.some((p) => p.id === id) ? s.list.filter((p) => p.id !== id) : [...s.list, ready(id)] });
-  const card = (a: (typeof READY)[number]) => { const on = s.list.some((p) => p.id === a.id); return <button key={a.id} className={"wa-app" + (on ? " on" : "")} aria-pressed={on} title={a.id} onClick={() => flip(a.id)}>
-    <Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button>; };
+  const card = (a: (typeof READY)[number]) => { const on = s.list.some((p) => p.id === a.id); return <div key={a.id} className="wh-app"><button className={"wa-app" + (on ? " on" : "")} aria-pressed={on} title={a.id} onClick={() => flip(a.id)}>
+    <Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button><button className="wh-i" aria-label={h.info.replace("{n}", a.name)} title={h.info.replace("{n}", a.name)} onClick={() => setAbout(a)}><Icon name="info" /></button></div>; };
   return <section className="wa-store">
-    <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label><button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
-    <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{c.id === "all" ? c.en : catName(loc, c)}</button>)}</div>
-    {!hits.length && <p className="muted">{w.noHit}</p>}
+    {pc && <FromPc have={ids} add={more} Tile={Tile} onClose={() => setPc(false)} />}{about && <About app={about} on={ids.includes(about.id)} flip={() => flip(about.id)} show={setAbout} Tile={Tile} onClose={() => setAbout(null)} />}
+    <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label><button className="btn" title={h.fromPcB} onClick={() => setPc(true)}><Icon name="monitor" /> {h.fromPc}</button><button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
+    <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...(ids.length || cat === "mine" ? [{ id: "mine", nl: "", en: "" }] : []), ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{c.id === "all" ? c.en : c.id === "mine" ? `${h.chosen} (${ids.filter((id) => READY.some((a) => a.id === id)).length})` : catName(loc, c)}</button>)}</div>
+    {!hits.length && <p className="muted">{cat === "mine" && !n ? w.choice0 : w.noHit}</p>}
     {!n && cat === "all" ? READY_CATS.map((c) => { const l = READY.filter((a) => a.cat === c.id); return <section key={c.id} className="wa-group"><h3>{catName(loc, c)}<button onClick={() => setCat(c.id)}>{w.allN.replace("{n}", String(l.length))} <Icon name="chevR" /></button></h3><div className="wa-apps">{l.slice(0, 8).map(card)}</div></section>; }) : <div className="wa-apps">{hits.map(card)}</div>}
   </section>;
 }
 
 function WindowsTab({ next }: { next: () => void }) {
   const w = useW(); const t = useT(); const s = useStore(); const bad = api.winCheck(s.win);
-  return <><section className="card wa-win0"><div><strong>{w.w1}</strong><p className="muted small">{w.w1b}</p></div>
+  return <><div className="wh-win"><section className="card wa-win0"><div><strong>{w.w1}</strong><p className="muted small">{w.w1b}</p></div>
     <WinFields s={s.win} set={(p) => put({ win: { ...s.win, ...p } })} />
-    {bad && <p className="warn">{winErr(t, bad)}</p>}</section>
+    <Why labels={winLabel(t)} />{bad && <p className="warn">{winErr(t, bad)}</p>}</section><StillAsks win={s.win} /></div>
     <div className="wa-next"><button className="btn primary" disabled={!!bad} onClick={next}>{w.next2} <Icon name="arrow" /></button></div></>;
 }
 
@@ -89,7 +101,7 @@ function NoWindows({ disk, onClose, onLater, onGet }: { disk: api.UsbDisk; onClo
 }
 
 function StickTab() {
-  const w = useW(); const t = useT(); const s = useStore(); const texts = helperTexts(w);
+  const w = useW(); const t = useT(); const h = useH(); const gb = useGb(); const s = useStore(); const texts = helperTexts(w);
   const [disks, setDisks] = useState<api.UsbDisk[] | null>(null); const [busy, setBusy] = useState<{ id: string; p: number; name: string } | null>(null);
   const [has, setHas] = useState<Record<string, string>>({}); const [isos, setIsos] = useState<Record<string, string[]>>({}); const [ask, setAsk] = useState<api.UsbDisk | null>(null); const [error, setError] = useState("");
   const look = (l: api.UsbDisk[]) => Promise.all(l.map(async (d) => [d.id, await api.deployStatus(d.id, texts).catch(() => "")] as const)).then((x) => setHas(Object.fromEntries(x)));
@@ -106,12 +118,12 @@ function StickTab() {
   };
   return <div className="wa-cols">{ask && <NoWindows disk={ask} onClose={() => setAsk(null)} onLater={() => { const d = ask; setAsk(null); write(d.id, true); }} onGet={fetchWin} />}<section className="card"><div><strong>{w.p1}</strong><p className="muted small">{w.p1b}</p></div>
     {disks && !disks.length && <p className="muted">{w.noStick}</p>}
-    <ol className="wa-list wa-sticks">{disks?.map((d) => { const on = has[d.id], b = busy?.id === d.id ? busy : null; return <li key={d.id}><i><Icon name="usb" /></i><div><b>{d.name}</b><span className="muted small">{b ? b.name || w.busyS : on ? (isos[d.id]?.length ? w.nwLinked.replace("{f}", isos[d.id].map((f) => f.split(/[\\/]/).pop()).join(", ")) : w.nwWait) : isos[d.id]?.length ? isos[d.id].map((f) => f.split(/[\\/]/).pop()).join(", ") : w.nwNone}</span>{b && <span className="fd-bar"><u style={{ width: `${b.p * 100}%` }} /></span>}</div>
+    <ol className="wa-list wa-sticks">{disks?.map((d) => { const on = has[d.id], b = busy?.id === d.id ? busy : null; return <li key={d.id}><i><Icon name="usb" /></i><div><b>{d.name}</b><span className="muted small">{b ? b.name || w.busyS : on ? (isos[d.id]?.length ? w.nwLinked.replace("{f}", isos[d.id].map((f) => f.split(/[\\/]/).pop()).join(", ")) : w.nwWait) : isos[d.id]?.length ? isos[d.id].map((f) => f.split(/[\\/]/).pop()).join(", ") : w.nwNone}</span>{!b && d.freeBytes != null && d.freeBytes > 0 && <span className="wh-free"><u style={{ width: `${100 - d.freeBytes / d.sizeBytes * 100}%` }} /><small>{h.free.replace("{f}", gb(d.freeBytes)).replace("{t}", gb(d.sizeBytes))}</small></span>}{b && <span className="fd-bar"><u style={{ width: `${b.p * 100}%` }} /></span>}</div>
       {on && !b && <button className="btn small" disabled={!!busy} onClick={() => write(d.id, false)}>{w.takeOff}</button>}
       {on && !b && !isos[d.id]?.length && <button className="btn small primary" disabled={!!busy} onClick={() => setAsk(d)}>{w.nwGo}</button>}
       {on !== "same" && !b && !(on && !isos[d.id]?.length) && <button className="btn small primary" disabled={!!busy || !!bad || (!win && !go.length)} onClick={() => put(d)}>{on ? w.upd : w.putOn}</button>}</li>; })}</ol>
     {bad && <p className="warn">{winErr(t, bad)}</p>}{error && <p className="warn">{error}</p>}</section>
-    <section className="card"><strong>{w.sum}</strong><dl className="wa-sum"><div><dt><Icon name="monitor" /> {w.t2}</dt><dd>{go.map((p) => p.name).join(" · ") || w.noProg}</dd></div><div><dt><Icon name="windows" /> {w.t1}</dt><dd>{win || w.noSet}</dd></div></dl></section></div>;
+    <div className="wh-right"><section className="card"><div className="wa-ctop"><strong>{w.sum}</strong><CopyList text={[...go.map((p) => p.name), "", win].join("\n").trim()} /></div><dl className="wa-sum"><div><dt><Icon name="monitor" /> {w.t2}</dt><dd>{go.map((p) => p.name).join(" · ") || w.noProg}</dd></div><div><dt><Icon name="windows" /> {w.t1}</dt><dd>{win || w.noSet}</dd></div></dl></section><HowTo /></div></div>;
 }
 
 /** In de wizard alleen aan of uit, aanpassen doe je op de eigen pagina. */
@@ -121,7 +133,7 @@ export function WizSetup() {
   return <div className="card wa-wiz"><label className="check"><input type="checkbox" checked={s.useWin} onChange={(e) => put({ useWin: e.target.checked })} /><span><b>{w.wizT}</b><br /><span className="muted small">{line || w.noSet}</span></span></label><button className="btn" onClick={() => window.dispatchEvent(new Event("flashr-programs"))}>{w.wizOpen}</button></div>;
 }
 
-function Programs({ next }: { next: () => void }) {
+function Programs({ next, onSet }: { next: () => void; onSet: (s: StickSet) => void }) {
   const w = useW(); const s = useStore();
   const [make, setMake] = useState(false); const [show, setShow] = useState(false); const [open, setOpen] = useState(false);
   const n = s.list.filter((p) => !p.off).length;
@@ -130,7 +142,7 @@ function Programs({ next }: { next: () => void }) {
     <Store add={() => setMake(true)} />
     <div className="store-foot wa-foot"><span className="wa-pile">{s.list.slice(-5).map((p) => <Ic key={p.id} p={p} />)}</span><div className="grow"><strong>{n ? w.choiceN.replace("{n}", String(n)) : w.choice0}</strong></div>{n > 0 && <button className="btn" onClick={() => setOpen(true)}>{w.showIt}</button>}<button className="btn primary" onClick={next}>{w.next1} <Icon name="arrow" /></button></div>
     {open && <Overlay><div className="sheet-back center" onClick={() => setOpen(false)}><div className="dialog wa-maker" role="dialog" aria-label={w.choice} onClick={(e) => e.stopPropagation()}>{choice}<div className="dialog-actions"><button className="btn primary" onClick={() => setOpen(false)}>{w.close}</button></div></div></div></Overlay>}
-    {make && <Maker onClose={() => setMake(false)} />}
+    {make && <Maker onSet={(x) => { setMake(false); onSet(x); }} onClose={() => setMake(false)} />}
     {show && <Play onClose={() => setShow(false)} />}
   </>;
 }
@@ -153,7 +165,7 @@ function Choice({ show }: { show: () => void }) {
 }
 
 /** Hulp die in vier stappen een pakket bouwt van een gewone installer. */
-function Maker({ onClose }: { onClose: () => void }) {
+function Maker({ onSet, onClose }: { onSet: (s: StickSet) => void; onClose: () => void }) {
   const w = useW();
   const [step, setStep] = useState(0); const [path, setPath] = useState(""); const [p, setP] = useState<Prog | null>(null); const [seen, setSeen] = useState(0);
   const [test, setTest] = useState<"" | "busy" | "ok" | "bad">(""); const [err, setErr] = useState(""); const [over, setOver] = useState(false); const [saving, setSaving] = useState<number | null>(null);
@@ -171,7 +183,7 @@ function Maker({ onClose }: { onClose: () => void }) {
     <div className="wa-stage">
       {step === 0 && <><div className={"wa-drop" + (over ? " over" : "")}><Icon name="download" /><b>{w.drop}</b><span className="muted small">.exe · .msi</span>
         <div className="wa-files"><button className="btn primary" onClick={async () => look(await api.pickInstaller(w.b1))}><Icon name="plus" /> {w.pick}</button></div></div>
-        <button className="wa-ps" onClick={async () => look(await api.pickInstaller(w.b1, true))}><Icon name="folder" /><span><b>{w.psadt}</b><span className="muted small">{w.psadtB}</span></span></button></>}
+        <OpenFile onSet={onSet} /></>}
       {step === 1 && p && <><strong>{w.scan.replace("{f}", p.file)}</strong>
         <dl className="wa-scan">{rows.map(([a, b], i) => <div key={a} className={seen > i ? "in" : ""}><dt>{a}</dt><dd>{seen > i ? b : "…"}</dd></div>)}</dl>
         {seen > 3 && (unknown || (p.kind && !ps && !p.args) ? <div className="wa-try"><span className="small">{w.unknown}</span><div className="wa-files">{TRY.map((a) => <button key={a} className={"chip-btn" + (p.args === a ? " on" : "")} onClick={() => { setP({ ...p, args: a }); setTest(""); }}>{a}</button>)}</div><input className="text-in" aria-label={w.s3} value={p.args} placeholder={w.choose} onChange={(e) => { setP({ ...p, args: e.target.value }); setTest(""); }} /></div>
