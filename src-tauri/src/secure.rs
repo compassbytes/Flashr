@@ -409,6 +409,7 @@ fn cpio(files: &[(&str, Option<&[u8]>)]) -> Vec<u8> {
 /// Het verborgen deel heeft geen stationsletter en staat niet in de bestandsbeheerder; Flashr opent het zelf.
 mod place {
     use super::*;
+    #[cfg(target_os = "linux")]
     use crate::stick::START_NAME;
 
     #[cfg(windows)]
@@ -454,7 +455,7 @@ mod place {
     #[cfg(not(any(windows, target_os = "linux")))]
     pub struct Mount { pub path: PathBuf }
     #[cfg(not(any(windows, target_os = "linux")))]
-    impl Mount { pub fn open(_: &Path) -> Option<Mount> { let _ = START_NAME; None } pub fn close(self) {} }
+    impl Mount { pub fn open(_: &Path) -> Option<Mount> { None } pub fn close(self) {} }
 }
 
 #[cfg(test)]
