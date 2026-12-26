@@ -39,13 +39,14 @@ export async function getCatalog(): Promise<Catalog> {
   return c;
 }
 
+const demoWiped = new Set<string>();
 export async function listDisks(): Promise<UsbDisk[]> {
   if (isDemo) {
     await sleep(500);
     return [
       { id: "2", name: "SanDisk Ultra USB 3.0", sizeBytes: 64_023_257_088, hasEngine: false, mount: "E:\\", vendor: "SanDisk", model: "Ultra", serial: "4C530001230715119384", freeBytes: 63_900_000_000, health: "Healthy", usbMbps: 5000 },
-      { id: "3", name: "Kingston DataTraveler", sizeBytes: 31_914_983_424, hasEngine: true, filesystem: "exFAT", mount: "F:\\", vendor: "Kingston", model: "DataTraveler 3.0", serial: "E0D55EA574F5E7B0A9370F2B", freeBytes: 30_960_000_000, health: "Healthy", usbMbps: 5000 },
-      { id: "4", name: "Generic Flash Disk", sizeBytes: 15_728_640_000, hasEngine: true, filesystem: "exFAT", mount: "G:\\", vendor: null, model: "Flash Disk", serial: null, freeBytes: 13_100_000_000, health: "Healthy", usbMbps: 480 },
+      { id: "3", name: "Kingston DataTraveler", sizeBytes: 31_914_983_424, hasEngine: !demoWiped.has("3"), filesystem: "exFAT", mount: "F:\\", vendor: "Kingston", model: "DataTraveler 3.0", serial: "E0D55EA574F5E7B0A9370F2B", freeBytes: 30_960_000_000, health: "Healthy", usbMbps: 5000 },
+      { id: "4", name: "Generic Flash Disk", sizeBytes: 15_728_640_000, hasEngine: !demoWiped.has("4"), filesystem: "exFAT", mount: "G:\\", vendor: null, model: "Flash Disk", serial: null, freeBytes: 13_100_000_000, health: "Healthy", usbMbps: 480 },
     ];
   }
   return invoke("list_disks");
@@ -221,7 +222,7 @@ export async function winLanguages(product: string): Promise<WinLangs> {
 /** Downloadt de Windows-ISO van Microsoft naar de cache; geeft het pad terug. */
 const demoWinIso: Record<string, string[]> = {};
 export async function ownFiles(diskId: string): Promise<string[]> {
-  if (isDemo) return [...(diskId === "3" ? ["Win11_25H2_Dutch_x64.iso"] : []), ...(demoWinIso[diskId] ?? [])];
+  if (isDemo) return [...(diskId === "3" && !demoWiped.has("3") ? ["Windows11_Client_x64_nl-nl_26300.9457.iso"] : []), ...(demoWinIso[diskId] ?? [])];
   return invoke("own_files", { diskId });
 }
 export async function winDownload(diskId: string, product: string, session: string, sku: string, onP: (p: number) => void, toLibrary = false): Promise<string> {
@@ -245,6 +246,7 @@ export async function addIso(diskId: string, path: string, onP: (p: number) => v
 const demoStop = new Set<string>();
 export const demoStopped = (job: Job, reset = false) => reset ? (demoStop.delete(job), false) : demoStop.has(job);
 async function demoBuild(req: BuildRequest, on: (p: Progress) => void) {
+  demoWiped.delete(req.diskId);
   [...demoStop].filter((k) => k.split("/")[0] === req.job).forEach((k) => demoStop.delete(k)); const before = new Set(demoInstalled[req.diskId] ?? []);
   (demoInstalled[req.diskId] ??= new Set());
   if (req.cloneFrom) demoInstalled[req.cloneFrom]?.forEach((id) => demoInstalled[req.diskId].add(id));
@@ -391,7 +393,7 @@ export async function smartInfo(diskId: string): Promise<Smart> {
 export async function wipeDisk(diskId: string, filesystem: string, label: string, gpt: boolean, passes = 0, onP: (pass: number, p: number) => void = () => {}): Promise<void> {
   if (isDemo) {
     for (let pass = 1; pass <= passes; pass++) for (let i = 0; i <= 20; i++) { onP(pass, i / 20); await sleep(90); }
-    await sleep(1200); demoInstalled[diskId] = new Set(); return;
+    await sleep(1200); demoInstalled[diskId] = new Set(); demoWiped.add(diskId); return;
   }
   const un = await listen<{ pass: number; progress: number }>("wipe-progress", (e) => onP(e.payload.pass, e.payload.progress));
   try { return await invoke("wipe_disk", { diskId, filesystem, label, gpt, passes }); } finally { un(); }

@@ -11,6 +11,7 @@ from fontTools.varLib import instancer
 from PIL import Image
 r, t = sys.argv[1:]
 for m in "happy cheer think sad wave".split(): Image.open(f"{r}/src/assets/flashy/{m}.webp").convert("RGBA").quantize(200, method=Image.Quantize.FASTOCTREE).save(f"{t}/{m}.png", optimize=True)
+Image.open(f"{r}/src/assets/flashy/throw.webp").convert("RGBA").quantize(200, method=Image.Quantize.FASTOCTREE).save(f"{t}/throw.png", optimize=True)
 def font(src, name, out, wght=None):
     f = TTFont(src)
     if wght and "fvar" in f: f = instancer.instantiateVariableFont(f, {a.axisTag: wght if a.axisTag == "wght" else a.defaultValue for a in f["fvar"].axes})
@@ -30,6 +31,7 @@ cat > "$T/r.rc" <<P
 13 RCDATA "$T/think.png"
 14 RCDATA "$T/sad.png"
 15 RCDATA "$T/wave.png"
+16 RCDATA "$T/throw.png"
 20 RCDATA "$T/a.ttf"
 21 RCDATA "$T/b.ttf"
 22 RCDATA "$T/c.ttf"

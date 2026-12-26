@@ -1,9 +1,7 @@
 # name in the catalog ; how to start (sb@2 = two lines down in the menu, 2008:bios = on an imitated old PC) ; text that must appear (kijk = look at the picture) ; keys after that
-win11-bios ; install-bios ; x1
-win11-bios ; install-bios ; x2
-win11-bios ; install-bios ; x3
-win11-bios ; install-bios ; x4
-stock+win11-bios ; install-bios ; x1
-stock+win11-bios ; install-bios ; x2
-stock+win11-bios ; install-bios ; x3
-stock+win11-bios ; install-bios ; x4
+win11 ; install-sb ; x
+win11 ; 2012:install-uefi ; x
+win10-bios ; install-bios ; x
+gparted+clonezilla+ubuntu-server+win11 ; sb@0 sb@1 sb@2 sb@3 ; keymap|Configuring|Language do you prefer|Which language|Select your|keyboard layout|Language to install|language settings
+fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
+debian-live-xfce ; sb uefi 2008:bios nieuw23:sb ; Install Debian|Trash|Home

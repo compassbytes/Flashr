@@ -1036,7 +1036,7 @@ fn pretty_name(file: &str) -> String {
 /// Icoon voor een eigen bestand: Windows-ISO's krijgen het Windows-icoon.
 fn own_class(file: &str) -> &'static str {
     let n = file.to_lowercase();
-    if n.starts_with("win11") || n.starts_with("windows11") { "win11" } else if n.starts_with("win10") || n.starts_with("windows10") { "win10" }
+    if let Some(id) = windows_id(file) { id } else if n.starts_with("win11") { "win11" } else if n.starts_with("win10") { "win10" }
     else if n.starts_with("win8") { "win81" } else if n.starts_with("win7") { "win7" }
     else if n.starts_with("win") { "folder-windows" } else { "flashr-own" }
 }
@@ -1423,11 +1423,12 @@ pub fn library_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFile { pub id: Option<String>, pub file: String, pub path: String, pub size_bytes: u64 }
 
-/// Welke Windows is dit? Microsoft noemt de bestanden bv. Win11_25H2_Dutch_x64.iso of Windows11_Client_x64_nl-nl_26300_9457.iso.
-fn windows_id(file: &str) -> Option<&'static str> {
+/// Welke Windows is dit? Microsoft noemt de bestanden bv. Win11_26H2_Dutch_x64.iso of Windows11_Client_x64_en-us_26300.9457.iso.
+pub(crate) fn windows_id(file: &str) -> Option<&'static str> {
     let n = file.to_lowercase();
     if !n.ends_with(".iso") { return None; }
-    [("win11", "win11"), ("windows11", "win11"), ("windows10", "win10"), ("win10", "win10"), ("win8.1", "win81"), ("win81", "win81"), ("win7", "win7")]
+    let n = n.strip_prefix("windows").map(|r| format!("win{}", r.trim_start_matches([' ', '_', '-']))).unwrap_or(n);
+    [("win11", "win11"), ("win10", "win10"), ("win8.1", "win81"), ("win81", "win81"), ("win7", "win7")]
         .into_iter().find(|(p, _)| n.starts_with(p)).map(|(_, id)| id)
 }
 
@@ -1939,7 +1940,8 @@ mod update_tests {
 mod library_tests {
     #[test]
     fn knows_windows_by_file_name() {
-        for (f, id) in [("Win11_26H2_Dutch_x64.iso", Some("win11")), ("Windows11_Client_x64_en-us_26300_9457.iso", Some("win11")), ("win10_22H2.ISO", Some("win10")), ("Win8.1_en.iso", Some("win81")), ("Win7_x.iso", Some("win7")), ("Win7_x.iso.part", None), ("debian.iso", None)] {
+        for (f, id) in [("Win11_26H2_Dutch_x64.iso", Some("win11")), ("Windows11_Client_x64_en-us_26300_9457.iso", Some("win11")), ("win10_22H2.ISO", Some("win10")), ("Win8.1_en.iso", Some("win81")), ("Win7_x.iso", Some("win7")), ("Win7_x.iso.part", None), ("debian.iso", None),
+            ("Windows11_Client_x64_en-us_26300.9457.iso", Some("win11")), ("Windows 10 22H2.iso", Some("win10")), ("Windows Server 2025.iso", None)] {
             assert_eq!(super::windows_id(f), id, "{f}");
         }
     }

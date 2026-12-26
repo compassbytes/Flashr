@@ -1,32 +1,32 @@
 {
   "en": [
-    "New: stick sets. Share what is on your stick as a small .flashr file or a QR code, and someone else makes the same stick in Flashr.",
-    "New in the Catalog: tick what you want first. A bar shows how full your stick gets and tells you if it does not fit.",
-    "Flashr warns before an update if Smart App Control in Windows 11 would block the new version."
+    "Secure Boot can stay on: Windows, Ubuntu, Fedora, Mint, Debian and more start from a new stick right away. Make the stick again once.",
+    "Flashr now makes the whole stick itself, without a separate Ventoy window. Windows and Linux show just one drive: Flashr.",
+    "Windows from the Catalog is listed under Windows, a wiped stick shows as wiped, and Flashy throws your programs onto the new PC."
   ],
   "nl": [
-    "Nieuw: sticksets. Deel wat er op je stick staat als klein .flashr-bestand of QR-code, en een ander maakt in Flashr dezelfde stick.",
-    "Nieuw in de Catalogus: vink eerst aan wat je wilt. Een balk toont hoe vol je stick wordt en waarschuwt als het niet past.",
-    "Flashr waarschuwt vóór een update als Smart App Control in Windows 11 de nieuwe versie zou tegenhouden."
+    "Secure Boot mag aan blijven: Windows, Ubuntu, Fedora, Mint, Debian en meer starten meteen van een nieuwe stick. Maak hem één keer opnieuw.",
+    "Flashr maakt nu de hele stick zelf, zonder los Ventoy-programma. In Windows en Linux zie je nog maar één schijf: Flashr.",
+    "Windows uit de Catalogus staat nu bij Windows, een gewiste stick ziet er gewist uit en Flashy gooit je programma's op de nieuwe pc."
   ],
   "de": [
-    "Neu: Stick-Sets. Teile den Inhalt deines Sticks als kleine .flashr-Datei oder QR-Code und erstelle damit in Flashr denselben Stick.",
-    "Neu im Katalog: erst auswählen, was du willst. Ein Balken zeigt, wie voll der Stick wird, und warnt, wenn es nicht passt.",
-    "Flashr warnt vor einem Update, wenn Smart App Control in Windows 11 die neue Version blockieren würde."
+    "Secure Boot kann an bleiben: Windows, Ubuntu, Fedora, Mint, Debian und mehr starten sofort. Erstelle den Stick dafür einmal neu.",
+    "Flashr erstellt den Stick jetzt ganz selbst, ohne extra Ventoy-Programm. In Windows und Linux siehst du nur ein Laufwerk: Flashr.",
+    "Windows aus dem Katalog steht jetzt unter Windows, ein gelöschter Stick wird so angezeigt, und Flashy wirft Programme auf den neuen PC."
   ],
   "fr": [
-    "Nouveau : les sets. Partagez le contenu de votre clé en fichier .flashr ou en code QR, pour refaire la même clé dans Flashr.",
-    "Nouveau dans le catalogue : cochez d'abord vos choix. Une barre montre la place prise sur la clé et prévient si ça ne tient pas.",
-    "Flashr prévient avant une mise à jour si Smart App Control de Windows 11 bloquerait la nouvelle version."
+    "Secure Boot peut rester activé : Windows, Ubuntu, Fedora, Mint, Debian et d'autres démarrent aussitôt. Refaites la clé une fois.",
+    "Flashr crée maintenant toute la clé lui-même, sans programme Ventoy à part. Windows et Linux ne montrent qu'un lecteur : Flashr.",
+    "Windows du catalogue est rangé sous Windows, une clé effacée s'affiche comme telle et Flashy lance vos programmes sur le nouveau PC."
   ],
   "es": [
-    "Nuevo: sets. Comparte lo que hay en tu USB como archivo .flashr o código QR, y haz el mismo USB en Flashr en otro PC.",
-    "Nuevo en el catálogo: marca primero lo que quieres. Una barra muestra cuánto se llena el USB y avisa si no cabe.",
-    "Flashr avisa antes de actualizar si Smart App Control de Windows 11 bloquearía la nueva versión."
+    "Secure Boot puede quedar activado: Windows, Ubuntu, Fedora, Mint, Debian y más arrancan al momento. Crea el USB de nuevo una vez.",
+    "Flashr crea ahora todo el USB por sí mismo, sin un programa Ventoy aparte. En Windows y Linux ves una sola unidad: Flashr.",
+    "Windows del catálogo aparece en Windows, un USB borrado se ve como borrado y Flashy lanza tus programas al PC nuevo."
   ],
   "it": [
-    "Novità: i set. Condividi il contenuto della chiavetta come file .flashr o codice QR e ricrea la stessa chiavetta in Flashr.",
-    "Novità nel catalogo: prima scegli cosa vuoi. Una barra mostra quanto si riempie la chiavetta e avvisa se non ci sta.",
-    "Flashr avvisa prima di un aggiornamento se Smart App Control di Windows 11 bloccherebbe la nuova versione."
+    "Secure Boot può restare attivo: Windows, Ubuntu, Fedora, Mint, Debian e altri partono subito. Ricrea la chiavetta una volta.",
+    "Flashr ora crea tutta la chiavetta da solo, senza un programma Ventoy a parte. In Windows e Linux vedi un solo disco: Flashr.",
+    "Windows dal catalogo compare sotto Windows, una chiavetta cancellata risulta tale e Flashy lancia i programmi sul nuovo PC."
   ]
 }

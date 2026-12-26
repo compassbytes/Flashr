@@ -12,12 +12,13 @@ Flashr makes a bootable USB stick with several operating systems and rescue tool
 <p align="center"><img src="docs/screenshots/home.png" alt="The Flashr home page with your sticks" width="820"></p>
 
 - **Multiboot:** many Linux, server and rescue systems on one stick, plus your own ISO files. Your other files can stay on the same stick.
+- **Secure Boot can stay on:** systems with a signed loader, such as Windows, Ubuntu, Fedora, Mint and Debian, start from the stick without changing the PC.
 - **Checked downloads:** files come from their official sources, and Flashr reads them back from the stick to compare the SHA-256 checksum.
 - **Stick care:** health check, cloning, wiping and updating.
 - **FlashrNet:** start other PCs over your own network (PXE), without a stick.
 - **No account, no telemetry, no advertising.** See [PRIVACY.md](PRIVACY.md).
 
-Flashr uses the official, unmodified [Ventoy](https://www.ventoy.net) as its boot engine and downloads it from Ventoy's own releases. Flashr sets up the stick itself, in the same layout as Ventoy, and puts Ventoy's boot files on it unchanged. Flashr is not affiliated with Ventoy, Microsoft or the makers of the systems in the catalog, and does not host or distribute Windows.
+Flashr uses the official, unmodified [Ventoy](https://www.ventoy.net) as its boot engine and downloads it from Ventoy's own releases. Flashr sets up the stick itself, in the same layout as Ventoy, and puts Ventoy's boot files on it unchanged. For PCs with Secure Boot, it adds signed loaders from Debian and Ubuntu (see [THIRD_PARTY.md](THIRD_PARTY.md)). Flashr is not affiliated with Ventoy, Microsoft or the makers of the systems in the catalog, and does not host or distribute Windows.
 
 ## Download
 

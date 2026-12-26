@@ -227,7 +227,7 @@ function MainApp() {
           {incoming && catalog && <ReviewSet set={incoming} catalog={catalog} busy={build?.state === "busy"} onClose={() => setIncoming(null)} onMake={(withDeploy) => { if (withDeploy && incoming.deploy) setupFromSet(incoming.deploy.apps, incoming.deploy.set); setPreset(incoming); setIncoming(null); setProfile(null); setBuild(null); setWizKey((k) => k + 1); setPage("wizard"); }} />}
           {appUpd && <AppUpdateDialog u={appUpd} onClose={() => setAppUpd(null)} />}
           {news && <WhatsNew onClose={() => { setNews(false); try { localStorage.setItem("flashr-seen", APP_VERSION); } catch { /* */ } }} />}
-          {profile && catalog && <StickProfile disk={profile} all={allSticks} catalog={catalog} startTab={profileTab} onClose={() => { setProfile(null); setProfileTab("info"); }} onChanged={() => setHomeKey((k) => k + 1)} />}
+          {profile && catalog && <StickProfile disk={profile} all={allSticks} catalog={catalog} startTab={profileTab} onClose={() => { setProfile(null); setProfileTab("info"); }} onChanged={() => { setHomeKey((k) => k + 1); api.listDisks().then((l) => { setAllSticks(l); setProfile((p) => p && (l.find((d) => d.id === p.id) ?? p)); }).catch(() => {}); }} />}
         </div>
       </div>
     </T.Provider>
@@ -2672,9 +2672,12 @@ function RmDialog(p: { name: string; item?: Item; size?: number; stick: string; 
   </Overlay>;
 }
 
-function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info" }: { disk: UsbDisk; all: UsbDisk[]; catalog: Catalog; onClose: () => void; onChanged: () => void; startTab?: "info" | "health" | "tools" }) {
+function StickProfile({ disk: given, all, catalog, onClose, onChanged, startTab = "info" }: { disk: UsbDisk; all: UsbDisk[]; catalog: Catalog; onClose: () => void; onChanged: () => void; startTab?: "info" | "health" | "tools" }) {
   const t = useT(); const gb = useGb();
   const [tab, setTab] = useState<"info" | "items" | "health" | "tools">(startTab);
+  // Gewist: geen Flashr-stick meer, ook niet na het wisselen van tabblad. Het rapport blijft tot het venster dichtgaat.
+  const [wiped, setWiped] = useState<WipeReport | null>(null); const [locked, setLocked] = useState(false);
+  const disk = wiped ? { ...given, hasEngine: false } : given;
   const [items, setItems] = useState<string[]>([]);
   const [outdated, setOutdated] = useState<api.Outdated[]>([]);
   const [pw, setPw] = useState<boolean | null>(null);
@@ -2689,10 +2692,12 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
   };
   const x = (name: string, run: () => Promise<void>, check: () => Promise<boolean>, item?: Item, size?: number) =>
     <button className="round-btn sp-x" title={t.removeIt} onClick={() => setDel({ name, item, size, run, check })}><Icon name="close" /></button>;
-  const mine = own.filter((f) => !isWinIso(f));
+  // Windows-ISO's horen bij Windows, niet bij de eigen bestanden
+  const isWin = (f: string) => ownName(f).startsWith("Windows ") || /^win.*\.iso$/i.test(f);
+  const mine = own.filter((f) => !isWin(f));
   const ownRow = (f: string) => {
-    const it = isWinIso(f) ? catalog.items.find((i) => i.id === `win${winNumber(f)}`) : undefined;
-    return <div key={f} className="sp-row">{it ? <AppIcon item={it} size={34} /> : <span className="sp-ic"><Icon name={ownName(f).startsWith("Windows") ? "windows" : "disk"} /></span>}<div className="grow"><strong>{ownName(f)}</strong><span className="muted small">{f}</span></div>
+    const it = isWin(f) ? catalog.items.find((i) => i.id === `win${winNumber(f)}`) : undefined;
+    return <div key={f} className="sp-row">{it ? <AppIcon item={it} size={34} /> : <span className="sp-ic"><Icon name={isWin(f) ? "windows" : "disk"} /></span>}<div className="grow"><strong>{ownName(f)}</strong><span className="muted small">{f}</span></div>
       {x(ownName(f), () => api.removeOwn(disk.id, f), async () => !(await api.ownFiles(disk.id)).includes(f))}</div>;
   };
   const [toast, setToast] = useState<string | null>(null);
@@ -2720,15 +2725,15 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 <span className="target-chip">{gb(disk.sizeBytes)}</span>
                 {disk.mount && <span className="target-chip" title={disk.mount}>{shortMount(disk.mount)}</span>}
                 {disk.hasEngine && <span className="pill">{t.flashrStick}</span>}
-                <NetReadyChip disk={disk} />
-                <BackupReadyChip disk={disk} />
+                {!wiped && <><NetReadyChip disk={disk} />
+                <BackupReadyChip disk={disk} /></>}
               </div>
               {disk.freeBytes != null && <><UseBar disk={disk} /><span className="muted small">{fill(t.spFree, { f: gb(disk.freeBytes), t: gb(disk.sizeBytes) })}</span></>}
             </div>
           </div>
           <div className="seg">
             {(disk.hasEngine ? ["info", "items", "health", "tools"] as const : ["info", "health", "tools"] as const).map((k) => (
-              <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{k === "info" ? t.stickInfo : k === "items" ? t.pfItems : k === "health" ? t.healthTitle : t.toolsTab}</button>
+              <button key={k} className={tab === k ? "on" : ""} disabled={locked} onClick={() => setTab(k)}>{k === "info" ? t.stickInfo : k === "items" ? t.pfItems : k === "health" ? t.healthTitle : t.toolsTab}</button>
             ))}
           </div>
           <div className="profile-body">
@@ -2760,7 +2765,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 {outdated.map((o) => { const it = catalog.items.find((i) => i.id === o.id); return <div key={o.id} className="sp-row old">{it ? <AppIcon item={it} size={34} /> : <Icon name="refresh" />}<div className="grow"><strong>{it?.name}</strong><span className="muted small">{o.oldVersion} → {newVer(t, o)}</span></div></div>; })}</div>}
               {([["Windows", t.pfWin], ["Linux", "Linux"], ["Server & NAS", "Server & NAS"], ["Tools", t.pfTools]] as const).map(([g, label]) => {
                 const list = catalog.items.filter((i) => items.includes(i.id) && !i.manual && (g === "Linux" ? !["Windows", "Server & NAS", "Tools"].includes(i.group) : i.group === g));
-                const win = g === "Windows" ? own.filter(isWinIso) : [];
+                const win = g === "Windows" ? own.filter(isWin) : [];
                 if (!list.length && !win.length) return null;
                 return <div key={g} className="sp-group"><h3>{label} <em>{list.length + win.length}</em></h3>
                   {list.map((i) => <div key={i.id} className="sp-row"><AppIcon item={i} size={34} /><div className="grow"><strong>{i.name}</strong><span className="muted small">{i.version}{i.sizeBytes ? ` · ${gb(i.sizeBytes)}` : ""}</span></div>
@@ -2772,7 +2777,7 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
               {items.length === 0 && own.length === 0 && <div className="empty with-fy"><Flashy mood="think" size={64} /><span className="muted">{t.pfEmpty}</span></div>}
             </>}
             {tab === "health" && <HealthCheck disk={disk} />}
-            {tab === "tools" && <DiskTools disk={disk} all={all} hasPw={pw} setPw={setPw} done={(msg) => { setToast(msg); onChanged(); }} />}
+            {tab === "tools" && <DiskTools disk={disk} all={all} hasPw={pw} setPw={setPw} wiped={wiped} setWiped={(r) => { setWiped(r); setItems([]); setOwn([]); setOutdated([]); setPw(null); }} setLocked={setLocked} done={(msg) => { setToast(msg); onChanged(); }} />}
           </div>
           {toast && <div className="toast inline"><span className="toast-icon"><Icon name="check" /></span>{toast}</div>}
           {del && <RmDialog name={del.name} item={del.item} size={del.size} stick={disk.name} run={del.run} check={del.check} onClose={() => setDel(null)} onDone={() => { const n = del.name; setDel(null); after(n); }} />}
@@ -3276,7 +3281,8 @@ function HealthPill({ j, onOpen }: { j: HealthJob; onOpen: (d: UsbDisk) => void 
   );
 }
 
-function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbDisk[]; hasPw: boolean | null; setPw: (v: boolean) => void; done: (msg: string) => void }) {
+type WipeReport = { text: string; name: string; path?: string };
+function DiskTools({ disk, all, hasPw, setPw, wiped, setWiped, setLocked, done }: { wiped: WipeReport | null; setWiped: (r: WipeReport) => void; setLocked: (v: boolean) => void; disk: UsbDisk; all: UsbDisk[]; hasPw: boolean | null; setPw: (v: boolean) => void; done: (msg: string) => void }) {
   const t = useT(); const gb = useGb();
   const [open, setOpen] = useState<"clone" | "wipe" | "pw" | "vm" | "clean" | "persist" | "net" | null>(null);
   const others = all.filter((d) => d.id !== disk.id);
@@ -3305,12 +3311,11 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
     } catch (e) { setErr(String(e)); }
     setBusy(false);
   }
-  const [wiped, setWiped] = useState(false);
   const [passes, setPasses] = useState(0);
   const [wp, setWp] = useState<{ pass: number; p: number } | null>(null);
-  const [report, setReport] = useState<{ text: string; name: string; path?: string } | null>(null);
+  const [report, setReport] = useState<WipeReport | null>(null);
   async function wipe() {
-    setBusy(true); setErr(null); setReport(null);
+    setBusy(true); setLocked(true); setErr(null); setReport(null);
     const start = new Date();
     const method = [t.wmQuick, t.wm1, t.wm3][passes === 3 ? 2 : passes];
     const lines = (res: string) => [
@@ -3322,12 +3327,11 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
     try {
       await api.wipeDisk(disk.id, fs, label, false, passes, (pass, p) => setWp({ pass, p }));
       api.addLog({ stick: disk.name, action: "wipe", detail: `${method} · ${fs.toUpperCase()} · ${label}` });
-      setWiped(true);
-      setReport({ text: lines(t.wrOk), name: `wipe-${(disk.serial || disk.name).replace(/\W+/g, "")}-${start.toISOString().slice(0, 16).replace(/\D/g, "")}` });
+      setWiped({ text: lines(t.wrOk), name: `wipe-${(disk.serial || disk.name).replace(/\W+/g, "")}-${start.toISOString().slice(0, 16).replace(/\D/g, "")}` });
       done(fill(t.wipeDone, { s: disk.name }));
     }
     catch (e) { setErr(String(e)); setReport({ text: lines(`${t.wrFail} (${String(e).split("\n")[0]})`), name: `wipe-failed-${start.toISOString().slice(0, 16).replace(/\D/g, "")}` }); }
-    setBusy(false); setWp(null);
+    setBusy(false); setLocked(false); setWp(null);
   }
   async function savePw(remove: boolean) {
     setBusy(true); setErr(null);
@@ -3355,14 +3359,14 @@ function DiskTools({ disk, all, hasPw, setPw, done }: { disk: UsbDisk; all: UsbD
     </button>
   );
   // Na een geslaagde wipe is dit geen Flashr-stick meer: alleen het rapport tonen, geen andere acties
-  if (wiped && report) return (
+  if (wiped) return (
     <div className="tool-list">
       <div className="wipe-report">
         <strong>{t.wrTitle}</strong>
-        <pre>{report.text}</pre>
+        <pre>{wiped.text}</pre>
         <div className="h-btns">
-          {!report.path && <button className="btn" onClick={async () => { const p = await api.saveReport(report.name, report.text); setReport({ ...report, path: p }); }}><Icon name="download" /> {t.wrSave}</button>}
-          {report.path && <button className="btn" onClick={() => api.openPath(report.path!)}><Icon name="folder" /> {baseName(report.path)}</button>}
+          {!wiped.path && <button className="btn" onClick={async () => { const p = await api.saveReport(wiped.name, wiped.text); setWiped({ ...wiped, path: p }); }}><Icon name="download" /> {t.wrSave}</button>}
+          {wiped.path && <button className="btn" onClick={() => api.openPath(wiped.path!)}><Icon name="folder" /> {baseName(wiped.path)}</button>}
         </div>
       </div>
     </div>
