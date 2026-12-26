@@ -58,10 +58,11 @@ if os.environ.get("INSTALL"):
     while vm.poll() is None:
         if time.time() - t0 > 1200: out(False, "installeren duurt te lang: " + screen())
         time.sleep(20)
+        if os.environ.get("STOP") and time.time() - t0 > int(os.environ["STOP"]): out(True, screen())
         if vm.poll() is None:
             try:
                 text = screen(); print(int(time.time() - t0), text[-160:])
-                if re.search("installation has failed", text): out(False, text)
+                if re.search("installation has failed|stopped by itself|encountered an unexpected error", text): out(False, text)
                 if re.search("Select location", text): say("sendkey alt-n")
             except OSError: break
     vm.wait(); second()

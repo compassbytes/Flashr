@@ -838,7 +838,7 @@ pub(crate) fn iso_index(path: &str) -> Option<IsoIdx> {
         if depth > 8 || size > 64 << 20 { continue; }
         let data = sec(&mut f, lba, size as usize)?;
         let mut pos = 0usize;
-        let mut last_name = String::new();
+        let mut more = false;
         while pos < data.len() {
             let l = data[pos] as usize;
             if l == 0 { pos = (pos / 2048 + 1) * 2048; continue; }
@@ -883,11 +883,12 @@ pub(crate) fn iso_index(path: &str) -> Option<IsoIdx> {
                 } else { queue.push((full, ext, len, depth + 1)); }
                 idx.dirs.insert(key);
             } else {
-                // Grote bestanden kunnen uit meerdere delen bestaan (zelfde naam achter elkaar)
-                let e = idx.files.entry(key.clone()).or_default();
-                if last_name != key { e.clear(); }
+                // Grote bestanden kunnen uit meerdere delen bestaan: dan staat bij elk deel behalve het laatste bit 0x80 aan.
+                // Alleen op de naam letten kan niet: Fedora heeft BOOTX64.EFI én bootx64.efi.
+                let e = idx.files.entry(key).or_default();
+                if !more { e.clear(); }
                 e.push((ext * 2048, len));
-                last_name = key;
+                more = flags & 0x80 != 0;
             }
             count += 1;
             if count > 300_000 { return Some(idx); }

@@ -154,8 +154,19 @@ static int stop(const WCHAR *what) {
   wprintf(L"\n%ls\nTurn the PC off, or type exit to restart.\n", what); run(cmd, NULL); return 1;
 }
 
+/* Setup writes its own log (UTF-8 or UTF-16). The end of it says why it stopped. */
+static void tail(const WCHAR *path, int lines) {
+  FILE *f = _wfopen(path, L"rb"); static char b[60001]; static WCHAR w[60001]; long n; if (!f) return;
+  fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, n > 60000 ? (n - 60000) & ~1L : 0, SEEK_SET);
+  n = (long)fread(b, 1, 60000, f); fclose(f); b[n] = 0;
+  if (n > 3 && !b[1] && !b[3]) { memcpy(w, b, n); w[n / 2] = 0; } else if (!MultiByteToWideChar(CP_UTF8, 0, b, -1, w, 60001)) return;
+  WCHAR *p = w + wcslen(w);
+  while (p > w && lines) if (*--p == L'\n' && p[1]) lines--;
+  wprintf(L"\n%ls:\n%ls\n", path, *p == L'\n' ? p + 1 : p);
+}
+
 int wmain(void) {
-  WCHAR cmd[900], path[900], l = 0; DWORD e, before;
+  WCHAR cmd[900], path[900], l = 0; DWORD e, before; int code;
   SetConsoleTitleW(L"Flashr");
   wprintf(L"\n  FLASHR\n\nStarting Windows Setup from the stick...\n");
   wcscpy(cmd, L"wpeinit.exe"); run(cmd, NULL);
@@ -171,12 +182,16 @@ int wmain(void) {
   for (int i = 0; i < 60 && !(l = dvd(before)); i++) Sleep(500);
   if (!l) return stop(L"The ISO is connected, but there is no Windows Setup on it.");
   bypass();
-  swprintf(cmd, 900, L"%lc:\\setup.exe", l);
+  /* The setup in memory finds its files on the DVD, the same way as from a real one */
+  if (exists(L"X:\\setup.exe")) wcscpy(cmd, L"X:\\setup.exe"); else swprintf(cmd, 900, L"%lc:\\setup.exe", l);
   if (want->answer[0]) {
     swprintf(path, 900, L"%ls%ls", drive, want->answer + 1);
     if (exists(path) && ask() && CopyFileW(path, L"X:\\flashr.xml", FALSE)) wcscat(cmd, L" /unattend:X:\\flashr.xml");
   }
-  swprintf(path, 900, L"%lc:\\", l);
-  if (run(cmd, path) < 0) return stop(L"Windows Setup did not start.");
+  code = run(cmd, L"X:\\");
+  if (code < 0) {
+    tail(L"X:\\Windows\\Panther\\setupact.log", 14); tail(L"X:\\Windows\\Panther\\setuperr.log", 14);
+    swprintf(cmd, 900, L"Windows Setup stopped by itself (0x%08X).", code); return stop(cmd);
+  }
   return 0;
 }
