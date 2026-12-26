@@ -6,7 +6,7 @@
     <Condition Message="Flashr is already installed with the .exe installer. Remove it in Windows Settings first, then start this again."><![CDATA[Installed OR NOT FLASHRSETUP]]></Condition>
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="FlashrUninstall" Guid="095515D0-1E5B-40CB-8E9F-54735E855BD1" Win64="yes">
-        <File Id="FlashrUninstallExe" Name="uninstall.exe" Source="$(env.FLASHR_MSI)\uninstall.exe" KeyPath="yes" />
+        <File Id="FlashrUninstallExe" Name="uninstall.exe" Source="UNINSTALL_EXE" KeyPath="yes" />
       </Component>
     </DirectoryRef>
   </Fragment>

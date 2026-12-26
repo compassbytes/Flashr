@@ -2,9 +2,10 @@
 param($exe, $out)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path; $v = (Get-Content "$root\package.json" -Raw | ConvertFrom-Json).version
-$env:FLASHR_MSI = "$root\src-tauri\target\msi"; New-Item -ItemType Directory -Force $env:FLASHR_MSI, "$root\src-tauri\target\release", $out | Out-Null
-gcc -municode -mwindows -Os -s -static "$PSScriptRoot\uninstall.c" -o "$env:FLASHR_MSI\uninstall.exe" -lmsi
+$tmp = "$root\src-tauri\target\msi"; New-Item -ItemType Directory -Force $tmp, "$root\src-tauri\target\release", $out | Out-Null
+gcc -municode -mwindows -Os -s -static "$PSScriptRoot\uninstall.c" -o "$tmp\uninstall.exe" -lmsi
 if ($LASTEXITCODE) { exit 1 }
+(Get-Content "$PSScriptRoot\flashr.wxs" -Raw).Replace("UNINSTALL_EXE", "$tmp\uninstall.exe") | Set-Content "$tmp\flashr.wxs" -Encoding utf8
 Copy-Item $exe "$root\src-tauri\target\release\flashr-app.exe" -Force
 Push-Location $root
 # --no-binary-patching: the program stays the same, or its signature breaks

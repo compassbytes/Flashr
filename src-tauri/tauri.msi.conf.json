@@ -6,7 +6,7 @@
       "wix": {
         "language": "en-US",
         "upgradeCode": "2ea4993e-484b-4fb8-a83d-d4836dae889f",
-        "fragmentPaths": ["../tools/msi/flashr.wxs"],
+        "fragmentPaths": ["target/msi/flashr.wxs"],
         "componentRefs": ["FlashrUninstall"]
       }
     }

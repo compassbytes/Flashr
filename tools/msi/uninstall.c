@@ -1,7 +1,5 @@
 /* Sits next to Flashr when the MSI installed it, like the uninstall.exe of the normal installer:
    Flashr sees that it is installed (and not the portable version), and scripts can remove it with /S. */
-#define UNICODE
-#define _UNICODE
 #include <windows.h>
 #include <msi.h>
 #include <wchar.h>
