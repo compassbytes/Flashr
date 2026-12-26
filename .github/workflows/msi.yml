@@ -17,8 +17,6 @@ jobs:
   msi:
     runs-on: windows-2025
     timeout-minutes: 25
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -47,9 +45,3 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/try_msi.ps1 files
-      # Only after the test: the published version had no MSI yet
-      - name: Add to the published release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$(node -p "require('./package.json').version")" files/*.msi --repo "$GITHUB_REPOSITORY"
