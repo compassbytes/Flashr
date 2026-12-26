@@ -18,6 +18,7 @@ if ($c) { Get-Content C:\msi.log | Select-Object -Last 60 }
 Get-ChildItem $home2 | Format-Table Name, Length
 $e = entries; $e | Format-List DisplayName, DisplayVersion, Publisher, UninstallString
 ok ($e.Count -eq 1) "one entry in Installed apps"
+ok ($e[0].UninstallString -match "/passive") "an update does not ask to remove it"
 ok ((Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter Flashr*.lnk).Count -ge 1) "in the Start menu"
 ok ((cmd /c "assoc .flashr") -match "Flashr") ".flashr files open with Flashr"
 look "start"
@@ -26,7 +27,7 @@ Start-Process "$home2\uninstall.exe" -ArgumentList "/S" -Wait
 foreach ($i in 1..30) { if (-not (Test-Path $exe)) { break }; Start-Sleep 2 }; Start-Sleep 5
 ok (-not (Test-Path $exe) -and -not (entries).Count) "uninstall.exe /S removes everything"
 $c = msi "/i `"$msi`""; ok ($c -eq 0) "install again ($c)"
-$p = Start-Process $setup -ArgumentList "/P", "/UPDATE" -PassThru; if (-not $p.WaitForExit(120000)) { ok $false "update stays open"; $p.Kill() } else { ok ($p.ExitCode -eq 0) "update with the installer ($($p.ExitCode))" }
+$p = Start-Process $setup -ArgumentList "/P", "/UPDATE" -PassThru; if (-not $p.WaitForExit(60000)) { ok $false "update stays open"; Get-Process msiexec, *setup* -ErrorAction SilentlyContinue | Format-Table Id, Name, MainWindowTitle; $p.Kill() } else { ok ($p.ExitCode -eq 0) "update with the installer ($($p.ExitCode))" }
 Start-Sleep 5; $e = entries; $e | Format-List DisplayName, UninstallString
 ok ($e.Count -eq 1 -and (Test-Path $exe)) "after an update still one Flashr"
 look "start after the update"

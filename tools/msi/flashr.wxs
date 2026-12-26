@@ -4,6 +4,9 @@
     <!-- The .exe installer uses the same folder: two at once would remove each other's files -->
     <Property Id="FLASHRSETUP"><RegistrySearch Id="FlashrSetup" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Flashr" Name="UninstallString" Type="raw" Win64="yes" /></Property>
     <Condition Message="Flashr is already installed with the .exe installer. Remove it in Windows Settings first, then start this again."><![CDATA[Installed OR NOT FLASHRSETUP]]></Condition>
+    <!-- An update by Flashr itself first runs this line from the registry: without /passive Windows would ask if you are sure -->
+    <CustomAction Id="FlashrQuiet" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore" ExeCommand="[System64Folder]reg.exe add HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\[ProductCode] /v UninstallString /t REG_EXPAND_SZ /d &quot;MsiExec.exe /X[ProductCode] /passive&quot; /f /reg:64" />
+    <InstallExecuteSequence><Custom Action="FlashrQuiet" After="PublishProduct">NOT Installed</Custom></InstallExecuteSequence>
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="FlashrUninstall" Guid="095515D0-1E5B-40CB-8E9F-54735E855BD1" Win64="yes">
         <File Id="FlashrUninstallExe" Name="uninstall.exe" Source="UNINSTALL_EXE" KeyPath="yes" />
