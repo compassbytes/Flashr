@@ -15,16 +15,22 @@ pub struct Offer { pub key: String, pub name: String, pub folder: String, pub pr
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NbItem { pub key: String, pub name: String, pub folder: String, pub status: String, pub pct: f64, pub temp: bool, pub size: u64 }
-#[derive(Serialize, Clone)]
+/// `id` = MAC-adres (of IP als dat onbekend is). `state`: menu, get (wacht op een download), load, done of stuck. `total` 0 = onbekend.
+#[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct NbClient { pub ip: String, pub name: String, pub bytes: u64, pub file: String, pub ago: u64 }
+pub struct NbClient { pub id: String, pub ip: String, pub mac: String, pub bios: bool, pub key: String, pub name: String, pub state: String, pub bytes: u64, pub total: u64, pub file: String, pub ago: u64 }
+#[derive(Serialize, Clone)]
+pub struct Pending { pub id: String, pub ip: String }
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NbState {
     pub running: bool, pub starting: bool, pub ip: String, pub port: u16, pub error: Option<String>,
     pub items: Vec<NbItem>, pub clients: Vec<NbClient>, pub log: Vec<String>, pub requests: u32,
     pub notes: Vec<Note>,
-    pub blocked: Vec<String>,
+    /// Nieuwe pc's die op toestemming wachten.
+    pub pending: Vec<Pending>,
+    /// Pc's die hun keuze voor alleen de volgende start gebruikt hebben.
+    pub once_done: Vec<String>,
     pub since: u64,
     /// Server stopt vanzelf op dit moment (unix-tijd), 0 = nooit.
     pub stop_at: u64,
@@ -36,12 +42,12 @@ pub struct NbState {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct Note { pub kind: String, pub ip: String, pub name: String, pub at: u64 }
+pub struct Note { pub kind: String, pub id: String, pub ip: String, pub name: String, pub at: u64 }
 
 /// Eén opstartbeurt: welke pc startte wat, wanneer en hoelang het laden duurde.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct Session { pub ip: String, pub name: String, pub start: u64, pub secs: u64, pub bytes: u64, pub result: String }
+pub struct Session { #[serde(default)] pub id: String, pub ip: String, pub name: String, pub start: u64, pub secs: u64, pub bytes: u64, pub result: String }
 
 struct Live { s: Session, last_data: std::time::Instant, data: bool, broken: Option<std::time::Instant> }
 
@@ -58,6 +64,8 @@ struct Panel {
     seen: std::collections::HashMap<String, std::time::Instant>,
     offline: bool,
     live: std::collections::HashMap<String, Live>,
+    /// MAC-adressen van pc's die als oudere pc (BIOS) starten.
+    bios: std::collections::HashSet<String>,
 }
 static P: Mutex<Option<Panel>> = Mutex::new(None);
 
@@ -190,19 +198,25 @@ pub struct StartOpts {
 #[derive(Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuOpts { #[serde(default)] pub favs: Vec<String>, #[serde(default)] pub pin: String, #[serde(default)] pub banner: String,
-    #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String>, #[serde(default)] pub styles: std::collections::HashMap<String, String> }
+    #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String>, #[serde(default)] pub styles: std::collections::HashMap<String, String>,
+    #[serde(default)] pub look: String, #[serde(default)] pub once: std::collections::HashMap<String, String>, #[serde(default)] pub approve: bool, #[serde(default)] pub known: Vec<String>,
+    #[serde(default)] pub blocked: Vec<String>, #[serde(default)] pub locks: Vec<String>, #[serde(default)] pub limit: u32 }
 
 fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
     let idx = |k: &String| keys.iter().position(|x| x == k);
-    let autos: serde_json::Map<String, serde_json::Value> = m.autos.iter().filter_map(|(ip, k)| idx(k).map(|n| (ip.clone(), n.into()))).collect();
+    let numbers = |m: &std::collections::HashMap<String, String>| m.iter().filter_map(|(id, k)| idx(k).map(|n| (id.clone(), n.into()))).collect::<serde_json::Map<String, serde_json::Value>>();
+    let mut locks: Vec<usize> = m.locks.iter().filter_map(idx).collect();
+    // Alle gekozen systemen staan nu niet in het menu: dan geldt de code voor niets, en niet ineens voor alles
+    if locks.is_empty() && !m.locks.is_empty() { locks.push(usize::MAX); }
     serde_json::json!({ "favs": m.favs.iter().filter_map(idx).collect::<Vec<_>>(), "pin": m.pin.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect::<String>(),
-        "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": autos, "styles": m.styles })
+        "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": numbers(&m.autos), "styles": m.styles,
+        "look": m.look, "once": numbers(&m.once), "approve": m.approve, "known": m.known, "blocked": m.blocked, "locks": locks, "limit": m.limit })
 }
 
 /// Beheeropties bijwerken terwijl de server draait.
 #[tauri::command]
 pub fn nb_menu(menu: MenuOpts) {
-    if let Some(p) = P.lock().unwrap().as_mut() { let v = menu_json(&p.keys, &menu); send(p, serde_json::json!({"cmd":"opts","opts":v})); }
+    if let Some(p) = P.lock().unwrap().as_mut() { p.st.once_done.retain(|id| menu.once.contains_key(id)); let v = menu_json(&p.keys, &menu); send(p, serde_json::json!({"cmd":"opts","opts":v})); }
 }
 
 /// Automatisch stoppen na zoveel minuten (0 = uit).
@@ -213,7 +227,20 @@ pub fn nb_stop_after(mins: u64) {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Health { pub free: Option<u64>, pub port_free: bool, pub cache: String }
+pub struct Health { pub free: Option<u64>, pub port_free: bool, pub cache: String, /** Offline map en tijdelijke downloads voor pc's, in bytes. */ pub library: u64, pub temp: u64 }
+
+fn dir_size(d: &Path) -> u64 {
+    std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| match e.metadata() { Ok(m) if m.is_dir() => dir_size(&e.path()), Ok(m) => m.len(), _ => 0 }).sum()
+}
+
+/// Tijdelijke downloads die geen pc nu gebruikt meteen weghalen.
+#[tauri::command]
+pub fn nb_clean(app: AppHandle) -> Result<(), String> {
+    let dir = builder::cache_dir(&app)?.join("netboot");
+    let mut g = P.lock().unwrap();
+    match g.as_mut().filter(|p| p.st.running || p.st.starting) { Some(p) => send(p, serde_json::json!({"cmd":"clean"})), None => { let _ = std::fs::remove_dir_all(dir); } }
+    Ok(())
+}
 
 /// Gegevens voor de servercheck: vrije ruimte voor downloads en of de poort vrij is.
 #[tauri::command]
@@ -222,7 +249,10 @@ pub async fn nb_health(app: AppHandle, port: u16) -> Health {
     let free = crate::util::free_bytes(&dir).await;
     let running = P.lock().unwrap().as_ref().map(|p| p.st.running).unwrap_or(false);
     let port_free = running || std::net::TcpListener::bind(("0.0.0.0", port)).is_ok();
-    Health { free, port_free, cache: dir.to_string_lossy().to_string() }
+    let lib = builder::library_dir(&app).unwrap_or_default();
+    let (d, l) = (dir.clone(), lib.clone());
+    let (temp, library) = tokio::task::spawn_blocking(move || (dir_size(&d), dir_size(&l))).await.unwrap_or_default();
+    Health { free, port_free, cache: dir.to_string_lossy().to_string(), library, temp }
 }
 
 #[tauri::command]
@@ -243,7 +273,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {
         key: o.key.clone(), name: o.name.clone(), folder: o.folder.clone(), status: if o.present { "checking".into() } else { "missing".into() }, pct: 0.0, temp: false, size: o.size }).collect(), ..Default::default() };
     let cat_items: Vec<Src> = list.iter().map(|x| x.2.clone()).collect();
-    *P.lock().unwrap() = Some(Panel { stdin: None, st, keys: list.iter().map(|x| x.0.key.clone()).collect(), temps: vec![None; list.len()], seen: Default::default(), offline: opts.offline, live: Default::default() });
+    *P.lock().unwrap() = Some(Panel { stdin: None, st, keys: list.iter().map(|x| x.0.key.clone()).collect(), temps: vec![None; list.len()], seen: Default::default(), offline: opts.offline, live: Default::default(), bios: Default::default() });
     *NOTIFY.lock().unwrap() = opts.notify;
     { let app = app.clone(); std::thread::spawn(move || watch(app)); }
 
@@ -289,24 +319,41 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
         "log" => push_log(p, v["msg"].as_str().unwrap_or("").into()),
         "dhcp" => p.st.dhcp = v["state"].as_str().unwrap_or("").into(),
         "firewall" => p.st.fw_blocked = v["blocked"].as_str().unwrap_or("").into(),
-        "pxe" => { p.st.requests += 1; }
+        "pxe" => { p.st.requests += 1; if v["arch"].as_str() == Some("BIOS") { if let Some(m) = v["mac"].as_str() { p.bios.insert(m.into()); } } }
+        "pending" => {
+            let id = v["id"].as_str().unwrap_or("").to_string();
+            p.st.pending.retain(|x| x.id != id);
+            if v["on"].as_bool() == Some(true) { let ip = v["ip"].as_str().unwrap_or("").to_string(); note(app, p, "new", &id, &ip, ""); p.st.pending.push(Pending { id, ip }); }
+        }
+        "once" => { let id = v["id"].as_str().unwrap_or("").to_string(); if !p.st.once_done.contains(&id) { p.st.once_done.push(id); } }
         "item" => if let Some(i) = p.st.items.get_mut(n) { i.status = v["kind"].as_str().unwrap_or("ready").into(); },
         "boot" => {
-            let ip = v["ip"].as_str().unwrap_or("").to_string();
-            if let Some(old) = p.live.remove(&ip) { finish(app, old, "stopped"); }
-            p.live.insert(ip.clone(), Live { s: Session { ip, name: v["name"].as_str().unwrap_or("").into(), start: now(), secs: 0, bytes: 0, result: "loading".into() },
+            let (id, ip) = (v["id"].as_str().unwrap_or("").to_string(), v["ip"].as_str().unwrap_or("").to_string());
+            if let Some(old) = p.live.remove(&id) { finish(app, old, "stopped"); }
+            let name: String = v["name"].as_str().unwrap_or("").into();
+            p.live.insert(id.clone(), Live { s: Session { id: id.clone(), ip: ip.clone(), name: name.clone(), start: now(), secs: 0, bytes: 0, result: "loading".into() },
                 last_data: std::time::Instant::now(), data: false, broken: None });
+            let key = p.keys.get(n).cloned().unwrap_or_default();
+            let c = client(p, v);
+            c.key = key; c.name = name; c.bytes = 0; c.total = v["total"].as_u64().unwrap_or(0); c.state = "load".into();
         }
-        "broken" => if let Some(l) = p.live.get_mut(v["ip"].as_str().unwrap_or("")) { l.broken = Some(std::time::Instant::now()); },
+        "broken" => if let Some(l) = p.live.get_mut(v["id"].as_str().unwrap_or("")) { l.broken = Some(std::time::Instant::now()); },
         "client" => {
-            let ip = v["ip"].as_str().unwrap_or("").to_string();
-            if let Some(l) = p.live.get_mut(&ip) {
-                let b = v["bytes"].as_u64().unwrap_or(0);
-                if b != l.s.bytes || v["file"].as_str() == Some("") { if b > l.s.bytes { l.broken = None; l.last_data = std::time::Instant::now(); } l.s.bytes = b; l.data = true; }
+            let id = v["id"].as_str().unwrap_or("").to_string();
+            let bytes = v["bytes"].as_u64().unwrap_or(0);
+            if let Some(l) = p.live.get_mut(&id) {
+                if bytes != l.s.bytes || v["file"].as_str() == Some("") { if bytes > l.s.bytes { l.broken = None; l.last_data = std::time::Instant::now(); } l.s.bytes = bytes; l.data = true; }
             }
-            p.seen.insert(ip.clone(), std::time::Instant::now());
-            let c = NbClient { ip: ip.clone(), name: v["name"].as_str().unwrap_or("").into(), bytes: v["bytes"].as_u64().unwrap_or(0), file: v["file"].as_str().unwrap_or("").into(), ago: 0 };
-            match p.st.clients.iter_mut().find(|x| x.ip == ip) { Some(x) => *x = c, None => p.st.clients.push(c) }
+            let live = p.live.contains_key(&id);
+            let key = v["n"].as_u64().and_then(|n| p.keys.get(n as usize)).cloned().unwrap_or_default();
+            let c = client(p, v);
+            c.file = v["file"].as_str().unwrap_or("").into();
+            match v["step"].as_str().unwrap_or("") {
+                // Leest een draaiend systeem later nog iets van de ISO, dan blijft het "draait"
+                "load" => { if live { c.state = "load".into(); } else if c.state.is_empty() || c.state == "menu" { c.state = "done".into(); } }
+                x => { c.state = x.into(); c.total = 0; }
+            }
+            c.key = key; c.name = v["name"].as_str().unwrap_or("").into(); c.bytes = bytes;
         }
         "need" => {
             let src = cat.get(n).cloned().unwrap_or(Src::None);
@@ -341,6 +388,21 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
     }
 }
 
+/// De pc uit een bericht van de server, zo nodig nieuw in de lijst. Zelfde pc, ander IP-adres: dezelfde regel.
+fn client<'a>(p: &'a mut Panel, v: &serde_json::Value) -> &'a mut NbClient {
+    let t = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let (id, ip, mac) = (t("id"), t("ip"), t("mac"));
+    p.seen.insert(id.clone(), std::time::Instant::now());
+    // Eerst alleen op IP bekend, nu met MAC-adres: de oude regel vervalt
+    if !mac.is_empty() { p.st.clients.retain(|c| c.id == id || c.ip != ip); }
+    let at = p.st.clients.iter().position(|c| c.id == id).unwrap_or_else(|| { p.st.clients.push(NbClient { id: id.clone(), ..Default::default() }); p.st.clients.len() - 1 });
+    let bios = p.bios.contains(&mac);
+    let c = &mut p.st.clients[at];
+    c.ip = ip; c.bios = bios;
+    if !mac.is_empty() { c.mac = mac; }
+    c
+}
+
 fn progress(n: usize, pct: f64) {
     if let Some(p) = P.lock().unwrap().as_mut() {
         if let Some(i) = p.st.items.get_mut(n) { i.pct = pct; }
@@ -357,7 +419,7 @@ fn fetched(app: &AppHandle, n: usize, name: &str, offline: bool, r: Result<PathB
             if !offline && path.starts_with(builder::cache_dir(app).unwrap_or_default()) { if let Some(t) = p.temps.get_mut(n) { *t = Some(path.clone()); } }
             if let Some(i) = p.st.items.get_mut(n) { i.status = "checking".into(); i.pct = 1.0; }
             push_log(p, format!("{name} downloaded and checked"));
-            note(app, p, "dl", "", name);
+            note(app, p, "dl", "", "", name);
             send(p, serde_json::json!({"cmd":"ready","n":n,"path":path.to_string_lossy()}));
         }
         Err(e) => {
@@ -414,7 +476,7 @@ pub fn nb_state() -> NbState {
     let g = P.lock().unwrap();
     let Some(p) = g.as_ref() else { return NbState::default() };
     let mut st = p.st.clone();
-    for c in st.clients.iter_mut() { c.ago = p.seen.get(&c.ip).map(|t| t.elapsed().as_secs()).unwrap_or(0); }
+    for c in st.clients.iter_mut() { c.ago = p.seen.get(&c.id).map(|t| t.elapsed().as_secs()).unwrap_or(0); }
     let _ = &p.keys;
     st
 }
@@ -422,12 +484,13 @@ pub fn nb_state() -> NbState {
 fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 /// Melding: in het paneel en (als aangezet) als melding van Windows/Linux.
-fn note(app: &AppHandle, p: &mut Panel, kind: &str, ip: &str, name: &str) {
-    p.st.notes.push(Note { kind: kind.into(), ip: ip.into(), name: name.into(), at: now() });
+fn note(app: &AppHandle, p: &mut Panel, kind: &str, id: &str, ip: &str, name: &str) {
+    p.st.notes.push(Note { kind: kind.into(), id: id.into(), ip: ip.into(), name: name.into(), at: now() });
     let n = p.st.notes.len(); if n > 30 { p.st.notes.drain(0..n - 30); }
     let f = *NOTIFY.lock().unwrap();
     let (on, title, body) = match kind {
         "boot" => (f.boot, "PC started", format!("{ip} started {name}")),
+        "new" => (true, "New PC", format!("{ip} wants to join")),
         "dl" => (f.dl, "Download ready", format!("{name} is downloaded and checked")),
         _ => (f.stuck, "PC stuck", format!("{ip} stopped while loading {name}")),
     };
@@ -466,16 +529,18 @@ fn watch(app: AppHandle) {
             continue;
         }
         let mut done = vec![];
-        for (ip, l) in p.live.iter() {
-            if let Some(b) = l.broken { if b.elapsed().as_secs() > 60 && l.last_data.elapsed().as_secs() > 60 { done.push((ip.clone(), "stuck")); continue; } }
-            if l.broken.is_none() && l.data && l.last_data.elapsed().as_secs() > 20 { done.push((ip.clone(), "started")); }
-            else if !l.data && l.last_data.elapsed().as_secs() > 300 { done.push((ip.clone(), "stuck")); }
+        for (id, l) in p.live.iter() {
+            if let Some(b) = l.broken { if b.elapsed().as_secs() > 60 && l.last_data.elapsed().as_secs() > 60 { done.push((id.clone(), "stuck")); continue; } }
+            if l.broken.is_none() && l.data && l.last_data.elapsed().as_secs() > 20 { done.push((id.clone(), "started")); }
+            else if !l.data && l.last_data.elapsed().as_secs() > 300 { done.push((id.clone(), "stuck")); }
         }
-        for (ip, r) in done {
-            if let Some(mut l) = p.live.remove(&ip) {
+        for (id, r) in done {
+            if let Some(mut l) = p.live.remove(&id) {
+                if let Some(c) = p.st.clients.iter_mut().find(|c| c.id == id) { c.state = if r == "started" { "done".into() } else { "stuck".into() }; }
                 l.s.secs = now().saturating_sub(l.s.start).saturating_sub(l.last_data.elapsed().as_secs());
                 let (kind, name) = (if r == "started" { "boot" } else { "stuck" }, l.s.name.clone());
-                note(&app, p, kind, &ip, &name);
+                let ip = l.s.ip.clone();
+                note(&app, p, kind, &id, &ip, &name);
                 finish(&app, l, r);
             }
         }
@@ -519,14 +584,26 @@ fn iso_time(t: u64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", if m <= 2 { y + 1 } else { y }, m, dd, s / 3600, s % 3600 / 60, s % 60)
 }
 
-#[tauri::command]
-pub fn nb_block(ip: String, on: bool) {
-    if let Some(p) = P.lock().unwrap().as_mut() {
-        send(p, serde_json::json!({"cmd": if on { "block" } else { "unblock" }, "ip": ip}));
-        p.st.blocked.retain(|x| x != &ip);
-        if on { p.st.blocked.push(ip); }
-    }
-}
 
 /// Catalogusitems die een Windows PE zijn (geen installatie): starten via wimboot.
 fn is_winpe(id: &str) -> bool { matches!(id, "hirens") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn one_line_per_pc() {
+        let mut p = Panel { stdin: None, st: NbState::default(), keys: vec![], temps: vec![], seen: Default::default(), offline: false, live: Default::default(), bios: Default::default() };
+        client(&mut p, &serde_json::json!({"id":"192.168.1.5","ip":"192.168.1.5","mac":null}));
+        client(&mut p, &serde_json::json!({"id":"a","ip":"192.168.1.5","mac":"a"}));
+        client(&mut p, &serde_json::json!({"id":"a","ip":"192.168.1.9","mac":"a"}));
+        assert_eq!(p.st.clients.iter().map(|c| (c.id.as_str(), c.ip.as_str())).collect::<Vec<_>>(), [("a", "192.168.1.9")]);
+    }
+    #[test]
+    fn code_never_widens() {
+        let m = MenuOpts { locks: vec!["gone".into()], ..Default::default() };
+        assert_eq!(menu_json(&["a".into()], &m)["locks"], serde_json::json!([usize::MAX]));
+        let m = MenuOpts { locks: vec!["b".into()], ..Default::default() };
+        assert_eq!(menu_json(&["a".into(), "b".into()], &m)["locks"], serde_json::json!([1]));
+    }
+}

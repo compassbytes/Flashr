@@ -644,15 +644,16 @@ export async function hashFile(path: string, algo: "md5" | "sha256" | "sha512", 
 /* ---------- FlashrNet-pagina: deze pc als netwerkserver ---------- */
 export interface NbOffer { key: string; name: string; folder: string; present: boolean; size: number; windows: boolean; source: string }
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
-export interface NbClient { ip: string; name: string; bytes: number; file: string; ago: number }
-export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; blocked: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string }
-export interface NbNote { kind: "boot" | "dl" | "stuck"; ip: string; name: string; at: number }
-export interface NbSession { ip: string; name: string; start: number; secs: number; bytes: number; result: string }
+/** `id` = MAC-adres (of IP als dat onbekend is), `total` = zoveel laadt hij ongeveer (0 = onbekend). */
+export interface NbClient { id: string; ip: string; mac: string; bios: boolean; key: string; name: string; state: "menu" | "get" | "load" | "done" | "stuck"; bytes: number; total: number; file: string; ago: number }
+export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string }
+export interface NbNote { kind: "boot" | "dl" | "stuck" | "new"; id: string; ip: string; name: string; at: number }
+export interface NbSession { id?: string; ip: string; name: string; start: number; secs: number; bytes: number; result: string }
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
 export interface NbIface { name: string; ip: string; /** Kabel zonder router: Flashr deelt zelf adressen uit. */ direct?: boolean; up?: boolean }
 export interface NbStart { ip: string; iface: string | null; direct: boolean; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
-export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look?: string }
-export interface NbHealth { free: number | null; portFree: boolean; cache: string }
+export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look: string; once: Record<string, string>; approve: boolean; known: string[]; blocked: string[]; locks: string[]; limit: number }
+export interface NbHealth { free: number | null; portFree: boolean; cache: string; library: number; temp: number }
 export interface NbWin { product: "win10" | "win11"; lang: string }
 
 const GBy = 1_073_741_824;
@@ -685,11 +686,24 @@ const demoStats: NbSession[] = [
   { ip: "192.168.1.52", name: "Win11 24H2 Dutch x64", start: Date.now() / 1000 - 86400, secs: 95, bytes: 690e6, result: "started" },
   { ip: "192.168.1.57", name: "Ubuntu Desktop 26.04.1 LTS", start: Date.now() / 1000 - 3600 * 5, secs: 0, bytes: 310e6, result: "stuck" },
 ];
+/** Demo: pc's die vanzelf meedoen. */
+const DEMO_PCS: { ip: string; mac: string; bios?: boolean; at: number; want: string; mbs: number; stuck?: number; t0?: number }[] = [
+  { ip: "192.168.1.41", mac: "00:d8:61:9e:22:b1", bios: true, at: 2.5, want: "GParted", mbs: 32 },
+  { ip: "192.168.1.52", mac: "a4:bb:6d:11:c0:3f", at: 5, want: "Windows 11", mbs: 58 },
+  { ip: "192.168.1.57", mac: "f4:4d:30:7b:05:12", at: 7, want: "Ubuntu Desktop", mbs: 66 },
+  { ip: "192.168.1.58", mac: "f4:4d:30:7b:05:19", at: 9, want: "Ubuntu Desktop", mbs: 41 },
+  { ip: "192.168.1.60", mac: "00:1f:16:aa:90:4c", bios: true, at: 12, want: "Ubuntu Desktop", mbs: 24, stuck: .06 },
+  { ip: "192.168.1.66", mac: "d8:bb:c1:3e:77:08", at: 15, want: "GParted", mbs: 30 },
+];
+export const demoNames: Record<string, string> = isDemo ? { "00:d8:61:9e:22:b1": "Bench 1", "a4:bb:6d:11:c0:3f": "Front desk", "f4:4d:30:7b:05:12": "Room 2, PC 1", "f4:4d:30:7b:05:19": "Room 2, PC 2", "00:1f:16:aa:90:4c": "Old laptop", "3c:52:82:4a:10:7e": "Test PC" } : {};
+export const demoGroups: Record<string, string> = isDemo ? { "f4:4d:30:7b:05:12": "Room 2", "f4:4d:30:7b:05:19": "Room 2", "00:d8:61:9e:22:b1": "Workshop", "00:1f:16:aa:90:4c": "Workshop", "3c:52:82:4a:10:7e": "Workshop" } : {};
+let demoLast = 0;
+export const DEMO_ME = "3c:52:82:4a:10:7e";
 const demoNoted = new Set<string>();
-function demoNote(s: NbState, kind: NbNote["kind"], ip: string, name: string, secs: number, bytes: number) {
-  const k = kind + ip + name; if (demoNoted.has(k)) return; demoNoted.add(k);
-  s.notes.push({ kind, ip, name, at: Date.now() / 1000 });
-  if (kind !== "dl") demoStats.push({ ip, name, start: Date.now() / 1000 - secs, secs, bytes, result: kind === "boot" ? "started" : "stuck" });
+function demoNote(s: NbState, kind: NbNote["kind"], id: string, ip: string, name: string, secs: number, bytes: number) {
+  const k = kind + id + name; if (demoNoted.has(k)) return; demoNoted.add(k);
+  s.notes.push({ kind, id, ip, name, at: Date.now() / 1000 });
+  if (kind === "boot" || kind === "stuck") demoStats.push({ id, ip, name, start: Date.now() / 1000 - secs, secs, bytes, result: kind === "boot" ? "started" : "stuck" });
 }
 function demoTick() {
   const d = demoNb; if (!d) return;
@@ -699,31 +713,43 @@ function demoTick() {
   if (t > 1.5 && s.starting) { s.starting = false; s.running = true; say(`Server started on ${s.ip}:${s.port}`); }
   if (!s.running) return;
   s.items.forEach((i) => { if (i.status === "checking" && !i.temp && t > 2.5 && i.pct === 0) { i.status = i.folder === "Windows" ? "windows" : "linux"; say(`${i.name}: ready (${i.status})`); } });
-  const client = (ip: string) => s.clients.find((x) => x.ip === ip) ?? (s.clients.push({ ip, name: "", bytes: 0, file: "", ago: 0 }), s.clients[s.clients.length - 1]);
-  const pc1 = "192.168.1.57";
-  const ubu = s.items.find((i) => i.name.startsWith("Ubuntu Desktop"));
-  if (t > 5) { say("PC 3c:52:82:4a:10:7e asks for FlashrNet (UEFI)"); s.requests = Math.max(s.requests, 1); }
-  if (t > 6) say(`${pc1} loaded the Flashr menu`);
-  if (t > 9 && ubu) {
-    say(`${pc1} starts ${ubu.name}`);
-    const b = Math.min(ubu.size, (t - 9) * 95e6);
-    Object.assign(client(pc1), { name: ubu.name, bytes: b, file: b < 80e6 ? "casper/initrd" : b >= ubu.size ? "" : "ISO", ago: b >= ubu.size ? 300 : 0 });
-    if (b >= ubu.size) demoNote(s, "boot", pc1, ubu.name, Math.round(ubu.size / 95e6), ubu.size);
+  const client = (id: string, ip: string) => s.clients.find((x) => x.id === id) ?? (s.clients.push({ id, ip, mac: id, bios: false, key: "", name: "", state: "menu", bytes: 0, total: 0, file: "", ago: 0 }), s.clients[s.clients.length - 1]);
+  const now = Date.now(), dt = Math.min(2, (now - (demoLast || now)) / 1000), m = d.menu; demoLast = now;
+  const busy = DEMO_PCS.filter((p) => s.clients.find((x) => x.id === p.mac)?.state === "load").reduce((x, p) => x + p.mbs, 0), slow = m.limit && busy > m.limit ? m.limit / busy : 1;
+  s.pending = []; s.onceDone = s.onceDone.filter((id) => m.once[id]);
+  for (const p of DEMO_PCS) {
+    if (t < p.at || m.blocked.includes(p.mac)) continue;
+    say(`PC ${p.mac} asks for FlashrNet (${p.bios ? "BIOS" : "UEFI"})`);
+    if (m.approve && !m.known.includes(p.mac)) { s.pending.push({ id: p.mac, ip: p.ip }); demoNote(s, "new", p.mac, p.ip, "", 0, 0); continue; }
+    if (!s.clients.some((c) => c.id === p.mac)) { s.requests++; say(`${p.ip} loaded the Flashr menu`); p.t0 = now; }
+    const c = client(p.mac, p.ip); c.bios = !!p.bios;
+    if (c.state === "done" || c.state === "stuck") { c.ago += dt; continue; }
+    if (c.state === "menu") {
+      const k = m.once[p.mac] ?? m.autos[p.mac], it = s.items.find((i) => k ? i.key === k : i.name.startsWith(p.want));
+      if (!it || m.paused || now - (p.t0 ?? now) < 3500) continue;
+      if (m.once[p.mac]) s.onceDone.push(p.mac);
+      say(`${p.ip} starts ${it.name}`); Object.assign(c, { key: it.key, name: it.name, state: "load", total: it.size, file: "ISO" });
+    }
+    c.bytes = Math.min(c.total, c.bytes + p.mbs * 1e6 * dt * slow * (.88 + Math.random() * .24)); c.ago = 0;
+    if (p.stuck && c.bytes > c.total * p.stuck) { c.state = "stuck"; c.file = ""; say(`${p.ip} is stuck while loading ${c.name}`); demoNote(s, "stuck", p.mac, p.ip, c.name, 0, c.bytes); }
+    else if (c.bytes >= c.total) { c.state = "done"; c.file = ""; demoNote(s, "boot", p.mac, p.ip, c.name, Math.round(now / 1000 - s.since), c.total); }
   }
-  if (t > 3) { say("PC 00:d8:61:9e:22:b1 asks for FlashrNet (BIOS)"); s.requests = Math.max(s.requests, 2); }
-  if (t > 4) { say("192.168.1.63 loaded the Flashr menu"); if (!d.pick) client("192.168.1.63"); }
+  const ME = "192.168.1.63";
+  if (t > 4 && !m.blocked.includes(DEMO_ME)) { say(`${ME} loaded the Flashr menu`); const c = client(DEMO_ME, ME); if (!d.pick) Object.assign(c, { state: "menu", key: "", name: "", bytes: 0, file: "" }); }
   const pk = d.pick; if (!pk) return;
   const it = s.items[pk.n]; const e = (Date.now() - pk.t) / 1000;
   if (it.status === "down") {
     it.pct = Math.min(1, e / 20);
-    if (e > 20) { it.status = "checking"; say(`${it.name} downloaded and checked`); demoNote(s, "dl", "", it.name, 0, 0); }
+    if (e > 20) { it.status = "checking"; say(`${it.name} downloaded and checked`); demoNote(s, "dl", "", "", it.name, 0, 0); }
   } else if (it.status === "checking" && e > 22) { it.status = it.folder === "Windows" ? "windows" : "linux"; say(`${it.name}: ready (${it.status})`); say(`192.168.1.63 starts ${it.name}`); }
   const ready = ["linux", "windows", "try", "sanboot"].includes(it.status);
+  if (!ready) Object.assign(client(DEMO_ME, ME), { key: it.key, name: it.name, state: "get", bytes: 0 });
+  if (m.once[DEMO_ME] === it.key && !s.onceDone.includes(DEMO_ME)) s.onceDone.push(DEMO_ME);
   if (ready) {
     const st0 = (pk as { ready?: number }).ready ?? ((pk as { ready?: number }).ready = Date.now());
     const b = Math.min(it.size, ((Date.now() - st0) / 1000) * 90e6);
-    Object.assign(client("192.168.1.63"), { name: it.name, bytes: b, file: b >= it.size ? "" : "ISO", ago: b >= it.size ? 600 : 0 });
-    if (b >= it.size) demoNote(s, "boot", "192.168.1.63", it.name, Math.round(it.size / 90e6), it.size);
+    Object.assign(client(DEMO_ME, "192.168.1.63"), { key: it.key, name: it.name, total: it.size, state: b >= it.size ? "done" : "load", bytes: b, file: b >= it.size ? "" : "ISO", ago: 0 });
+    if (b >= it.size) demoNote(s, "boot", DEMO_ME, "192.168.1.63", it.name, Math.round(it.size / 90e6), it.size);
     if (it.temp && b >= it.size && (Date.now() - st0) / 1000 > it.size / 90e6 + 15) {
       say(`${it.name}: no PC uses it any more, temporary download removed`); it.status = "missing"; it.temp = false; it.pct = 0;
     }
@@ -741,7 +767,7 @@ export async function nbStart(opts: NbStart): Promise<void> {
   if (isDemo) {
     demoWin = opts.win;
     const list = demoOffers().filter((o) => (opts.whole || o.present || o.key.startsWith("win:")) && (!opts.keys || opts.keys.includes(o.key)));
-    demoNb = { t0: Date.now(), offline: opts.offline, pick: null, menu: opts.menu, st: { running: false, starting: true, ip: opts.direct ? "10.42.0.1" : opts.ip, dhcp: opts.direct ? "on" : "", port: opts.port, error: null, clients: [], log: [], requests: 0, notes: [], blocked: [], since: Date.now() / 1000 + 1.5,
+    demoNb = { t0: Date.now(), offline: opts.offline, pick: null, menu: opts.menu, st: { running: false, starting: true, ip: opts.direct ? "10.42.0.1" : opts.ip, dhcp: opts.direct ? "on" : "", port: opts.port, error: null, clients: [], log: [], requests: 0, notes: [], pending: [], onceDone: [], since: Date.now() / 1000 + 1.5,
       stopAt: opts.stopAfter ? Date.now() / 1000 + opts.stopAfter * 60 : 0,
       items: list.map((o) => ({ key: o.key, name: o.name, folder: o.folder, status: o.present ? "checking" : "missing", pct: 0, temp: false, size: o.size })) } };
     return;
@@ -753,7 +779,7 @@ export async function nbStop(): Promise<void> {
   return invoke("nb_stop");
 }
 export async function nbState(): Promise<NbState> {
-  if (isDemo) { demoTick(); return demoNb ? JSON.parse(JSON.stringify(demoNb.st)) : { running: false, starting: false, ip: "", port: 0, error: null, items: [], clients: [], log: [], requests: 0, notes: [], blocked: [], since: 0, stopAt: 0 }; }
+  if (isDemo) { demoTick(); return demoNb ? JSON.parse(JSON.stringify(demoNb.st)) : { running: false, starting: false, ip: "", port: 0, error: null, items: [], clients: [], log: [], requests: 0, notes: [], pending: [], onceDone: [], since: 0, stopAt: 0 }; }
   return invoke("nb_state");
 }
 export async function platform(): Promise<string> {
@@ -771,10 +797,9 @@ export async function nbStatsExport(): Promise<string> {
   }
   return invoke("nb_stats_export");
 }
-export async function nbBlock(ip: string, on: boolean): Promise<void> {
-  if (isDemo) { const s = demoNb?.st; if (s) { s.blocked = s.blocked.filter((x) => x !== ip); if (on) s.blocked.push(ip); s.log.push(`${ip} ${on ? "blocked" : "allowed again"}`); } return; }
-  return invoke("nb_block", { ip, on });
-}
+/** Tijdelijke downloads die geen pc nu gebruikt meteen weghalen. */
+export async function nbClean(): Promise<void> { if (isDemo) { demoTemp = 0; return; } return invoke("nb_clean"); }
+let demoTemp = 8.7e9;
 
 export async function nbMenu(menu: NbMenu): Promise<void> {
   if (isDemo) { if (demoNb) { if (menu.paused !== demoNb.menu.paused) demoNb.st.log.push(menu.paused ? "Paused: PCs start from their own disk" : "Running again"); demoNb.menu = menu; } return; }
@@ -785,6 +810,6 @@ export async function nbStopAfter(mins: number): Promise<void> {
   return invoke("nb_stop_after", { mins });
 }
 export async function nbHealth(port: number): Promise<NbHealth> {
-  if (isDemo) return { free: 182 * GBy, portFree: true, cache: "C:/Users/you/AppData/Local/Flashr/cache/netboot" };
+  if (isDemo) return { free: 182 * GBy, portFree: true, cache: "C:/Users/you/AppData/Local/Flashr/cache/netboot", library: 19.4e9, temp: demoTemp };
   return invoke("nb_health", { port });
 }

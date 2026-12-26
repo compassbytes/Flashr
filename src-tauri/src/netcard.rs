@@ -99,6 +99,32 @@ pub fn cards() -> Vec<Card> {
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn cards() -> Vec<Card> { vec![] }
 
+/// MAC-adres bij een IP-adres in hetzelfde netwerk, uit de adrestabel van het systeem.
+#[cfg(target_os = "linux")]
+pub fn neighbour(ip: Ipv4Addr) -> Option<[u8; 6]> { neighbour_in(&std::fs::read_to_string("/proc/net/arp").ok()?, ip) }
+#[cfg(any(target_os = "linux", test))]
+fn neighbour_in(table: &str, ip: Ipv4Addr) -> Option<[u8; 6]> {
+    let ip = ip.to_string();
+    let l = table.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|c| c.len() >= 4 && c[0] == ip && c[2] != "0x0")?;
+    let v: Vec<u8> = l[3].split(':').filter_map(|x| u8::from_str_radix(x, 16).ok()).collect();
+    <[u8; 6]>::try_from(v).ok().filter(|m| m != &[0; 6])
+}
+#[cfg(windows)]
+pub fn neighbour(ip: Ipv4Addr) -> Option<[u8; 6]> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::*;
+    let mut size = 0u32;
+    unsafe { GetIpNetTable(std::ptr::null_mut(), &mut size, 0); }
+    // u32's: de tabel moet op 4 bytes uitgelijnd zijn. Wat ruimte erbij, want de tabel kan intussen groeien.
+    size += 4096;
+    let mut buf = vec![0u32; size as usize / 4 + 1];
+    if unsafe { GetIpNetTable(buf.as_mut_ptr().cast(), &mut size, 0) } != 0 { return None; }
+    let want = u32::from_ne_bytes(ip.octets());
+    // Per regel 24 bytes: kaart, lengte van het MAC-adres, MAC-adres (8), IP-adres, soort (2 = verlopen)
+    buf[1..].chunks_exact(6).take(buf[0] as usize).find(|r| r[4] == want && r[1] == 6 && r[5] != 2).map(|r| { let (a, b) = (r[2].to_ne_bytes(), r[3].to_ne_bytes()); [a[0], a[1], a[2], a[3], b[0], b[1]] }).filter(|m| m != &[0; 6])
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn neighbour(_: Ipv4Addr) -> Option<[u8; 6]> { None }
+
 pub fn card(name: &str) -> Option<Card> { cards().into_iter().find(|c| c.name == name) }
 
 /// Eigen adres voor deze pc, in een reeks die nog op geen enkele kaart voorkomt.
@@ -313,6 +339,13 @@ pub fn find_dhcp(c: &Card, ip: Ipv4Addr) -> std::io::Result<Option<Ipv4Addr>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finds_the_mac_address() {
+        let t = "IP address       HW type     Flags       HW address            Mask     Device\n192.168.1.5      0x1         0x2         a4:bb:6d:11:c0:3f     *        eth0\n192.168.1.6      0x1         0x0         00:00:00:00:00:00     *        eth0\n";
+        assert_eq!(neighbour_in(t, Ipv4Addr::new(192, 168, 1, 5)), Some([0xa4, 0xbb, 0x6d, 0x11, 0xc0, 0x3f]));
+        assert_eq!(neighbour_in(t, Ipv4Addr::new(192, 168, 1, 6)), None);
+        assert_eq!(neighbour_in(t, Ipv4Addr::new(192, 168, 1, 7)), None);
+    }
     #[test]
     fn own_range_is_not_in_use() {
         let c = |a: [u8; 4]| Card { ips: vec![(a.into(), false)], ..Default::default() };

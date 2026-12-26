@@ -60,9 +60,19 @@ struct Opts {
     #[serde(default)] pin: String,
     #[serde(default)] banner: String,
     #[serde(default)] paused: bool,
-    /// Per pc (IP) een vaste keuze: menu staat daar al op en start na 5 s.
+    /// Per pc (MAC-adres, of IP als dat er niet is) een vaste keuze: menu staat daar al op en start na 5 s.
     #[serde(default)] autos: HashMap<String, usize>,
-    /// Per pc (IP) het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
+    /// Per pc een keuze voor alleen de volgende start.
+    #[serde(default)] once: HashMap<String, usize>,
+    /// Nieuwe pc's wachten tot de beheerder ze toelaat; `known` zijn de pc's die al mogen.
+    #[serde(default)] approve: bool,
+    #[serde(default)] known: std::collections::HashSet<String>,
+    #[serde(default)] blocked: std::collections::HashSet<String>,
+    /// De toegangscode geldt alleen voor deze items; leeg = voor alles.
+    #[serde(default)] locks: Vec<usize>,
+    /// Hoogste snelheid voor alle pc's samen in MB/s, 0 = geen grens.
+    #[serde(default)] limit: u32,
+    /// Per pc het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
     #[serde(default)] styles: HashMap<String, String>,
     /// Uiterlijk van het grafische menu: "light", "dark" of een skin, zoals op een stick.
     #[serde(default)] look: String,
@@ -105,7 +115,14 @@ struct Srv {
     smb: std::sync::atomic::AtomicBool,
     /// Pc's die een ISO als dvd-station hebben (sinds wanneer).
     discs: Mutex<HashMap<(String, usize), Instant>>,
-    blocked: Mutex<std::collections::HashSet<String>>,
+    /// MAC-adres per IP (uit de adrestabel van deze pc), met het moment van opzoeken.
+    macs: Mutex<HashMap<String, (Option<String>, Instant)>>,
+    /// Pc's die op toestemming wachten: laatste teken van leven.
+    waiting: Mutex<HashMap<String, Instant>>,
+    /// Eenmalige keuzes die al gestart zijn; de app haalt ze daarna uit de instellingen.
+    used: Mutex<HashMap<String, usize>>,
+    /// Tot wanneer de lijn bezet is bij een snelheidsgrens.
+    pace: Mutex<Instant>,
     /// Keuze uit het grafische menu (GRUB) per pc: daarna start iPXE opnieuw en pakt dit item
     picks: Mutex<HashMap<String, (usize, Instant)>>,
     /// ISO's die een pc niet zelf als dvd-station kon aankoppelen: die gaan via iPXE.
@@ -177,7 +194,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), blocked: Mutex::new(Default::default()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
@@ -211,12 +228,12 @@ pub fn main() -> i32 {
             "progress" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { if matches!(it.st, St::Down(_) | St::Missing) { it.st = St::Down(v["pct"].as_f64().unwrap_or(0.0)); it.last = Instant::now(); } },
             "failed" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { it.st = St::Failed(v["msg"].as_str().unwrap_or("").to_string()); },
             "ready" => { let p = v["path"].as_str().unwrap_or("").to_string(); let s = srv.clone(); std::thread::spawn(move || prepare(&s, n, p)); }
-            "block" => { let ip = v["ip"].as_str().unwrap_or("").to_string(); srv.log(format!("{ip} blocked")); srv.blocked.lock().unwrap().insert(ip); }
-            "unblock" => { let ip = v["ip"].as_str().unwrap_or("").to_string(); srv.log(format!("{ip} allowed again")); srv.blocked.lock().unwrap().remove(&ip); }
             "opts" => if let Ok(o) = serde_json::from_value::<Opts>(v["opts"].clone()) {
                 if o.paused != srv.opts.lock().unwrap().paused { srv.log(if o.paused { "Paused: PCs start from their own disk" } else { "Running again" }); }
-                *srv.opts.lock().unwrap() = o;
+                set_opts(&srv, o);
             },
+            // Tijdelijke downloads die nu niemand gebruikt
+            "clean" => for i in unused(&srv, Duration::from_secs(30)) { srv.ev(serde_json::json!({"ev":"idle","n":i})); },
             "gone" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { it.st = St::Missing; it.c.path = None; },
             _ => {}
         }
@@ -226,6 +243,78 @@ pub fn main() -> i32 {
     cleanup(&srv);
     srv.ev(serde_json::json!({"ev":"stopped"}));
     0
+}
+
+/// Nieuwe beheeropties overnemen. Een eenmalige keuze die al gestart is, komt niet terug.
+fn set_opts(s: &Srv, mut o: Opts) {
+    {
+        let mut used = s.used.lock().unwrap();
+        used.retain(|id, n| o.once.get(id) == Some(n));
+        o.once.retain(|id, _| !used.contains_key(id));
+    }
+    let old = std::mem::replace(&mut *s.opts.lock().unwrap(), o.clone());
+    for id in o.blocked.difference(&old.blocked) { s.log(format!("{id} blocked")); }
+    for id in old.blocked.difference(&o.blocked) { s.log(format!("{id} allowed again")); }
+}
+
+/// Klare items zonder lopende overdracht die al zo lang niet gebruikt zijn.
+fn unused(s: &Srv, quiet: Duration) -> Vec<usize> {
+    s.items.lock().unwrap().iter().enumerate().filter(|(_, x)| matches!(x.st, St::Ready(_)) && x.active == 0 && x.last.elapsed() > quiet).map(|(i, _)| i).collect()
+}
+
+/// Vaste naam voor een pc: zijn MAC-adres. Het IP-adres verandert, en een pc krijgt er tijdens het opstarten soms meer dan één.
+fn who(s: &Srv, ip: &str) -> String { mac_of(s, ip).unwrap_or_else(|| ip.to_string()) }
+fn mac_of(s: &Srv, ip: &str) -> Option<String> {
+    let mut m = s.macs.lock().unwrap();
+    if let Some((mac, t)) = m.get(ip) { if t.elapsed() < Duration::from_secs(if mac.is_some() { 60 } else { 3 }) { return mac.clone(); } }
+    let mac = ip.parse().ok().and_then(netcard::neighbour).map(|m| mac_text(&m));
+    m.insert(ip.to_string(), (mac.clone(), Instant::now()));
+    mac
+}
+
+/// Instelling van een pc: op MAC-adres, of op IP (zo stond het in oudere versies).
+fn of_pc<'a, T>(m: &'a HashMap<String, T>, id: &str, ip: &str) -> Option<&'a T> { m.get(id).or_else(|| m.get(ip)) }
+
+fn is_blocked(s: &Srv, ip: &str) -> bool { let id = who(s, ip); let o = s.opts.lock().unwrap(); o.blocked.contains(&id) || o.blocked.contains(ip) }
+/// Moet deze pc nog op toestemming wachten?
+fn must_wait(s: &Srv, ip: &str) -> bool { let id = who(s, ip); let o = s.opts.lock().unwrap(); o.approve && !o.known.contains(&id) && !o.known.contains(ip) }
+
+fn set_waiting(s: &Srv, ip: &str, on: bool) {
+    let id = who(s, ip);
+    let new = { let mut w = s.waiting.lock().unwrap(); if on { w.insert(id.clone(), Instant::now()).is_none() } else { w.remove(&id).is_some() } };
+    if !new { return; }
+    if on { s.log(format!("{ip} is new here and waits until you allow it")); }
+    s.ev(serde_json::json!({"ev":"pending","id":id,"ip":ip,"on":on}));
+}
+
+const BLOCKED: &str = "#!ipxe\necho This PC is blocked on the Flashr server.\nsleep 10\nexit 1\n";
+
+/// Wachtscherm voor een pc die nog niet is toegelaten. `first`: het scherm opbouwen; daarna wacht de server met antwoorden,
+/// zodat er niets knippert en de pc meteen verder gaat na toestemming.
+fn hold_script(s: &Srv, ip: &str, first: bool) -> String {
+    let srv = s.srv();
+    if !first {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(8) && must_wait(s, ip) && !is_blocked(s, ip) && !s.stopped() { std::thread::sleep(Duration::from_millis(250)); }
+    }
+    if is_blocked(s, ip) { set_waiting(s, ip, false); return BLOCKED.into(); }
+    if !must_wait(s, ip) { set_waiting(s, ip, false); return format!("#!ipxe\nchain --replace http://{srv}/first.ipxe\n"); }
+    set_waiting(s, ip, true);
+    let text = if first { format!("{}echo This PC is new here.\necho\necho Ask the person who runs FlashrNet to allow it. It then continues by itself.\necho Address of this PC: {}\necho\necho Ctrl+C = start from its own disk\n", screen(s), who(s, ip)) } else { String::new() };
+    format!("#!ipxe\n{text}chain --replace http://{srv}/hold/1 || exit 1\n")
+}
+
+/// Wacht zo lang als nodig om onder de ingestelde snelheid te blijven (alle pc's samen).
+fn slow_down(s: &Srv, bytes: u64) {
+    let limit = s.opts.lock().unwrap().limit;
+    if limit == 0 { return; }
+    let wait = {
+        let mut p = s.pace.lock().unwrap();
+        let now = Instant::now();
+        *p = (*p).max(now) + Duration::from_secs_f64(bytes as f64 / (limit as f64 * 1e6));
+        p.saturating_duration_since(now)
+    };
+    std::thread::sleep(wait);
 }
 
 /// Deze pc niet laten slapen zolang de server draait: een slapende laptop laat een installatie op een andere pc halverwege hangen.
@@ -424,6 +513,7 @@ fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
             }
             continue;
         }
+        if pxe && s.opts.lock().unwrap().blocked.contains(&mac) { continue; }
         let give = s.cfg.direct.then(|| { let mut o = ip.octets(); o[3] = lease(&mut s.leases.lock().unwrap(), &mac); Ipv4Addr::from(o) });
         let to: SocketAddr = if is4011 || !from.ip().is_unspecified() && from.port() != 68 { from }
             else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
@@ -1057,6 +1147,8 @@ fn idle_watch(s: Arc<Srv>) {
             }
         }
         for i in idle { s.ev(serde_json::json!({"ev":"idle","n":i})); }
+        let gone: Vec<String> = { let mut w = s.waiting.lock().unwrap(); let g = w.iter().filter(|(_, t)| t.elapsed() > Duration::from_secs(45)).map(|(k, _)| k.clone()).collect(); w.retain(|_, t| t.elapsed() <= Duration::from_secs(45)); g };
+        for id in gone { s.ev(serde_json::json!({"ev":"pending","id":id,"on":false})); }
         // Pc's die al een tijd niets meer vragen uit de lijst halen
         s.clients.lock().unwrap().retain(|_, c| c.last_emit.elapsed() < Duration::from_secs(30 * 60));
     }
@@ -1107,11 +1199,11 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
     // Een pc in WinPE of Windows Setup koppelt de ISO aan als dvd-station
     let mut one = [0u8];
     if c.peek(&mut one)? == 1 && crate::iscsi::is_login(one[0]) {
-        if s.blocked.lock().unwrap().contains(&peer) { return Ok(()); }
+        if is_blocked(s, &peer) || must_wait(s, &peer) { return Ok(()); }
         let ready = |n: usize| match s.items.lock().unwrap().get(n) { Some(Item { st: St::Ready(r), c, .. }) => Some((c.name.clone(), r.path.clone(), r.size)), _ => None };
         return crate::iscsi::serve(&mut c, &|n| ready(n).map(|(_, path, size)| crate::iscsi::Disc { path, size }),
             &|| (0..s.items.lock().unwrap().len()).filter(|n| ready(*n).is_some()).collect(),
-            &mut |n, b| if let Some((name, ..)) = ready(n) { served(s, &peer, n, b, &name, "ISO"); },
+            &mut |n, b| if let Some((name, ..)) = ready(n) { served(s, &peer, n, b, &name, "ISO"); slow_down(s, b); },
             &|n, on| {
                 touch(s, n, if on { 1 } else { -1 });
                 // iPXE koppelt aan, WinPE neemt over en kan opnieuw verbinden: één melding is genoeg
@@ -1119,9 +1211,9 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
                 if let (true, Some((name, ..))) = (first, ready(n)) { s.log(format!("{peer}: {name} stays connected as a drive until that PC restarts")); }
             });
     }
-    if s.blocked.lock().unwrap().contains(&peer) {
+    if is_blocked(s, &peer) {
         // Geblokkeerde pc: alleen een korte uitleg, verder niets
-        let b = "#!ipxe\necho This PC is blocked on the Flashr server.\nsleep 10\nexit 1\n";
+        let b = BLOCKED;
         let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
         return Ok(());
     }
@@ -1150,7 +1242,11 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
         let path = pct_decode(url.split('?').next().unwrap_or("/"));
         let head = method == "HEAD";
         if !safe_rel(&path) { not_found(&mut c)?; return Ok(()); }
-        serve(s, &mut c, &peer, &path, range, head)?;
+        let p = path.trim_start_matches('/');
+        // Nog niet toegelaten: alleen het wachtscherm
+        if let Some(x) = p.strip_prefix("hold/") { send_bytes(&mut c, "text/plain", hold_script(s, &peer, x == "0").as_bytes(), head)?; }
+        else if p != "bg.png" && must_wait(s, &peer) { not_found(&mut c)?; }
+        else { serve(s, &mut c, &peer, &path, range, head)?; }
         if close { return Ok(()); }
     }
 }
@@ -1293,6 +1389,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
                 c.write_all(&buf[..k])?;
                 left -= k as u64;
                 served(s, peer, n, k as u64, &name, inner.as_deref().unwrap_or("ISO"));
+                slow_down(s, k as u64);
             }
         }
         Ok(())
@@ -1306,7 +1403,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             if matches!(&r.boot, Boot::Linux { kernel, initrds, .. } if std::iter::once(kernel).chain(initrds).any(|f| IsoIdx::key(f) == IsoIdx::key(i))));
         if boot { s.log(format!("{peer}: {i} {} ({len} of {total} bytes, HTTP {})", if res.is_ok() { "sent" } else { "broke off halfway" }, if range.is_some() { 206 } else { 200 })); }
     }
-    if res.is_err() { s.ev(serde_json::json!({"ev":"broken","ip":peer,"n":n,"name":name,"file":inner.as_deref().unwrap_or("ISO")})); }
+    if res.is_err() { s.ev(serde_json::json!({"ev":"broken","id":who(s, peer),"ip":peer,"n":n,"name":name,"file":inner.as_deref().unwrap_or("ISO")})); }
     res
 }
 
@@ -1315,15 +1412,16 @@ fn touch(s: &Srv, n: usize, d: i32) {
 }
 
 fn served(s: &Srv, peer: &str, n: usize, add: u64, name: &str, file: &str) {
+    let id = who(s, peer);
     let mut cl = s.clients.lock().unwrap();
-    let e = cl.entry(peer.to_string()).or_insert(Client { n, bytes: 0, last_emit: Instant::now() - Duration::from_secs(5) });
+    let e = cl.entry(id.clone()).or_insert(Client { n, bytes: 0, last_emit: Instant::now() - Duration::from_secs(5) });
     if e.n != n { e.n = n; e.bytes = 0; }
     e.bytes += add;
     if add == 0 || e.last_emit.elapsed() > Duration::from_millis(800) {
         e.last_emit = Instant::now();
         let b = e.bytes;
         drop(cl);
-        s.ev(serde_json::json!({"ev":"client","ip":peer,"n":n,"name":name,"bytes":b,"file":file}));
+        s.ev(serde_json::json!({"ev":"client","id":id,"mac":mac_of(s, peer),"ip":peer,"n":n,"name":name,"bytes":b,"file":file,"step":"load"}));
         if let Some(x) = s.items.lock().unwrap().get_mut(n) { x.last = Instant::now(); }
     }
 }
@@ -1379,8 +1477,8 @@ fn menu(s: &Srv, peer: &str) -> String {
         o += "item --gap\nitem top < Back\nchoose sel || goto top\ngoto ${sel}\n";
     }
     let pin = clean(op.pin.trim());
-    let ask = if pin.is_empty() { String::new() } else { format!("echo Enter the access code (any user name).\nlogin || goto top\niseq ${{password}} {pin} || goto badpin\n") };
-    for i in 0..it.len() { o += &format!(":s{i}\n{ask}chain --replace http://${{srv}}/boot/{i} || goto failed\n"); }
+    let ask = |i: usize| if !needs_code(s, &op, peer, i) { String::new() } else { format!("echo Enter the access code (any user name).\nlogin || goto top\niseq ${{password}} {pin} || goto badpin\n") };
+    for i in 0..it.len() { o += &format!(":s{i}\n{}chain --replace http://${{srv}}/boot/{i} || goto failed\n", ask(i)); }
     o += ":badpin\necho Wrong access code.\nsleep 2\ngoto top\n";
     o += ":failed\necho Starting failed. Press a key to go back to the menu.\nprompt\ngoto top\n";
     o
@@ -1456,7 +1554,7 @@ fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
         let sb = if s.sb.lock().unwrap().contains(peer) { " Secure Boot must be off for this one." } else { "" };
         drop(it);
         s.log(format!("{peer} starts {name} straight from the internet"));
-        seen(s, peer, &name);
+        seen(s, peer, Some(n), &name);
         return format!("#!ipxe\n{clean_up}echo Starting {name} from the internet...\niseq ${{platform}} efi || goto bios\n{RESET}\
 chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.efi || goto failed\ngoto back\n:bios\n{RESET}\
 chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ngoto back\n{}",
@@ -1468,7 +1566,11 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
     match &x.st {
         St::Ready(r) => {
             drop_log(s, format!("{peer} starts {}", x.c.name));
-            s.ev(serde_json::json!({"ev":"boot","ip":peer,"n":n,"name":x.c.name}));
+            let id = who(s, peer);
+            s.clients.lock().unwrap().remove(&id);
+            s.ev(serde_json::json!({"ev":"boot","id":id,"mac":mac_of(s, peer),"ip":peer,"n":n,"name":x.c.name,"total":load_size(r)}));
+            // De keuze voor alleen deze keer is nu gebruikt
+            if s.opts.lock().unwrap().once.remove(&id).is_some_and(|k| { s.used.lock().unwrap().insert(id.clone(), k); true }) { s.ev(serde_json::json!({"ev":"once","id":id})); }
             // Kan de andere pc de ISO zelf aankoppelen, dan niet via iPXE: Windows start dan minuten later
             let own = match &r.boot { Boot::Windows { .. } => true, Boot::WinPe { .. } => r.shell.is_some(), _ => false } && !s.slow.lock().unwrap().contains(&n);
             let disc = if own { String::new() } else { crate::iscsi::hook(&ip, s.cfg.port, n) };
@@ -1497,7 +1599,7 @@ initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boo
             }
         }
         St::Checking => wait(101, "The Flashr server is checking the download...".into()),
-        St::Down(p) => { let p = *p; let step = wait_step(&x.st).unwrap_or(0); drop(it); seen(s, peer, &format!("{name} (server downloading {:.0}%)", p * 100.0)); wait(step, format!("The Flashr server is downloading it: {step}%")) }
+        St::Down(_) => { let step = wait_step(&x.st).unwrap_or(0); drop(it); seen(s, peer, Some(n), &name); wait(step, format!("The Flashr server is downloading it: {step}%")) }
         St::Failed(m) => {
             let m = clean(m);
             x.st = St::Missing;
@@ -1508,15 +1610,15 @@ initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boo
             drop(it);
             s.log(format!("{peer} asks for {}: downloading it first", name));
             s.ev(serde_json::json!({"ev":"need","n":n}));
-            seen(s, peer, &format!("{name} (server downloading 0%)"));
+            seen(s, peer, Some(n), &name);
             wait(0, "The Flashr server is downloading it: 0%".into())
         }
     }
 }
 
 /// Pc meteen tonen in de app (ook als hij nog in het menu zit of op een download wacht).
-fn seen(s: &Srv, peer: &str, name: &str) {
-    s.ev(serde_json::json!({"ev":"client","ip":peer,"n":usize::MAX,"name":name,"bytes":0,"file":""}));
+fn seen(s: &Srv, peer: &str, n: Option<usize>, name: &str) {
+    s.ev(serde_json::json!({"ev":"client","id":who(s, peer),"mac":mac_of(s, peer),"ip":peer,"n":n,"name":name,"bytes":0,"file":"","step":if n.is_some() { "get" } else { "menu" }}));
 }
 
 fn drop_log(s: &Srv, m: String) {
@@ -1531,9 +1633,11 @@ fn drop_log(s: &Srv, m: String) {
 /// --autofree: anders blijft GRUB als los bestand in iPXE staan en plakt die het voor de initrd (kernel panic).
 fn first_script(s: &Srv, peer: &str) -> String {
     let srv = s.srv();
+    if is_blocked(s, peer) { return BLOCKED.into(); }
+    if must_wait(s, peer) && !s.opts.lock().unwrap().paused { return format!("#!ipxe\nchain --replace http://{srv}/hold/0 || exit 1\n"); }
     if let Some(t) = pick_script(s, peer) { return t; }
     if s.opts.lock().unwrap().paused { return PAUSED.into(); }
-    seen(s, peer, "");
+    seen(s, peer, None, "");
     // Secure Boot aan: GRUB is niet ondertekend, dus meteen het tekstmenu.
     if s.sb.lock().unwrap().contains(peer) { return format!("#!ipxe\nchain --replace http://{srv}/menu.ipxe\n"); }
     // Faalde het grafische menu op deze pc (terug bij het begin zonder keuze)? Dan voortaan het tekstmenu.
@@ -1542,7 +1646,7 @@ fn first_script(s: &Srv, peer: &str) -> String {
     let back = s.gtry.lock().unwrap().remove(peer).map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
     let shown = s.gstage.lock().unwrap().get(peer) == Some(&"menu on screen");
     let failed = back && !s.gok.lock().unwrap().contains(peer) && (!shown || !s.gshown.lock().unwrap().insert(peer.to_string()));
-    let style = s.opts.lock().unwrap().styles.get(peer).cloned().unwrap_or_default();
+    let style = { let id = who(s, peer); of_pc(&s.opts.lock().unwrap().styles, &id, peer).cloned().unwrap_or_default() };
     if failed {
         let stage = s.gstage.lock().unwrap().get(peer).copied().unwrap_or("GRUB not started");
         let n = { let mut g = s.gfail.lock().unwrap(); let e = g.entry(peer.to_string()).or_insert(0); *e = e.saturating_add(1); *e };
@@ -1634,9 +1738,39 @@ fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
 
 const PAUSED: &str = "#!ipxe\necho\necho FlashrNet is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
 
-/// Standaardkeuze voor deze pc: eigen vaste keuze, anders die van de server.
+/// Wat de beheerder voor deze pc koos: de volgende start, anders zijn vaste keuze.
+fn chosen(s: &Srv, op: &Opts, peer: &str) -> Option<usize> { let id = who(s, peer); of_pc(&op.once, &id, peer).or_else(|| of_pc(&op.autos, &id, peer)).copied() }
+
+/// Vraagt dit item op deze pc om de toegangscode? Wat de beheerder zelf voor die pc klaarzette start zonder.
+fn needs_code(s: &Srv, op: &Opts, peer: &str, n: usize) -> bool {
+    !op.pin.trim().is_empty() && (op.locks.is_empty() || op.locks.contains(&n)) && chosen(s, op, peer) != Some(n)
+}
+
+/// Hoeveel een pc ongeveer laadt voordat het systeem draait. 0 = onbekend.
+fn load_size(r: &Ready) -> u64 {
+    let one = |p: &str| match &r.boot {
+        #[cfg(target_os = "linux")]
+        Boot::Windows { root, .. } | Boot::WinPe { root: Some(root), .. } => lx::find_ci(root, p).and_then(|f| std::fs::metadata(f).ok()).map(|m| m.len()).unwrap_or(0),
+        #[cfg(not(target_os = "linux"))]
+        Boot::Windows { root, .. } | Boot::WinPe { root: Some(root), .. } => std::fs::metadata(format!("{root}{}", p.replace('/', "\\"))).map(|m| m.len()).unwrap_or(0),
+        _ => r.idx.as_ref().and_then(|i| i.ext(p)).map(|e| e.iter().map(|x| x.1).sum()).unwrap_or(0),
+    };
+    match &r.boot {
+        Boot::Linux { kernel, initrds, args, .. } => {
+            // Deze halen daarna de hele ISO op
+            let iso = args.contains(" url=") || args.contains("root=live:");
+            if !iso && (args.contains("fetch=") || args.contains("archiso_http_srv=") || args.contains("inst.repo=")) { return 0; }
+            one(kernel) + initrds.iter().map(|i| one(i)).sum::<u64>() + if iso { r.size } else { 0 }
+        }
+        Boot::Windows { wim, bcd, sdi, .. } | Boot::WinPe { wim, bcd, sdi, .. } => one(wim) + one(bcd) + one(sdi),
+        Boot::San => 0,
+    }
+}
+
+/// Standaardkeuze voor deze pc: eigen keuze, anders die van de server.
 fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
-    if let Some(n) = s.opts.lock().unwrap().autos.get(peer).copied().filter(|n| *n < len) { return Some((n, 5)); }
+    let op = s.opts.lock().unwrap().clone();
+    if let Some(n) = chosen(s, &op, peer).filter(|n| *n < len) { return Some((n, 5)); }
     s.cfg.default.filter(|d| *d < len).map(|d| (d, s.cfg.timeout))
 }
 
@@ -1749,7 +1883,7 @@ fn grub_menu(s: &Srv, peer: &str, efi: bool) -> String {
             _ => n,
         }
     };
-    let entry = |i: usize, x: &Item, ind: &str| format!("{ind}menuentry \"{}\" --class {} --id pick{i} {{\n{}{ind}}}\n", label(x), icon(x), go(i));
+    let entry = |i: usize, x: &Item, ind: &str| format!("{ind}menuentry \"{}\" --class {} --id pick{i}{} {{\n{}{ind}}}\n", label(x), icon(x), if pin.is_empty() || needs_code(s, &op, peer, i) { "" } else { un }, go(i));
     if !op.banner.trim().is_empty() { o += &format!("menuentry \"{}\" --class flashr-own{un} {{ true }}\n", gq(op.banner.trim())); }
     let def = dt.map(|x| x.0);
     if let Some(d) = def { o += &entry(d, &it[d], ""); }

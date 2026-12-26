@@ -21,6 +21,8 @@ import * as api from "./api";
 import { OpenSet, ReviewSet, ShareSet, useR, useSetDrop } from "./SetDialogs";
 import { parseSet, sameLang, setFromPath, type StickSet } from "./stickset";
 import { Select } from "./Select";
+import { FlashrNetPage } from "./FlashrNet";
+import { NetKeeper, type NbPrefs } from "./net";
 import { StickFit, roomOn, useF } from "./StickFit";
 import { StickFill, StickKey, useParts } from "./StickKey";
 import { keyTexts } from "./stickKeyTexts";
@@ -214,7 +216,8 @@ function MainApp() {
             {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} onSet={() => setSetsOpen(true)} />}
             {page === "backup" && <FilesText lang={lang}><BackupPage /></FilesText>}
             {page === "log" && <LogPage />}
-            {page === "netboot" && catalog && <NetbootPage catalog={catalog} />}
+            <NetKeeper />
+            {page === "netboot" && catalog && <FlashrNetPage catalog={catalog} />}
             {page === "repair" && catalog && <RepairPage catalog={catalog} onNew={() => go("wizard")} />}
             {catalog && (page === "wizard" || build) && <div className="wiz-keep" hidden={page !== "wizard"}><Wizard key={wizKey} preset={preset} catalog={catalog} onExit={() => go("home")} onMore={() => go("catalog")} onStatus={setBuild} /></div>}
             {page === "catalog" && catalog && <CatalogPage catalog={catalog} onNew={() => go("wizard")} onOwn={async () => { setAllSticks(await api.listDisks().catch(() => [])); setDropped([]); }} />}
@@ -1284,7 +1287,7 @@ function SpaceBar({ disk, mine, pending = 0, compact }: { disk: UsbDisk; mine: n
 /* ---------- Flashy, de mascotte: het Flashr-stickje met oogjes, armpjes en beentjes (tekening in flashy3d.ts) ---------- */
 const mascotOn = () => { try { return localStorage.getItem("flashr-mascot") !== "0"; } catch { return true; } };
 export const FY_STILL = import.meta.glob("./assets/flashy/*.webp", { eager: true, import: "default" }) as Record<string, string>;
-function Flashy({ mood = "happy", size = 120 }: { mood?: Mood; size?: number }) {
+export function Flashy({ mood = "happy", size = 120 }: { mood?: Mood; size?: number }) {
   const cv = useRef<HTMLCanvasElement>(null), fy = useRef<FlashyHandle | null>(null);
   const [still, setStill] = useState(false);
   const on = mascotOn();
@@ -1534,7 +1537,7 @@ export function Help({ text }: { text: string }) {
   );
 }
 
-const Header = ({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) => (
+export const Header = ({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) => (
   <div className="header"><div><h2>{title}</h2>{sub && <p className="muted">{sub}</p>}</div>{children}</div>
 );
 const Choice = ({ on, set, title, note }: { on: boolean; set: () => void; title: string; note: string }) => (
@@ -2293,7 +2296,7 @@ const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle): string => ({ ligh
 const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN } as Record<string, string>)[b] ?? bsName(t, b);
 
 /** Uiterlijk van het bootmenu kiezen: de gekozen stijl met voorbeeld, en een venster met alle skins. */
-function LookPicker({ value, set, tiles, disabled }: { value: api.BootStyle; set: (b: api.BootStyle) => void; tiles?: boolean; disabled?: boolean }) {
+export function LookPicker({ value, set, tiles, disabled }: { value: api.BootStyle; set: (b: api.BootStyle) => void; tiles?: boolean; disabled?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -2478,7 +2481,7 @@ export function WinFields({ s, set, busy }: { s: api.WinSettings; set: (p: Parti
 }
 
 /** FlashrNet-pagina: Flashr-sticks instellen als netwerkserver en per stick aan/uit zetten. */
-function NbSticks() {
+export function NbSticks() {
   const t = useT(); const n = t.nb; const gb = useGb();
   const [sticks, setSticks] = useState<UsbDisk[] | null>(null);
   const [st, setSt] = useState<Record<string, api.NetStatus>>({});
@@ -3701,237 +3704,9 @@ function LibraryCard({ catalog }: { catalog: Catalog }) {
 
 
 /* ---------- FlashrNet: deze pc als netwerkserver (zoals een serverpaneel) ---------- */
-type NbPrefs = { nic: string; port: number; whole: boolean; hidden: string[]; def: string | null; timeout: number; macs: string; fw: boolean; disk: string | null; notify: api.NbNotify; win: api.NbWin[];
-  favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles?: Record<string, string>; look?: string; stopAfter: number; winSet?: boolean };
-const NB_DEF: NbPrefs = { nic: "", port: 8080, whole: true, hidden: [], def: null, timeout: 10, macs: "", fw: true, disk: null, notify: { boot: true, dl: true, stuck: true }, win: [],
-  favs: [], pin: "", banner: "", paused: false, autos: {}, stopAfter: 0 };
-const nbMenuOf = (p: NbPrefs): api.NbMenu => ({ favs: p.favs, pin: p.pin, banner: p.banner, paused: p.paused, autos: p.autos, styles: p.styles ?? {}, look: p.look ?? "light" });
-const NB_WIN_LANG: Record<string, string> = { nl: "Dutch", de: "German", fr: "French", es: "Spanish", it: "Italian", en: "English International" };
-const nbPrefs = (): NbPrefs => {
-  let v: NbPrefs; try { v = { ...NB_DEF, ...JSON.parse(localStorage.getItem("flashr-nb") ?? "{}") }; } catch { v = { ...NB_DEF }; }
-  // Windows 10/11 in de taal van de app staan standaard in het menu (ook bij oude instellingen zonder Windows)
-  if (!v.winSet && v.win.length === 0) { const l = NB_WIN_LANG[(localStorage.getItem("flashr-lang") ?? "en").slice(0, 2)] ?? "English International"; v.win = [{ product: "win11", lang: l }, { product: "win10", lang: l }]; }
-  if ((v.look as string) === "navy") v.look = "dark"; // navy bestond tot 0.2.5
-  v.winSet = true;
-  return v;
-};
-function NetbootPage({ catalog }: { catalog: Catalog }) {
-  const t = useT(); const n = t.nb; const gb = useGb();
-  const [pr, setPr] = useState<NbPrefs>(nbPrefs);
-  const set = (p: Partial<NbPrefs>) => setPr((o) => { const v = { ...o, ...p }; try { localStorage.setItem("flashr-nb", JSON.stringify(v)); } catch { /* */ } return v; });
-  const [nics, setNics] = useState<api.NbIface[]>([]);
-  const [offers, setOffers] = useState<api.NbOffer[]>([]);
-  const [sticks, setSticks] = useState<UsbDisk[]>([]);
-  const [st, setSt] = useState<api.NbState | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [q, setQ] = useState("");
-  const [pre, setPre] = useState<number | null>(null);
-  const [platform, setPlatform] = useState("windows");
-  const logRef = useRef<HTMLDivElement>(null);
-  const on = !!st && (st.running || st.starting);
-  const [ptab, setPtab] = useState("over");
-  const [names, setNames] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem("flashr-nb-names") ?? "{}"); } catch { return {}; } });
-  const setName = (ip: string, v: string) => setNames((o) => { const x = { ...o, [ip]: v }; if (!v) delete x[ip]; try { localStorage.setItem("flashr-nb-names", JSON.stringify(x)); } catch { /* */ } return x; });
-  // Snelheid: verschil in verstuurde bytes per seconde (laatste 60 s)
-  const [rate, setRate] = useState<number[]>([]);
-  const lastTot = useRef<number | null>(null);
-  useEffect(() => {
-    if (!st?.running) { lastTot.current = null; return; }
-    const tot = st.clients.reduce((a, c) => a + c.bytes, 0);
-    if (lastTot.current !== null) { const d = Math.max(0, tot - lastTot.current); setRate((r) => [...r.slice(-59), d]); }
-    lastTot.current = tot;
-  }, [st]);
-  // Kabel erin of eruit: de lijst met netwerkkaarten blijft bij zolang de server uit staat
-  useEffect(() => { if (on) return; let live = true; const f = () => api.nbInterfaces().then((l) => { if (live) setNics((o) => JSON.stringify(o) === JSON.stringify(l) ? o : l); }).catch(() => {}); f(); const id = setInterval(f, 4000); return () => { live = false; clearInterval(id); }; }, [on]);
-  useEffect(() => { api.listDisks().then((d) => setSticks(d.filter((x) => x.hasEngine))).catch(() => {}); api.platform().then(setPlatform).catch(() => {}); }, []);
-  const loadOffers = () => api.nbItems(pr.disk, pr.whole, pr.win).then(setOffers);
-  useEffect(() => { loadOffers(); }, [pr.disk, pr.whole, JSON.stringify(pr.win)]);
-  useEffect(() => { let live = true; const f = () => api.nbState().then((s) => live && setSt(s)); f(); const id = setInterval(f, 1000); return () => { live = false; clearInterval(id); }; }, []);
-  useEffect(() => { const el = logRef.current; if (el) el.scrollTop = el.scrollHeight; }, [st?.log.length]);
-  const nic = nics.find((x) => x.name === pr.nic) ?? nics[0];
-  // Beheeropties direct doorgeven aan de draaiende server
-  const menuKey = JSON.stringify(nbMenuOf(pr));
-  useEffect(() => { if (st?.running) api.nbMenu(nbMenuOf(pr)); }, [menuKey, st?.running]);
-  const [logQ, setLogQ] = useState(""); const [logF, setLogF] = useState("all");
-  const shown = offers.filter((o) => !pr.hidden.includes(o.key));
-  const start = async () => {
-    setErr(null);
-    if (!nic) { setErr(n.noNic); return; }
-    try {
-      await api.nbStart({ ip: nic.ip, iface: nic.name, direct: !!nic.direct, port: pr.port, keys: shown.map((o) => o.key), defaultKey: pr.def, timeout: pr.timeout, macs: pr.macs.split(/[\s,;]+/).filter(Boolean), firewall: pr.fw, diskId: pr.disk, whole: pr.whole, offline: offline(), notify: pr.notify, win: pr.win, menu: nbMenuOf(pr), stopAfter: pr.stopAfter });
-    } catch (e) { setErr(String(e)); }
-  };
-  const nicIp = (x: api.NbIface) => x.direct ? n.dNic : x.ip;
-  const addr = st?.running ? `${st.ip}` : nic ? (nic.direct ? n.dIp : nic.ip) : "—";
-  const dhcp = st?.running ? ({ link: [n.dLink, "blue"], wait: [n.dWait, "blue"], on: [n.dOn, "ok"] } as Record<string, [string, string]>)[st.dhcp ?? ""] : undefined;
-  const copy = () => { navigator.clipboard?.writeText(addr).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); };
-  const items = on && st ? st.items : null;
-  const ready = items ? items.filter((i) => ["linux", "try", "windows", "sanboot"].includes(i.status)).length : shown.filter((o) => o.present).length;
-  const downs = items ? items.filter((i) => i.status === "down").length : 0;
-  const status = (i: api.NbItem | null, o?: api.NbOffer) => {
-    const s = i?.status ?? (o?.present ? "ready" : "missing");
-    const map: Record<string, [string, string]> = { linux: [n.stOk, "ok"], windows: [n.stOk, "ok"], ready: [n.stOk, "ok"], try: [n.stTry, "warn"], sanboot: [n.stSan, "warn"], missing: [n.stMissing, "muted"],
-      down: [fill(n.stDown, { p: Math.round((i?.pct ?? 0) * 100) }), "blue"], checking: [n.stCheck, "blue"], failed: [n.stFail, "bad"] };
-    const [label, cls] = map[s] ?? [s, "muted"];
-    return <span className={"nb-chip " + cls}>{label}{i?.temp ? ` · ${n.stTemp}` : ""}</span>;
-  };
-  const needle = q.trim().toLowerCase();
-  const missing = offers.filter((o) => !o.present && !pr.hidden.includes(o.key) && o.source === "catalog");
-  const preload = async () => {
-    setPre(0);
-    try { await api.libraryFetch(missing.map((o) => o.key), (p) => setPre(p), "netboot"); } catch (e) { setErr(String(e)); }
-    setPre(null); loadOffers();
-  };
-  const fmtB = (b: number) => b >= 1_073_741_824 ? gb(b) : `${Math.round(b / 1_048_576)} MB`;
-  const srcName: Record<string, string> = { offline: n.srcOffline, stick: n.srcStick, catalog: n.srcCat, microsoft: "Microsoft" };
-  const total = st?.clients.reduce((a, c) => a + c.bytes, 0) ?? 0;
-  const tabsN: [string, string, string][] = [["over", n.tOver, "gauge"], ["menu", n.menu, "store"], ["pcs", n.tPcs, "users"], ["ctl", n.tCtl, "shield"], ["sticks", n.tSticks, "usb"], ["stats", n.stats, "history"], ["set", n.settings, "wrench"]];
-  const upFor = st?.running && st.since ? Math.max(0, Math.floor(Date.now() / 1000 - st.since)) : 0;
-  const hms = (x: number) => `${Math.floor(x / 3600)}:${String(Math.floor(x / 60) % 60).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
-  return (
-    <div className="page nb-page">
-      <Header title={n.title} sub={n.sub} />
-      <div className="card nb-hero2">
-        <div className="nb-hl">
-          <div className="nb-state">
-            <span className={"nb-dot" + (st?.running ? " on" : on ? " wait" : "")} />
-            <strong>{st?.running ? n.running : on ? n.starting : n.stopped}</strong>
-            {st?.running && <span className="muted small">· {n.up} {hms(upFor)}</span>}
-            {dhcp && <span className={"nb-chip " + dhcp[1]}>{dhcp[0]}</span>}
-            {st?.running && pr.paused && <span className="nb-chip warn">{n.paused}</span>}
-            {st?.running && st.stopAt > 0 && <span className="nb-chip blue">{fill(n.autoAt, { t: new Date(st.stopAt * 1000).toLocaleTimeString(t.locale, { timeStyle: "short" }) })}</span>}
-          </div>
-          <div className="nb-ip">
-            <span className="nb-ipnum">{addr}</span>
-            {(st?.running || !nic?.direct) && <button className="round-btn" title={n.copy} onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>}
-          </div>
-          <span className="muted small">{st?.running ? `${n.port} ${st.port} · ${nic?.name ?? ""}` : nic?.direct ? n.dHow : n.how}</span>
-          <button className={"btn " + (on ? "danger" : "primary") + " nb-go"} onClick={on ? () => api.nbStop() : start} disabled={!!st?.starting}>
-            <Icon name={on ? "close" : "share"} /> {on ? n.stop : n.start}</button>
-        </div>
-        <NetMap st={st} names={names} />
-      </div>
-      {(err || st?.error) && <p className="warn">{err ?? st?.error}</p>}
-      {st?.running && st.fwBlocked && st.requests === 0 && <p className="warn">{fill(n.dFw, { p: ({ Private: n.fwPrivate, Domain: n.fwDomain } as Record<string, string>)[st.fwBlocked] ?? n.fwPublic })}</p>}
-      {st?.running && st.dhcp === "foreign" && <p className="warn">{n.dForeign}</p>}
-      <div className="seg nb-ptabs">{tabsN.map(([k, l, ic]) => <button key={k} className={ptab === k ? "on" : ""} onClick={() => setPtab(k)}><Icon name={ic} /> {l}</button>)}</div>
-      {ptab === "over" && <>
-        <div className="nb-stats nb-stats5">
-          <div><b>{st?.running ? st.clients.filter((c) => c.ago < 120).length : 0}</b><span>{n.pcs}</span></div>
-          <div><b>{ready}/{items ? items.length : shown.length}</b><span>{n.offered} · {n.ready}</span></div>
-          <div><b>{downs}</b><span>{n.dl}</span></div>
-          <div><b>{fmtB(total)}</b><span>{n.served}</span></div>
-          <div><b>{st?.requests ?? 0}</b><span>{n.pxeReq}</span></div>
-        </div>
-        <div className="card nb-speed">
-          <div className="panel-head wide"><strong className="grow">{n.speed}</strong><span className="nb-rate">{fmtB(rate[rate.length - 1] ?? 0)}/s</span></div>
-          <Spark data={rate} />
-        </div>
-        {api.isDemo && st?.running && <DemoPcScreen st={st} pr={pr} catalog={catalog} />}
-        <div className="nb-grid">
-        <div className="card">
-          <div className="panel-head wide"><div className="grow"><strong>{n.notesT}</strong><span className="muted small">{n.notesSub}</span></div></div>
-          {(["boot", "dl", "stuck"] as const).map((k) => (
-            <div key={k} className="nb-row">
-              <span className="grow">{{ boot: n.nBoot, dl: n.nDl, stuck: n.nStuck }[k]}</span>
-              <button className={"switch" + (pr.notify[k] ? " on" : "")} aria-pressed={pr.notify[k]} onClick={() => { const v = { ...pr.notify, [k]: !pr.notify[k] }; set({ notify: v }); api.nbSetNotify(v); }}><span /></button>
-            </div>
-          ))}
-          <div className="nb-notes">
-            {(!st || st.notes.length === 0) ? <span className="muted small">{n.noNotes}</span> : [...st.notes].reverse().slice(0, 6).map((x, i) => (
-              <div key={i} className={"nb-note " + x.kind}><Icon name={x.kind === "stuck" ? "close" : x.kind === "dl" ? "download" : "check"} />
-                <span className="grow">{fill(x.kind === "boot" ? n.noteBoot : x.kind === "dl" ? n.noteDl : n.noteStuck, { ip: x.ip, name: x.name })}</span>
-                <span className="muted small">{new Date(x.at * 1000).toLocaleTimeString(t.locale, { timeStyle: "short" })}</span></div>
-            ))}
-          </div>
-        </div>
-        <div className="card">
-          <div className="panel-head wide"><strong className="grow">{n.log}</strong>
-            <button className="btn ghost small-btn" onClick={() => navigator.clipboard?.writeText((st?.log ?? []).join("\n")).catch(() => {})}><Icon name="copy" /> {n.copyLog}</button></div>
-          <div className="nb-logbar">
-            <input className="lib-search" placeholder={n.logSearch} value={logQ} onChange={(e) => setLogQ(e.target.value)} />
-            <div className="seg mini">{([["all", n.logAll], ["pc", n.logPc], ["err", n.logErr]] as const).map(([k, l]) => <button key={k} className={logF === k ? "on" : ""} onClick={() => setLogF(k)}>{l}</button>)}</div>
-          </div>
-          <div className="nb-log" ref={logRef}>
-            {(() => {
-              const lq = logQ.trim().toLowerCase();
-              const rows = (st?.log ?? []).filter((l) => (!lq || l.toLowerCase().includes(lq)) && (logF === "all" || (logF === "pc" ? /^(PC |\d+\.\d+\.\d+\.\d+)/.test(l) : /fail|stuck|error|could not|blocked|wrong|not /i.test(l))));
-              return rows.length === 0 ? <span className="muted">{n.logEmpty}</span> : rows.slice(-120).map((l, i) => <div key={i} className={/fail|stuck|error|could not/i.test(l) ? "bad" : ""}>{l}</div>);
-            })()}
-          </div>
-        </div>
-        </div>
-        <p className="muted small nb-how">{n.how} {n.needs} {platform === "linux" ? n.linuxPw : ""}</p>
-      </>}
-      {ptab === "menu" && <>
-      <div className="card">
-        <div className="panel-head wide">
-          <div className="grow"><strong>{n.menu}</strong><span className="muted small">{n.menuSub}</span></div>
-          {offers.length > 6 && <input className="lib-search" placeholder={n.search} value={q} onChange={(e) => setQ(e.target.value)} />}
-        </div>
-        <div className="nb-row">
-          <div className="grow"><strong>{n.whole}</strong><span className="muted small">{n.wholeSub}</span></div>
-          <button className={"switch" + (pr.whole ? " on" : "")} disabled={on} onClick={() => set({ whole: !pr.whole })} aria-pressed={pr.whole}><span /></button>
-        </div>
-        <p className="muted small nb-hint">{offline() ? n.tmpOn : n.tmpOff}</p>
-        {offline() && missing.length > 0 && !on && <div className="choice-row">
-          <button className="btn small-btn" disabled={pre !== null} onClick={preload}><Icon name="download" /> {pre !== null ? fill(n.preBusy, { p: Math.round(pre * 100) }) : `${n.pre} (${missing.length})`}</button></div>}
-        <NbCatalog catalog={catalog} offers={offers} live={items} pr={pr} set={set} locked={on} q={needle} winOk={platform === "windows" || platform === "linux"} status={status} fmtB={fmtB} srcName={srcName} />
-      </div>
-      </>}
-      {ptab === "pcs" && <div className="card">
-        <div className="panel-head wide"><div className="grow"><strong>{n.clients}</strong><span className="muted small">{n.pcsSub}</span></div></div>
-        {(!st?.running || st.clients.length === 0) && <div className="empty with-fy"><Flashy mood="think" size={64} /><span className="muted">{n.noClients}</span></div>}
-        {st?.running && st.clients.map((c) => {
-          const blocked = st.blocked.includes(c.ip);
-          return <div key={c.ip} className={"nb-pc" + (blocked ? " blocked" : "")}>
-            <span className="nb-pcicon"><Icon name="monitor" /><span className={"nb-dot sm" + (blocked ? "" : c.ago < 60 ? " on" : "")} /></span>
-            <div className="grow">
-              <input className="nb-nick" placeholder={n.nickPh} value={names[c.ip] ?? ""} onChange={(e) => setName(c.ip, e.target.value)} />
-              <span className="muted small">{c.ip} · {blocked ? n.isBlocked : c.name ? `${c.name}${c.file ? ` · ${c.file}` : ""}` : n.cMenu}</span>
-            </div>
-            <Select className="nb-fixed" title={n.fixedTip} value={pr.autos[c.ip] ?? ""} onChange={(v) => { const a = { ...pr.autos }; if (v) a[c.ip] = v; else delete a[c.ip]; set({ autos: a }); }}>
-              <option value="">{n.fixed}: {n.fixedNone}</option>
-              {st.items.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</Select>
-            <Select className="nb-fixed" title={n.mStyleTip} value={pr.styles?.[c.ip] ?? ""} onChange={(v) => { const a = { ...(pr.styles ?? {}) }; if (v) a[c.ip] = v; else delete a[c.ip]; set({ styles: a }); }}>
-              <option value="">{n.mStyle}: {n.mAuto}</option><option value="gfx">{n.mStyle}: {n.mGfx}</option><option value="text">{n.mStyle}: {n.mText}</option></Select>
-            <span className="small">{fmtB(c.bytes)}</span>
-            <span className="muted small">{c.ago < 60 ? n.cActive : fill(n.cIdle, { m: Math.floor(c.ago / 60) })}</span>
-            <button className={"btn small-btn " + (blocked ? "" : "ghost")} onClick={() => api.nbBlock(c.ip, !blocked)}><Icon name={blocked ? "check" : "lock"} /> {blocked ? n.unblock : n.block}</button>
-          </div>;
-        })}
-      </div>}
-      {ptab === "ctl" && <NbControl st={st} pr={pr} set={set} nic={nic} port={pr.port} fmtB={fmtB} names={names} setNames={(x) => { setNames(x); try { localStorage.setItem("flashr-nb-names", JSON.stringify(x)); } catch { /* */ } }} />}
-      {ptab === "sticks" && <NbSticks />}
-      {ptab === "stats" && <NbStats names={names} />}
-      {ptab === "set" && <>
-      <div className="card">
-        <div className="panel-head wide"><strong className="grow">{n.settings}</strong>{on && <span className="muted small">{n.locked}</span>}</div>
-        <div className="nb-form">
-          <label>{n.nic}<Select value={nic?.name ?? ""} disabled={on} onChange={(v) => set({ nic: v })}>
-            {nics.map((x) => <option key={x.name} value={x.name}>{x.name} · {nicIp(x)}</option>)}</Select></label>
-          <label>{n.port}<input type="number" min={1} max={65535} value={pr.port} disabled={on} onChange={(e) => set({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 8080)) })} /></label>
-          <label>{n.stick}<Select value={pr.disk ?? ""} disabled={on} onChange={(v) => set({ disk: v || null })}>
-            <option value="">{n.none}</option>{sticks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></label>
-          <label>{n.dflt}<Select value={pr.def ? String(pr.timeout) : "x"} disabled={on || !pr.def} onChange={(v) => set({ timeout: Number(v) || 0 })}>
-            {!pr.def && <option value="x">{n.defNone}</option>}
-            {[0, 5, 10, 30, 60].map((s) => <option key={s} value={s}>{s === 0 ? "—" : fill(n.defAfter, { s })}</option>)}</Select></label>
-          <label className="wide">{n.macs}<textarea rows={2} placeholder={n.macsPh} value={pr.macs} disabled={on} onChange={(e) => set({ macs: e.target.value })} /></label>
-          <div className="nb-row wide">
-            <div className="grow"><strong>{n.fw}</strong><span className="muted small">{n.fwSub}</span></div>
-            <button className={"switch" + (pr.fw ? " on" : "")} disabled={on} onClick={() => set({ fw: !pr.fw })} aria-pressed={pr.fw}><span /></button>
-          </div>
-        </div>
-      </div>
-      </>}
-    </div>
-  );
-}
-
 /** Alleen in de demo: het scherm van de andere pc. Precies het echte tegelmenu (zelfde thema als de stick). */
-function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catalog: Catalog }) {
-  const ME = "192.168.1.63";
+export function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catalog: Catalog }) {
+  const ME = api.DEMO_ME;
   const [view, setView] = useState<string[]>([]);
   const [sel, setSel] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
@@ -3972,7 +3747,7 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
   const back = () => { if (ask !== null) { setAsk(null); return; } if (picked !== null) { setPicked(null); setView([]); setSel(startSel); return; } setView((x) => x.slice(0, -1)); setSel(0); };
   useEffect(() => { if (auto < 0 || picked !== null || pr.paused) { setCount(null); return; } setSel(startSel); setCount(5); }, [auto, picked, pr.paused]);
   useEffect(() => { if (count === null) return; if (count <= 0) { go(auto, true); setCount(null); return; } const id = setTimeout(() => setCount((c) => (c === null ? null : c - 1)), 1000); return () => clearTimeout(id); }, [count]);
-  function go(k: number, skipPin = false) { setCount(null); if (pr.pin && !skipPin) { setAsk(k); setCode(""); setBad(false); return; } setAsk(null); setPicked(k); api.nbDemoPick(k); }
+  function go(k: number, skipPin = false) { setCount(null); if (pr.pin && !skipPin && (!pr.locks.length || pr.locks.includes(st.items[k].key))) { setAsk(k); setCode(""); setBad(false); return; } setAsk(null); setPicked(k); api.nbDemoPick(k); }
   const it = picked !== null ? st.items[picked] : null;
   let overlay: React.ReactNode = null;
   if (pr.paused && picked === null) overlay = <><div>FlashrNet is paused by the admin.</div><div className="muted">This PC starts from its own disk in 10 seconds.</div></>;
@@ -3981,7 +3756,7 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
       <input autoFocus type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" onKeyDown={(e) => e.stopPropagation()} /><button className="go">Enter</button></form>
     {bad && <div className="bad">Wrong access code.</div>}<button className="back" onClick={back}>‹ Back</button></>;
   else if (it) {
-    const c2 = st.clients.find((c) => c.ip === ME); const pc = c2 ? Math.min(100, Math.round(c2.bytes / Math.max(1, it.size) * 100)) : 0;
+    const c2 = st.clients.find((c) => c.id === ME); const pc = c2 ? Math.min(100, Math.round(c2.bytes / Math.max(1, it.size) * 100)) : 0;
     overlay = <>
       {it.status === "down" && <><div>The Flashr server is downloading {it.name}: {Math.round(it.pct * 100)}%</div><div className="bar"><i style={{ width: `${it.pct * 100}%` }} /></div><div className="muted">(Ctrl+C = back to the menu)</div></>}
       {it.status === "checking" && <div>The Flashr server is checking {it.name}...</div>}
@@ -3994,7 +3769,7 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
   }
   return (
     <div className="card demo-pc">
-      <div className="panel-head wide"><div className="grow"><strong>Demo · screen of the other PC ({ME})</strong><span className="muted small">The real Flashr boot menu, as that PC gets it over the network. Click, or click in it and use the arrow keys, Enter and Esc.</span></div>
+      <div className="panel-head wide"><div className="grow"><strong>Demo · screen of the other PC (192.168.1.63)</strong><span className="muted small">The real Flashr boot menu, as that PC gets it over the network. Click, or click in it and use the arrow keys, Enter and Esc.</span></div>
         {(view.length > 0 || picked !== null || ask !== null) && <button className="btn ghost small-btn" onClick={back}>‹ Esc</button>}</div>
       <BootScreen kind="net" chip="FlashrNet" entries={entries} sel={Math.min(sel, Math.max(0, entries.length - 1))} onSel={setSel} onEnter={(i) => entries[i]?.go()} onBack={view.length || picked !== null || ask !== null ? back : undefined}
         tip="Arrow keys: choose    Enter: start    Esc: back" countdown={!cur ? count : null} overlay={overlay} />
@@ -4002,77 +3777,8 @@ function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs; catal
   );
 }
 
-/** Beheer: pauze, bericht, toegangscode, automatisch stoppen, servercheck, uitleg en instellingen bewaren. */
-function NbControl(p: { st: api.NbState | null; pr: NbPrefs; set: (x: Partial<NbPrefs>) => void; nic?: api.NbIface; port: number; fmtB: (b: number) => string; names: Record<string, string>; setNames: (x: Record<string, string>) => void }) {
-  const t = useT(); const n = t.nb; const { st, pr, set } = p;
-  const [h, setH] = useState<api.NbHealth | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const check = () => api.nbHealth(p.port).then(setH).catch(() => setH(null));
-  useEffect(() => { check(); }, [p.port, st?.running]);
-  const ready = st?.items.filter((i) => ["linux", "try", "windows", "sanboot"].includes(i.status)).length ?? 0;
-  const failed = st?.items.filter((i) => i.status === "failed").length ?? 0;
-  const ip = st?.running ? st.ip : p.nic?.direct ? "10.42.0.1" : p.nic?.ip ?? "";
-  const checks: [boolean, string][] = [
-    [!!st?.running, st?.running ? n.hRun : n.hRunNo],
-    [!!p.nic, p.nic ? p.nic.direct ? `${p.nic.name}: ${t.nb.dNic}` : fill(n.hNic, { nic: p.nic.name, ip: p.nic.ip }) : t.nb.noNic],
-    [!!h?.portFree, fill(h?.portFree ? n.hPort : n.hPortNo, { p: p.port })],
-    [(h?.free ?? 0) > 10 * 1_073_741_824, fill((h?.free ?? 0) > 10 * 1_073_741_824 ? n.hSpace : n.hSpaceLow, { s: h?.free != null ? p.fmtB(h.free) : "?" })],
-    [pr.fw, pr.fw ? n.hFw : n.hFwNo],
-    [ready > 0, ready > 0 ? fill(n.hItems, { n: ready }) : n.hItemsNo],
-    [(st?.requests ?? 0) > 0, (st?.requests ?? 0) > 0 ? n.hReq : n.hReqNo],
-  ];
-  if (failed) checks.push([false, fill(n.hFail, { n: failed })]);
-  const okN = checks.filter((c) => c[0]).length;
-  const how = fill(n.howText, { ip }) + (pr.pin ? fill(n.howCode, { pin: pr.pin }) : "");
-  const exportCfg = async () => {
-    const data = JSON.stringify({ flashrNetboot: 1, prefs: pr, names: p.names }, null, 2);
-    try { const path = await api.saveReport("flashr-netboot-settings", data); setMsg(fill(t.nb.exported, { p: path })); } catch (e) { setMsg(String(e)); }
-  };
-  const importCfg = (f: File | undefined) => { if (!f) return; f.text().then((x) => {
-    try { const j = JSON.parse(x); if (!j.flashrNetboot || !j.prefs) throw 0; set({ ...NB_DEF, ...j.prefs }); if (j.names) p.setNames(j.names); setMsg(n.impDone); } catch { setMsg(n.impBad); }
-  }); };
-  const stopOpts = [0, 30, 60, 120, 240, 480];
-  return <>
-    <div className="nb-grid">
-      <div className="card">
-        <div className="panel-head wide"><div className="grow"><strong>{n.tCtl}</strong><span className="muted small">{n.ctlSub}</span></div></div>
-        <div className="nb-row"><div className="grow"><strong>{n.pause}</strong><span className="muted small">{n.pauseSub}</span></div>
-          <button className={"switch" + (pr.paused ? " on" : "")} aria-pressed={pr.paused} onClick={() => set({ paused: !pr.paused })}><span /></button></div>
-        <label className="nb-field">{n.banner}<input maxLength={80} placeholder={n.bannerPh} value={pr.banner} onChange={(e) => set({ banner: e.target.value })} /></label>
-        <div className="nb-field">{t.bsTitle}<LookPicker value={(pr.look ?? "light") as api.BootStyle} set={(b) => set({ look: b })} /></div>
-        <label className="nb-field">{n.pinT}<span className="muted small">{n.pinSub}</span><input maxLength={12} placeholder={n.pinPh} value={pr.pin} onChange={(e) => set({ pin: e.target.value.replace(/[^a-zA-Z0-9]/g, "") })} /></label>
-        <label className="nb-field">{n.autoT}<span className="muted small">{n.autoSub}</span>
-          <Select value={pr.stopAfter} onChange={(v) => { const m = Number(v); set({ stopAfter: m }); if (st?.running) api.nbStopAfter(m); }}>
-            {stopOpts.map((m) => <option key={m} value={m}>{m === 0 ? n.autoOff : m < 60 ? fill(n.mins, { m }) : fill(n.hours, { h: m / 60 })}</option>)}</Select>
-          {st?.running && st.stopAt > 0 && <span className="muted small">{fill(n.autoAt, { t: new Date(st.stopAt * 1000).toLocaleTimeString(t.locale, { timeStyle: "short" }) })}</span>}</label>
-      </div>
-      <div className="card">
-        <div className="panel-head wide"><div className="grow"><strong>{n.health}</strong><span className="muted small">{n.healthSub}</span></div>
-          <span className={"nb-score" + (okN === checks.length ? " ok" : okN >= checks.length - 2 ? " mid" : " low")}>{fill(n.score, { n: okN, m: checks.length })}</span></div>
-        <div className="nb-health">{checks.map(([ok, l], i) => <div key={i} className={ok ? "ok" : "warn"}><Icon name={ok ? "check" : "close"} /><span>{l}</span></div>)}</div>
-        <div className="choice-row"><button className="btn ghost small-btn" onClick={check}><Icon name="refresh" /> {n.recheck}</button></div>
-      </div>
-    </div>
-    <div className="nb-grid">
-      <div className="card">
-        <div className="panel-head wide"><div className="grow"><strong>{n.share}</strong><span className="muted small">{n.shareSub}</span></div>
-          <button className="btn small-btn" onClick={() => { navigator.clipboard?.writeText(how).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Icon name={copied ? "check" : "copy"} /> {copied ? n.copied : n.copyHow}</button></div>
-        <pre className="nb-howto">{how}</pre>
-      </div>
-      <div className="card">
-        <div className="panel-head wide"><div className="grow"><strong>{n.backup}</strong><span className="muted small">{n.backupSub}</span></div></div>
-        <div className="choice-row">
-          <button className="btn small-btn" onClick={exportCfg}><Icon name="download" /> {n.exp}</button>
-          <label className="btn small-btn ghost"><Icon name="plus" /> {n.imp}<input type="file" accept=".txt,.json" hidden onChange={(e) => importCfg(e.target.files?.[0])} /></label>
-        </div>
-        {msg && <p className="muted small">{msg}</p>}
-      </div>
-    </div>
-  </>;
-}
 
-function NbStats({ names }: { names: Record<string, string> }) {
+export function NbStats({ names }: { names: Record<string, string> }) {
   const t = useT(); const n = t.nb;
   const [list, setList] = useState<api.NbSession[]>([]);
   const [sure, setSure] = useState(false);
@@ -4089,7 +3795,7 @@ function NbStats({ names }: { names: Record<string, string> }) {
         {list.slice(0, 50).map((x, i) => (
           <div key={i} className="nb-tr">
             <span>{new Date(x.start * 1000).toLocaleString(t.locale, { dateStyle: "short", timeStyle: "short" })}</span>
-            <span title={x.ip}>{names[x.ip] || x.ip}</span><span title={x.name}>{x.name}</span><span>{x.result === "started" ? dur(x.secs) : "—"}</span>
+            <span title={x.ip}>{names[x.id ?? ""] || names[x.ip] || x.ip}</span><span title={x.name}>{x.name}</span><span>{x.result === "started" ? dur(x.secs) : "—"}</span>
             <span><span className={"nb-chip " + (res[x.result]?.[1] ?? "muted")}>{res[x.result]?.[0] ?? x.result}</span></span>
           </div>
         ))}
@@ -4104,7 +3810,7 @@ function NbStats({ names }: { names: Record<string, string> }) {
 }
 
 /* FlashrNet-menu in dezelfde opzet als de catalogus: tabbladen, één tegel per distro, versies en talen in de tegel. */
-function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbItem[] | null; pr: NbPrefs; set: (x: Partial<NbPrefs>) => void; locked: boolean; q: string; winOk: boolean;
+export function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbItem[] | null; pr: NbPrefs; set: (x: Partial<NbPrefs>) => void; locked: boolean; q: string; winOk: boolean;
   status: (i: api.NbItem | null, o?: api.NbOffer) => React.ReactNode; fmtB: (b: number) => string; srcName: Record<string, string> }) {
   const t = useT(); const n = t.nb;
   const [tab, setTab] = useState("all");
@@ -4182,39 +3888,4 @@ function NbCatalog(p: { catalog: Catalog; offers: api.NbOffer[]; live: api.NbIte
   </>;
 }
 
-/** Snelheidsgrafiek (laatste minuut). */
-function Spark({ data }: { data: number[] }) {
-  const w = 600, h = 70; const max = Math.max(1, ...data);
-  const pts = data.map((v, i) => `${(i / 59) * w},${h - 4 - (v / max) * (h - 10)}`).join(" ");
-  return <svg className="nb-spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
-    {[0.33, 0.66].map((f) => <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} />)}
-    {data.length > 1 && <polyline points={pts} />}
-  </svg>;
-}
 
-/** Levende netwerkkaart: de server in het midden, pc's eromheen, puntjes lopen over de lijn als er data gaat. */
-function NetMap({ st, names }: { st: api.NbState | null; names: Record<string, string> }) {
-  const t = useT();
-  const W = 340, H = 170, cx = W / 2, cy = H / 2;
-  const list = st?.running ? st.clients.slice(0, 8) : [];
-  const pos = (i: number, k: number) => { const a = (-Math.PI / 2) + (i / Math.max(1, k)) * Math.PI * 2 + (k === 1 ? Math.PI / 2 : 0); return [cx + Math.cos(a) * 125, cy + Math.sin(a) * 58]; };
-  return <svg className={"nb-map" + (st?.running ? " live" : "")} viewBox={`0 0 ${W} ${H}`}>
-    {st?.running && list.length === 0 && <><circle className="nb-ping" cx={cx} cy={cy} r="30" /><circle className="nb-ping d2" cx={cx} cy={cy} r="30" /></>}
-    {list.map((c, i) => {
-      const [x, y] = pos(i, list.length); const busy = c.ago < 5 && c.file !== ""; const blocked = st!.blocked.includes(c.ip);
-      return <g key={c.ip}>
-        <line className="nb-wire" x1={cx} y1={cy} x2={x} y2={y} />
-        {busy && !blocked && <line className="nb-flow" x1={cx} y1={cy} x2={x} y2={y} />}
-        <g transform={`translate(${x - 17},${y - 14})`} className={"nb-node" + (blocked ? " blocked" : c.ago < 60 ? " on" : "")}>
-          <rect width="34" height="24" rx="5" /><rect x="12" y="25" width="10" height="3" rx="1.5" className="foot" />
-          <text x="17" y="16">{blocked ? "×" : busy ? "↓" : "✓"}</text>
-        </g>
-        <text className="nb-label" x={x} y={y + (y > cy ? 28 : -20)}>{names[c.ip] || c.ip}</text>
-      </g>;
-    })}
-    <g transform={`translate(${cx - 32},${cy - 24})`} className="nb-server">
-      <rect width="64" height="48" rx="14" /><image href={mark} x="17" y="9" width="30" height="30" />
-    </g>
-    {!st?.running && <text className="nb-label" x={cx} y={cy + 40}>{t.nb.stopped}</text>}
-  </svg>;
-}
