@@ -163,10 +163,12 @@ impl Fat<'_> {
     }
 }
 
-/// Bestanden van Ubuntu, ongewijzigd: shim-signed en grub-efi-amd64-signed. Zie THIRD_PARTY.md.
-static SHIM: &[u8] = include_bytes!("../../secureboot/shimx64.efi");
-static GRUB: &[u8] = include_bytes!("../../secureboot/grubx64.efi");
-static MOK: &[u8] = include_bytes!("../../secureboot/mmx64.efi");
+/// Bestanden van Debian, ongewijzigd: shim-signed, grub-efi-amd64-signed en shim-helpers-amd64-signed. Zie THIRD_PARTY.md.
+/// Deze shim is door Microsoft ondertekend met de sleutel van 2011 én die van 2023; nieuwe pc's kennen soms alleen de laatste.
+/// Bovendien kan hij een oudere shim van een ander systeem starten. Met een shim 15.8 vooraan zet die de pc uit.
+pub static SHIM: &[u8] = include_bytes!("../../secureboot/debian/shimx64.efi");
+static GRUB: &[u8] = include_bytes!("../../secureboot/debian/grubx64.efi");
+static MOK: &[u8] = include_bytes!("../../secureboot/debian/mmx64.efi");
 static FIRST: &[u8] = include_bytes!("../../secureboot/first.cfg");
 
 pub fn signed(img: &mut [u8]) -> Result<(), String> { sign(img).ok_or_else(|| "The Flashr engine has an unexpected layout, so the start files for Secure Boot could not be added. Turn Secure Boot support off and try again.".into()) }
@@ -178,7 +180,7 @@ fn sign(img: &mut [u8]) -> Option<()> {
     f.find(Some(boot), REAL)?;
     for n in ["BOOTX64.EFI", "grubx64.efi", "mmx64.efi", "MokManager.efi", "fbx64.efi"] { f.remove(Some(boot), n); }
     f.remove(None, ENROLL);
-    let dir = match f.find(Some(efi), "ubuntu") { Some(e) => e.first, None => f.mkdir(efi, "ubuntu", b"UBUNTU     ")? };
+    let dir = match f.find(Some(efi), "debian") { Some(e) => e.first, None => f.mkdir(efi, "debian", b"DEBIAN     ")? };
     for (to, name, short, data) in [(boot, "BOOTX64.EFI", b"BOOTX64 EFI", SHIM), (boot, "grubx64.efi", b"GRUBX64 EFI", GRUB), (boot, "mmx64.efi", b"MMX64   EFI", MOK), (dir, "grub.cfg", b"GRUB    CFG", FIRST)] {
         while f.create(to, name, short, data).is_none() { f.grow(to).filter(|_| f.slots(Some(to)).len() < 512)?; }
     }

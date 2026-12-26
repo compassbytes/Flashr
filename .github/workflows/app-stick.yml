@@ -12,8 +12,7 @@ on:
     paths: [.github/workflows/app-stick.yml, tools/app_stick.txt]
 
 concurrency:
-  group: app-stick-${{ github.ref }}
-  cancel-in-progress: true
+  group: app-stick-${{ github.run_id }}
 
 permissions:
   contents: read
@@ -78,18 +77,23 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf ntfs-3g mtools imagemagick tesseract-ocr libwebkit2gtk-4.1-0 >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf swtpm ntfs-3g mtools imagemagick tesseract-ocr libwebkit2gtk-4.1-0 >/dev/null
       - name: Make the stick
         run: |
           python3 tools/app_stick.py app/flashr-test $ID | tee out.txt
-          # Not signed by its maker: the app says so, and there is nothing to start
+          # Not signed by its maker: the app says so, and there is nothing to start with Secure Boot
           grep -q '"ready": \[\]' out.txt && echo "SKIP=1" >> "$GITHUB_ENV" || true
+      - name: Keys of a new PC
+        if: contains(matrix.s.modes, 'nieuw23')
+        run: |
+          pip install -q --break-system-packages virt-firmware
+          python3 boot-engine/test/keys2023.py src-tauri/secureboot/debian/shimx64.efi new.fd; echo "VARS23=$PWD/new.fd" >> "$GITHUB_ENV"
       - name: Start it
-        if: env.SKIP != '1'
         run: |
           bad=0
           for m in ${{ matrix.s.modes }}; do
-            echo "=== $m"; n=0; case $m in *@*) n=${m#*@}; m=${m%@*};; esac
+            echo "=== $m"; n=0; export PC=; case $m in *:*) export PC=${m%%:*}; m=${m#*:};; esac; case $m in *@*) n=${m#*@}; m=${m%@*};; esac
+            [ "$SKIP" != 1 ] || [ "${m#*-}" != sb ] || continue
             export INSTALL=; case $m in install-*) export INSTALL=1; esac
             w="$WANT"; t=300; [ -z "$INSTALL" ] || { w="Getting ready|Getting devices|Just a moment|country or region|Hi there"; t=420; }
             k=ret; [ "${m#*-}" = sb ] || k="ret 4s down ret 8s ret"

@@ -20,8 +20,28 @@ if mode != "bios":
     shutil.copy(f"/usr/share/OVMF/OVMF_VARS_4M{ms}.fd", f"{d}/v.fd")
     cmd += ["-global", "driver=cfi.pflash01,property=secure,value=on", "-drive", f"if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M{'.ms' if ms else ''}.fd", "-drive", f"if=pflash,format=raw,file={d}/v.fd"]
     if not ms: cmd = [c for c in cmd if c not in ("-global", "driver=cfi.pflash01,property=secure,value=on")]
+PC = os.environ.get("PC", "")
+def swap(a, b): cmd[cmd.index(a)] = b
+def setv(k, v): cmd[cmd.index(k) + 1] = v
+if PC:
+    # Echte pc's nagebootst. 2008: BIOS, Core 2, 2 GB, USB 2, IDE, klein scherm. 2012: Core i van de derde generatie, 4 GB, USB 2, SATA.
+    # nieuw: 8 GB, NVMe, TPM 2.0, scherm van 2560x1440. nieuw23: ook alleen de Secure Boot-sleutels van 2023
+    if PC in ("2008", "2012"):
+        setv("-m", "2048" if PC == "2008" else "4096"); swap("qemu-xhci", "usb-ehci")
+        if kvm: setv("-cpu", "Penryn" if PC == "2008" else "IvyBridge")
+        if PC == "2008": setv("-machine", "pc"); i = cmd.index("-vga"); cmd[i:i + 2] = ["-vga", "none", "-device", "VGA,vgamem_mb=4"]
+    else:
+        setv("-m", "8192"); setv("-smp", "4"); swap("ide-hd,drive=t,bus=ide.0", "nvme,drive=t,serial=nvme1")
+        i = cmd.index("-vga"); cmd[i:i + 2] = ["-vga", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=2560,yres=1440"]
+        cmd += ["-chardev", f"socket,id=tpm,path={d}/tpm.sock", "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", "tpm-crb,tpmdev=tpm0"]
+        if PC == "nieuw23": shutil.copy(os.environ["VARS23"], f"{d}/v.fd")
+def start(c):
+    if "tpm-crb,tpmdev=tpm0" in c:
+        os.makedirs(f"{d}/tpm", exist_ok=True)
+        subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={d}/tpm", "--ctrl", f"type=unixio,path={d}/tpm.sock", "--terminate"]); time.sleep(1)
+    return subprocess.Popen(c)
 if os.environ.get("INSTALL"): cmd.append("-no-reboot")
-vm = subprocess.Popen(cmd)
+vm = start(cmd)
 time.sleep(2)
 s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m")
 def say(x): s.sendall((x + "\n").encode()); time.sleep(.4)
@@ -41,7 +61,7 @@ def second():
     print("kopieren klaar na", int(time.time() - t0), "s, start van de schijf")
     c2 = [c.replace(",bootindex=0", "") for c in cmd if c != "-no-reboot"]; i = next(k for k, c in enumerate(c2) if c.startswith(f"file={img}")); c2 = c2[:i - 1] + c2[i + 3:]
     if os.path.exists(f"{d}/m"): os.unlink(f"{d}/m")
-    vm = subprocess.Popen(c2); time.sleep(2)
+    vm = start(c2); time.sleep(2)
     s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m"); t0 = time.time()
 t0 = time.time(); text = ""
 menu = r"What do you want|GNU GRUB"
@@ -66,8 +86,15 @@ if os.environ.get("INSTALL"):
                 if re.search("Select location", text): say("sendkey alt-n")
             except OSError: break
     vm.wait(); second()
+# want = "kijk": geen vaste tekst, maar tot het scherm stil blijft; het laatste beeld wordt met het oog bekeken
+last, same = "", 0
 while time.time() - t0 < limit:
     time.sleep(6); text = screen()
+    if re.search(r"keys to select|enter: boot|\[Tab\]|to boot the selected|Automatic boot|automatically in", text, re.I): say("sendkey ret"); continue
+    if want == "kijk":
+        same = same + 1 if text == last else 0; last = text
+        if time.time() - t0 > 130 and same >= 3: out(True, text)
+        continue
     if re.search(want, text, re.I) and not re.search(menu, text):
         print("treffer na", int(time.time() - t0), "s")
         for k in after:
@@ -75,4 +102,4 @@ while time.time() - t0 < limit:
             elif k.endswith("s") and k[:-1].isdigit(): time.sleep(int(k[:-1]))
             else: say(f"sendkey {k}")
         out(True, screen())
-out(False, text)
+out(want == "kijk", text)

@@ -12,10 +12,12 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// Verhoog dit als de startbestanden anders worden; sticks met een ander getal worden dan helemaal opnieuw gevuld.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const STATE: &str = "flashr.json";
 static HELPER: &[u8] = include_bytes!("../secureboot/flashrwin.exe");
-static DEBIAN_SHIM: &[u8] = include_bytes!("../secureboot/shimx64-debian.efi");
+use crate::stick::esp::SHIM as DEBIAN_SHIM;
+/// Ongewijzigd uit Ubuntu 24.04; start alles waarvan de kernel door Canonical is ondertekend.
+static UBUNTU: [(&str, &[u8]); 2] = [("shimx64.efi", include_bytes!("../secureboot/ubuntu/shimx64.efi")), ("grubx64.efi", include_bytes!("../secureboot/ubuntu/grubx64.efi"))];
 static FIND_ISO: &[u8] = include_bytes!("../secureboot/find-iso.sh");
 
 /// Een systeem op de stick, zoals het in het menu hoort te staan.
@@ -31,8 +33,8 @@ struct Made { size: u64, time: u64, start: Start }
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 enum Start {
-    /// `shim`: map met de shim en GRUB van de distributie; None = Ubuntu, dat start direct
-    Linux { initrds: usize, args: String, find: bool, shim: Option<String> },
+    /// `shim`: map met de shim en GRUB van de distributie
+    Linux { initrds: usize, args: String, find: bool, shim: String },
     Windows { build: u32 },
 }
 
@@ -43,7 +45,6 @@ struct State { version: u32, items: BTreeMap<String, Made>, windows: Option<Stri
     full: Vec<String> }
 
 const UNSIGNED: &str = "its maker has not signed it for Secure Boot";
-const OLD_SHIM: &str = "its signed start file is too old to be started from a menu";
 const UNKNOWN: &str = "it cannot start this way yet";
 const FULL: &str = "the start partition is full";
 const NAME: &str = "its file name has spaces or special characters";
@@ -147,7 +148,7 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
     }
 
     // 4. Shims die niemand meer gebruikt weg
-    let used: Vec<&String> = st.items.values().filter_map(|m| match &m.start { Start::Linux { shim: Some(s), .. } => Some(s), _ => None }).collect();
+    let used: Vec<&String> = st.items.values().filter_map(|m| match &m.start { Start::Linux { shim: s, .. } => Some(s), _ => None }).collect();
     for e in std::fs::read_dir(p.join("s")).map_err(text)?.flatten() {
         if !used.iter().any(|u| e.file_name().to_string_lossy() == u.as_str()) { let _ = std::fs::remove_dir_all(e.path()); }
     }
@@ -235,7 +236,7 @@ fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx) -> Result<Star
     let kernel = own.as_ref().map(|o| o.0.clone()).filter(|x| ix.has(x)).or_else(|| first(kernels)).ok_or(Fail::Not(UNKNOWN))?;
     let list = own.map(|o| o.1).filter(|l| !l.is_empty()).or_else(|| first(initrds).map(|x| vec![x])).ok_or(Fail::Not(UNKNOWN))?;
     let signer = signature(file, ix, &kernel).ok_or(Fail::Not(UNSIGNED))?;
-    let shim = if signer == Signer::Ubuntu { None } else { Some(own_shim(p, file, ix)?) };
+    let shim = if signer == Signer::Ubuntu { ubuntu_shim(p)? } else { own_shim(p, file, ix)? };
     let dir = p.join("v").join(k);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
@@ -285,18 +286,21 @@ fn shim_version(b: &[u8]) -> Option<u32> {
     at.filter_map(|i| String::from_utf8_lossy(&b[i..b.len().min(i + 8)]).split('.').next()?.parse().ok()).find(|v| *v > 9)
 }
 
+fn ubuntu_shim(p: &Path) -> Result<String, Fail> {
+    let dir = p.join("s/ubuntu");
+    std::fs::create_dir_all(&dir)?;
+    for (n, d) in UBUNTU { put(&dir.join(n), d)?; }
+    Ok("ubuntu".into())
+}
+
 /// De shim en GRUB van de ISO zelf. Systemen van dezelfde makers delen ze.
 fn own_shim(p: &Path, file: &str, ix: &IsoIdx) -> Result<String, Fail> {
     let get = |n: &str| ix.read_small(file, &format!("EFI/BOOT/{n}"));
     let (Some(mut shim), Some(grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
     let has = |t: &[u8]| shim.windows(t.len()).any(|w| w == t);
     if !has(b"Microsoft Corporation UEFI CA") && !has(b"Microsoft UEFI CA") { return Err(Fail::Not(UNSIGNED)); }
-    // Een shim van vóór versie 16 zet de pc uit ("System is compromised") als er al een andere shim voor hem draaide.
-    // De GRUB van Debian start net zo goed met een nieuwere shim van Debian; voor andere makers is er geen vervanger.
-    if shim_version(&shim).is_none_or(|v| v < 16) {
-        if !grub.windows(25).any(|w| w == b"Debian Secure Boot Signer") { return Err(Fail::Not(OLD_SHIM)); }
-        shim = DEBIAN_SHIM.to_vec();
-    }
+    // Een oude shim van Debian kent alleen de sleutel van 2011. De GRUB van Debian start net zo goed met een nieuwere.
+    if shim_version(&shim).is_none_or(|v| v < 16) && grub.windows(25).any(|w| w == b"Debian Secure Boot Signer") { shim = DEBIAN_SHIM.to_vec(); }
     let name = { use sha2::{Digest, Sha256}; let mut h = Sha256::new(); h.update(&shim); h.update(&grub); hex::encode(&h.finalize()[..6]) };
     let dir = p.join("s").join(&name);
     std::fs::create_dir_all(&dir)?;
@@ -367,14 +371,9 @@ fn menu(p: &Path, ready: &[(&Item, String, &Made)]) -> std::io::Result<()> {
             Start::Linux { initrds, args, find, shim } => {
                 let list: String = (0..*initrds).map(|x| format!(" /v/{k}/initrd{x}")).collect();
                 let run = format!(" linux /v/{k}/vmlinuz {args}\n initrd{list}{}\n", if *find { " /v/find-iso.img" } else { "" });
-                match shim {
-                    None => run,
-                    Some(s) => {
-                        put(&p.join("v").join(format!("{k}.cfg")), format!("set timeout=0\nmenuentry \"{name}\" {{\n{run}}}\n").as_bytes())?;
-                        all += &format!("menuentry \"{name}\" {{\n{run}}}\n");
-                        format!("{choose} chainloader /s/{s}/shimx64.efi\n")
-                    }
-                }
+                put(&p.join("v").join(format!("{k}.cfg")), format!("set timeout=0\nmenuentry \"{name}\" {{\n{run}}}\n").as_bytes())?;
+                all += &format!("menuentry \"{name}\" {{\n{run}}}\n");
+                format!("{choose} chainloader /s/{shim}/shimx64.efi\n")
             }
             Start::Windows { .. } => {
                 put(&p.join("v").join(format!("{k}.win")), format!("{}\r\n{}\r\n{}\r\n", i.name, i.image.replace('/', "\\"), i.answer.clone().unwrap_or_default().replace('/', "\\")).as_bytes())?;
@@ -394,7 +393,7 @@ fn menu(p: &Path, ready: &[(&Item, String, &Made)]) -> std::io::Result<()> {
     put(&p.join("v/all.cfg"), all.as_bytes())?;
     // De GRUB van elke distributie zoekt zijn instellingen in een eigen map
     let stub = format!("{find}load_env -f /v/grubenv pick\nif [ -n \"$pick\" -a -f /v/$pick.cfg ]; then configfile /v/$pick.cfg; else configfile /v/all.cfg; fi\n");
-    for d in ["boot/grub", "boot/grub2", "efi/debian", "efi/fedora", "efi/boot", "efi/kali", "efi/parrot", "efi/opensuse"] {
+    for d in ["boot/grub", "boot/grub2", "efi/ubuntu", "efi/debian", "efi/fedora", "efi/boot", "efi/kali", "efi/parrot", "efi/opensuse"] {
         std::fs::create_dir_all(p.join(d))?;
         put(&p.join(d).join("grub.cfg"), stub.as_bytes())?;
     }
@@ -479,7 +478,7 @@ mod tests {
     #[test]
     fn version_of_a_shim() {
         assert_eq!(shim_version(DEBIAN_SHIM), Some(16));
-        assert_eq!(shim_version(include_bytes!("../secureboot/shimx64.efi")), Some(15));
+        assert_eq!(shim_version(UBUNTU[0].1), Some(15));
         assert_eq!(shim_version(b"no version"), None);
     }
 

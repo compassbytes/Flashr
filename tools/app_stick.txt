@@ -1,34 +1,114 @@
-# name in the catalog ; how to start (sb@2 = two lines down in the menu) ; text that must appear ; keys after that
-#win11 ; install-sb ; x
-#win11 ; install-uefi ; x
-#win11-bios ; install-bios ; x
-#win11-answer ; sb ; Language to install|language settings ; alt-n 4s alt-n 6s beeld alt-n 5s beeld
-#gparted ; sb uefi bios ; keymap|Configuring|Which language
-#clonezilla ; sb uefi bios ; Language do you prefer|Which language
-#ubuntu-server ; sb uefi bios ; Select your language|Welcome! Bienvenue|Willkommen|Use UP, DOWN
-#ubuntu-desktop ; sb uefi ; Choose your language|Welcome to Ubuntu|Install Ubuntu|Accessibility
-#fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
-#fedora-kde ; sb ; Install|Welcome|Not Now|Trash|Home
-#rocky ; sb ; INSTALLATION|WELCOME TO|language would you
-#opensuse-tw ; sb ; Language|License|openSUSE
-#linuxlite ; sb ; Install|Home|Trash|Welcome
-#lmde ; sb ; Install Linux Mint|Computer|Home|Welcome
-#bootrepair ; sb ; Repair|Boot|Install|language
-#mx-xfce ; sb ; MX|Install
-win10 ; install-sb ; x
-win10 ; install-uefi ; x
-win10-bios ; install-bios ; x
+# name in the catalog ; how to start (sb@2 = two lines down in the menu, 2008:bios = on an imitated old PC) ; text that must appear (kijk = look at the picture) ; keys after that
+win11 ; install-sb ; x
+win11 ; nieuw:install-sb ; x
+win11 ; 2012:install-uefi ; x
+win10-bios ; 2008:install-bios ; x
+win10 ; 2012:install-uefi ; x
+win11-answer ; sb ; Language to install|language settings ; alt-n 4s alt-n 6s beeld alt-n 5s beeld
 gparted+clonezilla+ubuntu-server+win11 ; sb@0 sb@1 sb@2 sb@3 ; keymap|Configuring|Language do you prefer|Which language|Select your language|Willkommen|Use UP, DOWN|Language to install|language settings
-mint-cinnamon ; sb uefi bios ; Install Linux Mint|Welcome to Linux Mint|Computer
-zorin-core ; sb uefi ; Try Zorin|Install Zorin|Zorin OS|Trash|Home
-rescuezilla ; sb uefi bios ; Rescuezilla|English
-debian-live-kde ; sb uefi ; Install Debian|Trash|Home|Welcome
-popos-generic ; sb uefi ; Pop|Welcome|Language|Install
-kubuntu ; sb bios ; Kubuntu|Install|Welcome|Language
-hirens ; sb uefi ; Hiren|Recycle|Computer|This PC|Utilities
-bazzite ; sb uefi ; Bazzite|Install|Welcome|Language
-fedora-server ; sb uefi bios ; WELCOME TO|INSTALLATION|language would you
-almalinux ; sb uefi ; WELCOME TO|INSTALLATION|language would you|AlmaLinux
-proxmox-ve ; uefi bios ; Proxmox|EULA|LICENSE
-systemrescue ; uefi bios ; sysrescue|SystemRescue|login
-debian ; uefi bios ; Select a language|Choose the language
+gparted ; 2008:bios 2012:uefi 2012:bios nieuw:sb nieuw:uefi nieuw23:sb ; keymap|Configuring|Which language
+clonezilla ; 2008:bios 2012:uefi nieuw:sb nieuw23:sb ; Language do you prefer|Which language
+mint-xfce ; 2008:bios 2012:uefi nieuw:sb ; Install Linux Mint|Welcome to Linux Mint
+fedora-workstation ; 2012:uefi nieuw:sb nieuw23:sb ; Install Fedora|Welcome to Fedora|Not Now|Not listed
+ubuntu-desktop ; 2012:uefi nieuw:sb ; Choose your language|Welcome to Ubuntu|Install Ubuntu|Accessibility
+debian-live-xfce ; 2008:bios nieuw23:sb ; Install Debian|Trash|Home
+lmde ; nieuw23:sb ; Install Linux Mint
+ubuntu-desktop ; sb uefi bios ; kijk
+kubuntu ; sb uefi bios ; kijk
+xubuntu ; sb uefi bios ; kijk
+lubuntu ; sb uefi bios ; kijk
+ubuntu-budgie ; sb uefi bios ; kijk
+ubuntustudio ; sb uefi bios ; kijk
+ubuntucinnamon ; sb uefi bios ; kijk
+ubuntukylin ; sb uefi bios ; kijk
+edubuntu ; sb uefi bios ; kijk
+ubuntu-mate ; sb uefi bios ; kijk
+fedora-workstation ; sb uefi bios ; kijk
+fedora-kde ; sb uefi bios ; kijk
+fedora-silverblue ; sb uefi bios ; kijk
+fedora-kinoite ; sb uefi bios ; kijk
+fedora-xfce ; sb uefi bios ; kijk
+fedora-cinnamon ; sb uefi bios ; kijk
+fedora-lxqt ; sb uefi bios ; kijk
+fedora-budgie ; sb uefi bios ; kijk
+fedora-cosmic ; sb uefi bios ; kijk
+fedora-mate ; sb uefi bios ; kijk
+fedora-sway ; sb uefi bios ; kijk
+fedora-i3 ; sb uefi bios ; kijk
+mint-cinnamon ; sb uefi bios ; kijk
+mint-xfce ; sb uefi bios ; kijk
+mint-mate ; sb uefi bios ; kijk
+zorin-core ; sb uefi bios ; kijk
+debian ; sb uefi bios ; kijk
+linuxlite ; sb uefi bios ; kijk
+manjaro-kde ; sb uefi bios ; kijk
+manjaro-gnome ; sb uefi bios ; kijk
+manjaro-xfce ; sb uefi bios ; kijk
+arch ; sb uefi bios ; kijk
+opensuse-tw ; sb uefi bios ; kijk
+bazzite ; sb uefi bios ; kijk
+nixos ; sb uefi bios ; kijk
+kali-installer ; sb uefi bios ; kijk
+ubuntu-server ; sb uefi bios ; kijk
+alpine-standard ; sb uefi bios ; kijk
+alpine-extended ; sb uefi bios ; kijk
+fedora-server ; sb uefi bios ; kijk
+proxmox-ve ; sb uefi bios ; kijk
+truenas ; sb uefi bios ; kijk
+zimaos ; sb uefi bios ; kijk
+rocky ; sb uefi bios ; kijk
+almalinux ; sb uefi bios ; kijk
+gparted ; sb uefi bios ; kijk
+clonezilla ; sb uefi bios ; kijk
+rescuezilla ; sb uefi bios ; kijk
+systemrescue ; sb uefi bios ; kijk
+hirens ; sb uefi bios ; kijk
+shredos ; sb uefi bios ; kijk
+netbootxyz ; sb uefi bios ; kijk
+supergrub2 ; sb uefi bios ; kijk
+bootrepair ; sb uefi bios ; kijk
+rescatux ; sb uefi bios ; kijk
+foxclone ; sb uefi bios ; kijk
+grml ; sb uefi bios ; kijk
+hdat2 ; sb uefi bios ; kijk
+mx-xfce ; sb uefi bios ; kijk
+mx-kde ; sb uefi bios ; kijk
+mx-fluxbox ; sb uefi bios ; kijk
+debian-live-gnome ; sb uefi bios ; kijk
+debian-live-kde ; sb uefi bios ; kijk
+debian-live-xfce ; sb uefi bios ; kijk
+debian-live-cinnamon ; sb uefi bios ; kijk
+lmde ; sb uefi bios ; kijk
+endeavouros ; sb uefi bios ; kijk
+opensuse-leap ; sb uefi bios ; kijk
+antix ; sb uefi bios ; kijk
+solus-budgie ; sb uefi bios ; kijk
+solus-gnome ; sb uefi bios ; kijk
+solus-plasma ; sb uefi bios ; kijk
+solus-xfce ; sb uefi bios ; kijk
+bluefin ; sb uefi bios ; kijk
+omarchy ; sb uefi bios ; kijk
+void-xfce ; sb uefi bios ; kijk
+void-base ; sb uefi bios ; kijk
+cachyos ; sb uefi bios ; kijk
+nobara-desktop ; sb uefi bios ; kijk
+nobara-steam-htpc ; sb uefi bios ; kijk
+nobara-steam-handheld ; sb uefi bios ; kijk
+garuda-dr460nized ; sb uefi bios ; kijk
+garuda-xfce ; sb uefi bios ; kijk
+parrot ; sb uefi bios ; kijk
+openmediavault ; sb uefi bios ; kijk
+xcp-ng ; sb uefi bios ; kijk
+opnsense ; sb uefi bios ; kijk
+oracle ; sb uefi bios ; kijk
+freebsd ; sb uefi bios ; kijk
+memtest86plus ; sb uefi bios ; kijk
+ubcd ; sb uefi bios ; kijk
+popos-generic ; sb uefi bios ; kijk
+popos-nvidia ; sb uefi bios ; kijk
+tails ; sb uefi bios ; kijk
+kde-neon ; sb uefi bios ; kijk
+qubes ; sb uefi bios ; kijk
+aurora ; sb uefi bios ; kijk
+aurora-nvidia ; sb uefi bios ; kijk
+haiku ; sb uefi bios ; kijk

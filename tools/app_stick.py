@@ -2,7 +2,7 @@
 """Makes a stick with the code of the app and puts one system from the catalog on it. Linux: stick.img, Windows: stick.vhd (as administrator).
 usage: app_stick.py test-program name-in-catalog
 win11-bios = for an old BIOS, win11-answer = with settings from the app, a+b+c = several systems on one stick"""
-import glob, hashlib, json, os, shutil, subprocess, sys, time, urllib.request
+import bz2, glob, hashlib, json, os, shutil, subprocess, sys, time, urllib.request, zipfile
 APP, ID = os.path.abspath(sys.argv[1]), sys.argv[2]
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAT = json.load(open(HERE + '/src-tauri/catalog.json', encoding='utf-8'))
@@ -12,7 +12,7 @@ FOLDERS = {'Desktop': 'Linux', 'Server & NAS': 'Server', 'Windows': 'Windows', '
 
 def fetch(url, to, sha=''):
     print('download', url, flush=True)
-    subprocess.run(['curl', '-fsSL', '--retry', '4', '--retry-all-errors', '-o', to, url], check=True)
+    subprocess.run(['curl', '-fsSL', '--retry', '4', '--retry-all-errors', '-A', 'curl', '-o', to, url], check=True)
     if sha:
         h = hashlib.file_digest(open(to, 'rb'), 'sha256').hexdigest()
         if h != sha.lower(): raise SystemExit(f'checksum of {to}: {h}, expected {sha}')
@@ -23,6 +23,12 @@ for one in ID.split('+'):
     folder = 'files/' + FOLDERS[item['group']]; os.makedirs(folder, exist_ok=True)
     iso = folder + '/' + item['file']
     fetch({'win11': WIN11, 'win10': WIN10}.get(one[:5], item['url']), iso, item.get('sha256') or '')
+    if item.get('url', '').endswith(('.bz2', '.zip')):
+        os.rename(iso, 'packed')
+        if item['url'].endswith('.bz2'): shutil.copyfileobj(bz2.open('packed'), open(iso, 'wb'))
+        else:
+            z = zipfile.ZipFile('packed'); shutil.copyfileobj(z.open(next(n for n in z.namelist() if n.endswith('.iso'))), open(iso, 'wb'))
+        os.remove('packed')
     size += os.path.getsize(iso)
 if ID in ('win11', 'win11-bios', 'win10', 'win10-bios'): shutil.copy(f"{HERE}/boot-engine/test/{'bios' if ID.endswith('bios') else 'uefi'}/autounattend.xml", 'files/')
 if ID == 'win11-answer':
