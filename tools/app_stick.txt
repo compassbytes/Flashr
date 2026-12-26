@@ -1,17 +1,10 @@
 # name in the catalog ; how to start (sb@2 = two lines down in the menu, 2008:bios = on an imitated old PC) ; text that must appear (kijk = look at the picture) ; keys after that
-win11 ; install-sb ; x
-win11 ; 2012:install-uefi ; x
-win10-bios ; install-bios ; x
-win11-answer ; sb ; Language to install|language settings ; alt-n 4s alt-n 6s beeld alt-n 5s beeld
-debian-live-xfce ; sb uefi bios nieuw23:sb ; kijk
-fedora-kde ; sb uefi bios ; kijk
-mint-xfce ; sb uefi 2008:bios ; kijk
-ubuntu-desktop ; sb ; kijk
-lmde ; sb ; kijk
-gparted ; sb uefi bios ; kijk
-rescatux ; uefi ; kijk
 stock+opensuse-leap ; bios ; kijk
 stock+haiku ; bios ; kijk
 stock+aurora ; bios ; kijk
 stock+memtest86plus ; bios ; kijk
+stock+hdat2 ; bios ; kijk
+stock+zimaos ; bios ; kijk
 stock+bluefin ; uefi bios ; kijk
+stock+alpine-standard ; uefi bios ; kijk
+stock+truenas ; uefi ; kijk

@@ -64,7 +64,7 @@ def second():
     vm = start(c2); time.sleep(2)
     s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/m"); t0 = time.time()
 t0 = time.time(); text = ""
-menu = r"What do you want|GNU GRUB"
+menu = r"What do you want|GNU GRUB|TreeView"
 if os.environ.get("CD"):
     for _ in range(12): say("sendkey ret"); time.sleep(1)
 while not os.environ.get("CD") and not re.search(menu, text):
