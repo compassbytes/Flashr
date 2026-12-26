@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import logo from "./assets/brand/logo-deployer.svg";
 import logoDark from "./assets/brand/logo-deployer-dark.svg";
 import { programLogo, programLogos } from "./logos";
 import { READY, READY_CATS } from "./ready";
 import { NAME, catName, winTexts, type Texts } from "./winTexts";
 import { FY_STILL, Icon, Overlay, WinFields, useT, winErr, winSummary } from "./App";
+import { throwing } from "./throwing";
 import * as api from "./api";
 
 /* Programma's: Flashr bouwt zelf pakketten van gewone installers en draait ze op een nieuwe pc na de installatie van Windows. */
@@ -192,6 +193,13 @@ function Maker({ onClose }: { onClose: () => void }) {
   </div></div></Overlay>;
 }
 
+/** Flashy gooit het programma op de pc. Bij "minder beweging" blijft de stille Flashy staan. */
+function Throw({ cell, children }: { cell: number; children: ReactNode }) {
+  const me = useRef<HTMLDivElement>(null), aim = useRef(cell); aim.current = cell;
+  useEffect(() => { const scene = me.current!.closest<HTMLElement>(".fd-scene")!, t0 = performance.now(); let id = 0; const go = (n: number) => { throwing(scene, Math.max(0, n - t0) / 1000, aim.current); id = requestAnimationFrame(go); }; go(t0); return () => { cancelAnimationFrame(id); const pc = scene.querySelector<HTMLElement>(".fd-pc"); if (pc) pc.style.transform = ""; }; }, []);
+  return <div className="fd-work" ref={me}><i className="fd-throw" style={{ backgroundImage: `url("${FY_STILL["./assets/flashy/throw.webp"]}")` }} /><span className="fd-app">{children}</span><span className="fd-app">{children}</span></div>;
+}
+
 /** Het venster zoals het op de pc staat: Flashy brengt elk programma naar de pc. */
 function Panel({ at, bad, note, copy, reboot }: { at: (i: number) => number; bad: number; note?: string; copy?: string; reboot?: boolean }) {
   const w = useW(); const s = useStore(); const packs = s.list.filter((p) => !p.off);
@@ -203,13 +211,14 @@ function Panel({ at, bad, note, copy, reboot }: { at: (i: number) => number; bad
   const from = Math.max(0, Math.min((over ? (failed ? bad : packs.length) : now < 0 ? 0 : now) - 1, packs.length - 3));
   const cur = packs[now], title = over ? (failed ? w.almost : w.s3w) : copy ? w.packing : cur ? cur.name : w.hello;
   const line = copy ?? (over ? note ?? w.doneNow : cur ? (again && now === bad ? w.retryB : w.busy) : w.helloB);
+  const sad = again > 0 && at(bad) * 4 % 1 < 0.35, busy = (!!cur || !!copy) && !over && !sad;
   return <div className={"fd" + (over ? " over" : "")} role="img" aria-label={`${NAME}: ${title}`}>
     <div className="fd-tab"><img src={logo} alt={NAME} /></div><i className="fd-min" />
     <div className="fd-body">
       <div className="fd-scene">
         <i className="fd-sq a" /><i className="fd-sq b" /><i className="fd-sq c" /><i className="fd-sq d" />
-        <div className="fd-hero"><img alt="" src={FY_STILL[`./assets/flashy/${over ? (failed ? "think" : "cheer") : again && at(bad) * 4 % 1 < 0.35 ? "sad" : now < 0 && !copy ? "wave" : "happy"}.webp`]} /></div>
-        {(cur || copy) && !over && [0, 1, 2].map((k) => <span key={k} className="fd-fly" style={{ animationDelay: `${-k * 0.6}s` }}>{copy ? <Icon name="folder" /> : cur.name[0]}</span>)}
+        <div className={"fd-hero" + (busy ? " busy" : "")}><img alt="" src={FY_STILL[`./assets/flashy/${over ? (failed ? "think" : "cheer") : sad ? "sad" : now < 0 && !copy ? "wave" : "happy"}.webp`]} /></div>
+        {busy && <Throw cell={copy ? -1 : now}>{copy ? <Icon name="folder" /> : programLogo(cur.id) ? <s style={programLogo(cur.id)} /> : cur.name[0]}</Throw>}
         <div className="fd-pc"><div className="fd-screen">{over && !failed ? <Icon name="check" /> : packs.slice(0, 8).map((p, i) => <u key={p.id} className={broke(i) ? "bad" : i < n && at(i) >= 1 ? "in" : ""}>{p.name[0]}</u>)}</div><i /></div>
       </div>
       <div className="fd-text"><b>{title}</b><p>{line}</p></div>
