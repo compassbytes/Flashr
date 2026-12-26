@@ -1,17 +1,34 @@
-# name in the catalog ; how to start ; text that must appear ; keys after that
-win11 ; install-sb ; x
-win11 ; install-uefi ; x
-win11-bios ; install-bios ; x
-win11-answer ; sb ; Language to install|language settings ; alt-n 4s alt-n 6s beeld alt-n 5s beeld
-gparted ; sb uefi bios ; keymap|Configuring|Which language
-clonezilla ; sb uefi bios ; Language do you prefer|Which language
-ubuntu-server ; sb uefi bios ; Select your language|Welcome! Bienvenue|Willkommen|Use UP, DOWN
-ubuntu-desktop ; sb uefi ; Choose your language|Welcome to Ubuntu|Install Ubuntu|Accessibility
-fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
-fedora-kde ; sb ; Install|Welcome|Not Now|Trash|Home
-rocky ; sb ; INSTALLATION|WELCOME TO|language would you
-opensuse-tw ; sb ; Language|License|openSUSE
-linuxlite ; sb ; Install|Home|Trash|Welcome
-lmde ; sb ; Install Linux Mint|Computer|Home|Welcome
-bootrepair ; sb ; Repair|Boot|Install|language
-mx-xfce ; sb ; MX|Install
+# name in the catalog ; how to start (sb@2 = two lines down in the menu) ; text that must appear ; keys after that
+#win11 ; install-sb ; x
+#win11 ; install-uefi ; x
+#win11-bios ; install-bios ; x
+#win11-answer ; sb ; Language to install|language settings ; alt-n 4s alt-n 6s beeld alt-n 5s beeld
+#gparted ; sb uefi bios ; keymap|Configuring|Which language
+#clonezilla ; sb uefi bios ; Language do you prefer|Which language
+#ubuntu-server ; sb uefi bios ; Select your language|Welcome! Bienvenue|Willkommen|Use UP, DOWN
+#ubuntu-desktop ; sb uefi ; Choose your language|Welcome to Ubuntu|Install Ubuntu|Accessibility
+#fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
+#fedora-kde ; sb ; Install|Welcome|Not Now|Trash|Home
+#rocky ; sb ; INSTALLATION|WELCOME TO|language would you
+#opensuse-tw ; sb ; Language|License|openSUSE
+#linuxlite ; sb ; Install|Home|Trash|Welcome
+#lmde ; sb ; Install Linux Mint|Computer|Home|Welcome
+#bootrepair ; sb ; Repair|Boot|Install|language
+#mx-xfce ; sb ; MX|Install
+win10 ; install-sb ; x
+win10 ; install-uefi ; x
+win10-bios ; install-bios ; x
+gparted+clonezilla+ubuntu-server+win11 ; sb@0 sb@1 sb@2 sb@3 ; keymap|Configuring|Language do you prefer|Which language|Select your language|Willkommen|Use UP, DOWN|Language to install|language settings
+mint-cinnamon ; sb uefi bios ; Install Linux Mint|Welcome to Linux Mint|Computer
+zorin-core ; sb uefi ; Try Zorin|Install Zorin|Zorin OS|Trash|Home
+rescuezilla ; sb uefi bios ; Rescuezilla|English
+debian-live-kde ; sb uefi ; Install Debian|Trash|Home|Welcome
+popos-generic ; sb uefi ; Pop|Welcome|Language|Install
+kubuntu ; sb bios ; Kubuntu|Install|Welcome|Language
+hirens ; sb uefi ; Hiren|Recycle|Computer|This PC|Utilities
+bazzite ; sb uefi ; Bazzite|Install|Welcome|Language
+fedora-server ; sb uefi bios ; WELCOME TO|INSTALLATION|language would you
+almalinux ; sb uefi ; WELCOME TO|INSTALLATION|language would you|AlmaLinux
+proxmox-ve ; uefi bios ; Proxmox|EULA|LICENSE
+systemrescue ; uefi bios ; sysrescue|SystemRescue|login
+debian ; uefi bios ; Select a language|Choose the language

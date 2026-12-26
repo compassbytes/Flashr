@@ -89,10 +89,11 @@ jobs:
         run: |
           bad=0
           for m in ${{ matrix.s.modes }}; do
-            echo "=== $m"
+            echo "=== $m"; n=0; case $m in *@*) n=${m#*@}; m=${m%@*};; esac
             export INSTALL=; case $m in install-*) export INSTALL=1; esac
             w="$WANT"; t=300; [ -z "$INSTALL" ] || { w="Getting ready|Getting devices|Just a moment|country or region|Hi there"; t=420; }
             k=ret; [ "${m#*-}" = sb ] || k="ret 4s down ret 8s ret"
+            while [ $n -gt 0 ]; do k="down $k"; n=$((n-1)); done
             python3 -u boot-engine/test/vmtest.py stick.img ${m#*-} "$k" "$w" $t "$KEYS" || bad=1
           done
           exit $bad
