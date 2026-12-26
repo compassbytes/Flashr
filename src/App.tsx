@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./App.css";
 import "./flow.css";
-import { Blocks, FlowShape, Logo3D, StickView, reducedMotion, type Seg } from "./shell";
+import { Blocks, FlowShape, Logo3D, StickView, reducedMotion } from "./shell";
 import logoDark from "./assets/brand/logo-dark.svg";
 import logoLight from "./assets/brand/logo-light.svg";
 import mark from "./assets/brand/mark.svg";
@@ -22,6 +22,8 @@ import { OpenSet, ReviewSet, ShareSet, useR, useSetDrop } from "./SetDialogs";
 import { parseSet, sameLang, setFromPath, type StickSet } from "./stickset";
 import { Select } from "./Select";
 import { StickFit, roomOn, useF } from "./StickFit";
+import { StickFill, StickKey, useParts } from "./StickKey";
+import { keyTexts } from "./stickKeyTexts";
 import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
@@ -376,29 +378,30 @@ const Squiggle = () => (
 
 /* ---------- Start ---------- */
 /** Nette naam voor een eigen of Windows-bestand op de stick. */
-function ownName(f: string): string {
+export function ownName(f: string): string {
   const w = f.match(/win(?:dows)?[ _-]?(1[01])/i) ?? (/CLIENT.*x64FRE/i.test(f) ? [f, /^1\d{4}\./.test(f) ? "10" : "11"] : null);
   if (w) { const lang = f.match(/_(?!Client_)([A-Z][A-Za-z]+)_x64/) ?? f.match(/[_-]([a-z]{2}-[a-z]{2})(?=[_.])/i); return `Windows ${w[1]}${lang ? ` (${lang[1]})` : ""}`; }
   return f.replace(/\.(iso|img|wim|vhdx?|efi)$/i, "").replace(/[_]+/g, " ");
 }
 
-/** Wat er op een stick staat, als gekleurde vakjes voor het venster in de stick. */
-function stickSegs(t: Strings, gb: (b: number) => string, disk: UsbDisk, items: Item[], other = true): Seg[] {
-  const total = disk.sizeBytes || 1, mine = items.reduce((a, i) => a + i.sizeBytes, 0);
-  const segs = items.map((i) => ({ id: i.id, w: Math.max(0.018, i.sizeBytes / total), color: i.color ?? tint(i.id), label: initials(i.name)[0], title: `${i.name} · ${gb(i.sizeBytes)}` }));
-  const rest = disk.freeBytes == null ? 0 : total - disk.freeBytes - mine;
-  if (other && rest / total > 0.01) segs.push({ id: "other", w: rest / total, color: "#6b7587", label: "", title: `${t.spOther} · ${gb(rest)}` });
-  // Nooit breder dan het venster
-  const sum = segs.reduce((a, x) => a + x.w, 0);
-  return sum > 1 ? segs.map((x) => ({ ...x, w: x.w / sum })) : segs;
-}
-/** Grote stick in de kleur van het merk, met de inhoud erin. */
-function BigStick({ disk, items, other }: { disk: UsbDisk; items: Item[]; other?: boolean }) {
-  const t = useT(); const gb = useGb();
-  return <StickView color={brandOf(disk)?.color} segs={stickSegs(t, gb, disk, items, other)} />;
-}
 const UseBar = ({ disk }: { disk: UsbDisk }) => disk.freeBytes == null ? null
   : <span className="use-bar"><i style={{ width: `${Math.min(100, Math.max(1, (1 - disk.freeBytes / (disk.sizeBytes || 1)) * 100))}%` }} /></span>;
+
+/** Op Home, bij de muis op een stick: elke kleur met naam en grootte. */
+function PeekKey({ disk, items }: { disk: UsbDisk; items: Item[] }) {
+  const gb = useGb(), { parts } = useParts(disk, items);
+  return <ul className="sk-chips">{parts.slice(0, 6).map((p) => <li key={p.id}><i style={{ background: p.color }} />{p.name} <b>{gb(p.size)}</b></li>)}</ul>;
+}
+/** Het stickje onder de Catalogus: klik voor de uitleg. */
+function FootStick({ disk, items, catalog, onPick }: { disk: UsbDisk; items: Item[]; catalog: Item[]; onPick: (i: Item) => void }) {
+  const w = keyTexts(useT().locale), [open, setOpen] = useState(false);
+  useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [open]);
+  return <>
+    <button className="sk-open" title={w.see} aria-label={w.see} aria-expanded={open} onClick={() => setOpen(!open)}><StickFill disk={disk} items={items} /></button>
+    <button className="sk-see" onClick={() => setOpen(!open)}>{w.see}</button>
+    {open && <div className="sk-pop" role="dialog" aria-label={w.see}><button className="round-btn" onClick={() => setOpen(false)}><Icon name="close" /></button><StickKey disk={disk} items={items} catalog={catalog} more onPick={(i) => { setOpen(false); onPick(i); }} /></div>}
+  </>;
+}
 
 /** Percentage 0–100, nooit erboven of eronder. */
 const pc = (f: number) => Math.round(Math.min(1, Math.max(0, f || 0)) * 100);
@@ -436,7 +439,8 @@ function Home({ onStart, onCatalog, catalog, onStick, onSet }: { onSet: () => vo
             </div>
           </div>
           <div className="hero-show">{peek && <>
-            <div className="hero-stage"><BigStick key={peek.id} disk={peek} items={catalog?.items.filter((i) => has[peek.id]?.includes(i.id)) ?? []} /></div>
+            <div className="hero-stage"><StickFill key={peek.id} disk={peek} items={catalog?.items.filter((i) => has[peek.id]?.includes(i.id)) ?? []} /></div>
+            <PeekKey key={peek.id + "k"} disk={peek} items={catalog?.items.filter((i) => has[peek.id]?.includes(i.id)) ?? []} />
             <p><b>{peek.name}</b><span className="muted">{peek.freeBytes != null ? fill(t.spFree, { f: gb(peek.freeBytes), t: gb(peek.sizeBytes) }) : gb(peek.sizeBytes)}</span></p>
           </>}</div>
         </div>
@@ -910,7 +914,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
       </div>
       <aside className="wiz-side">
         <h3>{many ? fill(t.multiCount, { n: multi.length }) : disk?.name ?? t.rStick}</h3>
-        {smallest ? <BigStick disk={{ ...smallest, freeBytes: mode === "fresh" ? smallest.sizeBytes : smallest.freeBytes }} items={chosen} /> : <StickView />}
+        {smallest ? <StickFill own={false} disk={{ ...smallest, freeBytes: mode === "fresh" ? smallest.sizeBytes : smallest.freeBytes }} items={chosen} /> : <StickView />}
         {smallest && <strong className={"wiz-free" + (fits ? "" : " warn")}>{fits ? fill(t.cmpFree, { g: gb(Math.max(0, wizRoom - totalBytes)) }) : `–${gb(totalBytes - wizRoom)}`}</strong>}
         {(chosen.length > 0 || custom.length > 0) && <span className="muted">{fill(t.wzAdded, { n: chosen.length + custom.length, g: gb(totalBytes) })}</span>}
         {!fits && <p className="warn small">{t.tooBig}</p>}
@@ -1971,7 +1975,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
         const need = pending.reduce((a, i) => a + i.sizeBytes, 0);
         return <div className={"store-foot" + (picks.length ? " has-fit" : "")}>
           {picks.length > 0 && <StickFit disk={st} others={sticks?.filter((x) => x.id !== target) ?? []} picks={picks} pending={pending} onDrop={toggle} onClear={() => setPicked([])} onStick={choose} onGo={place} />}
-          {st && !isLib && <BigStick disk={st} items={catalog.items.filter((i) => installed.has(i.id) || pending.includes(i))} />}
+          {st && !isLib && <FootStick key={st.id} disk={{ ...st, freeBytes: st.freeBytes == null ? st.freeBytes : Math.max(0, st.freeBytes - need) }} items={catalog.items.filter((i) => installed.has(i.id) || pending.includes(i))} catalog={catalog.items} onPick={(i) => { setQ(i.name); setCat("all"); }} />}
           <div className="grow"><strong>{isLib ? t.libChip : mustPick ? t.pickStick : st?.name}</strong><span className="muted small">{isLib ? libDir : st?.freeBytes != null ? fill(t.spFree, { f: gb(Math.max(0, st.freeBytes - need)), t: gb(st.sizeBytes) }) : ""}</span></div>
           <span className="muted small">{t.installOn}</span>
           <div className="seg">
@@ -2706,7 +2710,7 @@ function StickProfile({ disk: given, all, catalog, onClose, onChanged, startTab 
         <aside className="profile" onClick={(e) => e.stopPropagation()}>
           <button className="round-btn sheet-x" onClick={onClose}><Icon name="close" /></button>
           <div className="profile-head">
-            <div className="pf-stick"><BigStick disk={disk} items={catalog.items.filter((i) => items.includes(i.id))} /></div>
+            {tab !== "info" && <div className="pf-stick"><StickFill disk={disk} items={catalog.items.filter((i) => items.includes(i.id))} /></div>}
             <div className="grow">
               <h2>{disk.name}</h2>
               <div className="chip-row">
@@ -2716,7 +2720,7 @@ function StickProfile({ disk: given, all, catalog, onClose, onChanged, startTab 
                 {!wiped && <><NetReadyChip disk={disk} />
                 <BackupReadyChip disk={disk} /></>}
               </div>
-              {disk.freeBytes != null && <><UseBar disk={disk} /><span className="muted small">{fill(t.spFree, { f: gb(disk.freeBytes), t: gb(disk.sizeBytes) })}</span></>}
+              {tab !== "info" && disk.freeBytes != null && <><UseBar disk={disk} /><span className="muted small">{fill(t.spFree, { f: gb(disk.freeBytes), t: gb(disk.sizeBytes) })}</span></>}
             </div>
           </div>
           <div className="seg">
@@ -2728,6 +2732,7 @@ function StickProfile({ disk: given, all, catalog, onClose, onChanged, startTab 
             {tab !== "health" && <HealthWarn disk={disk} onCheck={() => setTab("health")} />}
             {tab === "health" && <HealthWarn disk={disk} />}
             {tab === "info" && <>
+              <StickKey disk={disk} items={catalog.items.filter((i) => items.includes(i.id))} catalog={catalog.items} more={disk.hasEngine} />
               <div className="facts two">
                 <div><span className="muted small">{t.brand}</span><strong>{b?.name ?? disk.vendor ?? unknown}</strong></div>
                 <div><span className="muted small">{t.model}</span><strong>{disk.model ?? unknown}</strong></div>

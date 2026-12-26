@@ -218,6 +218,11 @@ export async function winLanguages(product: string): Promise<WinLangs> {
   return invoke("win_languages", { product });
 }
 /** Downloadt de Windows-ISO van Microsoft naar de cache; geeft het pad terug. */
+/** Grootte van elk eigen bestand op de stick. */
+export async function ownSizes(diskId: string): Promise<Record<string, number>> {
+  if (isDemo) return Object.fromEntries((await ownFiles(diskId)).map((f) => [f, 7_800_000_000]));
+  return invoke("own_sizes", { diskId });
+}
 const demoWinIso: Record<string, string[]> = {};
 export async function ownFiles(diskId: string): Promise<string[]> {
   if (isDemo) return [...(diskId === "3" && !demoWiped.has("3") ? ["Windows11_Client_x64_nl-nl_26300.9457.iso"] : []), ...(demoWinIso[diskId] ?? [])];
