@@ -1,0 +1,39 @@
+{
+  "productName": "Flashr test",
+  "identifier": "com.compassbytes.flashr.trial",
+  "app": {
+    "windows": [
+      {
+        "title": "Flashr test",
+        "width": 1208,
+        "height": 788,
+        "center": true,
+        "theme": "Light",
+        "decorations": false,
+        "shadow": false,
+        "transparent": true,
+        "resizable": true,
+        "maximizable": true,
+        "minWidth": 1068,
+        "minHeight": 728,
+        "label": "main",
+        "visible": false
+      },
+      {
+        "label": "splash",
+        "title": "Flashr test",
+        "url": "index.html#splash",
+        "width": 660,
+        "height": 240,
+        "center": true,
+        "decorations": false,
+        "shadow": false,
+        "transparent": true,
+        "resizable": false,
+        "skipTaskbar": false,
+        "alwaysOnTop": true,
+        "theme": "Light"
+      }
+    ]
+  }
+}

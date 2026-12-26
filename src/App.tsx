@@ -1,4 +1,5 @@
 import { logoOf } from "./logos";
+import { isWinIso, winLang, winNumber } from "./winName";
 import { BootScreen, bootIcon, type BootEntry } from "./BootScreen";
 import { addFlashy, type FlashyHandle, type Mood } from "./flashy3d";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -382,8 +383,8 @@ const Squiggle = () => (
 /* ---------- Start ---------- */
 /** Nette naam voor een eigen of Windows-bestand op de stick. */
 export function ownName(f: string): string {
-  const w = f.match(/win(?:dows)?[ _-]?(1[01])/i) ?? (/CLIENT.*x64FRE/i.test(f) ? [f, /^1\d{4}\./.test(f) ? "10" : "11"] : null);
-  if (w) { const lang = f.match(/_(?!Client_)([A-Z][A-Za-z]+)_x64/) ?? f.match(/[_-]([a-z]{2}-[a-z]{2})(?=[_.])/i); return `Windows ${w[1]}${lang ? ` (${lang[1]})` : ""}`; }
+  const w = winNumber(f) ?? (/CLIENT.*x64FRE/i.test(f) ? (/^1\d{4}\./.test(f) ? "10" : "11") : null);
+  if (w) { const lang = winLang(f); return `Windows ${w}${lang ? ` (${lang})` : ""}`; }
   return f.replace(/\.(iso|img|wim|vhdx?|efi)$/i, "").replace(/[_]+/g, " ");
 }
 
@@ -520,6 +521,10 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
   const [reserve, setReserve] = useState(0);
   const [gpt, setGpt] = useState(false);
   const [secureBoot, setSecureBoot] = useState(true);
+  // Een schone stick met Secure Boot is altijd GPT met NTFS (of FAT32) en een verborgen deel met startbestanden
+  const signed = mode === "fresh" && secureBoot;
+  const useFs = signed && fs === "exfat" ? "ntfs" : fs;
+  const useGpt = signed || gpt;
   const [bootStyle, setBootStyle] = useState<api.BootStyle>(preset?.look ?? "light");
   const [dnOpen, setDnOpen] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
@@ -579,7 +584,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;
   const smallest = targets.length ? targets.reduce((m, d) => (d.sizeBytes < m.sizeBytes ? d : m)) : disk;
-  const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes * 0.97 - reserve * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
+  const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes * 0.97 - (reserve + (signed ? api.startMb(smallest.sizeBytes) : 0)) * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
   const fits = !smallest || totalBytes <= wizRoom;
   // FAT32 kan geen bestanden van 4 GB of groter bevatten
   const stickFs = mode === "update" ? (disk?.filesystem ?? "").toLowerCase() : fs;
@@ -630,7 +635,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
       try {
         // Windows haalt de app zelf op tijdens de downloadstap, in de volgorde van het stappenplan
         await api.startBuild(
-          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
+          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt: useGpt, secureBoot, filesystem: useFs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
           (p) => { setProgress((old) => ({ ...old, [p.step]: p })); track(p); },
         );
         api.addLog({ stick: disk.name, action: mode === "update" ? "add" : "make", detail, bytes: totalBytes });
@@ -659,7 +664,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
       setCopies((c) => ({ ...c, [d.id]: { p: 0, state: "running", msg: t.sWaiting } }));
       delete meter.current[d.id];
       await api.startBuild(
-        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
+        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt: useGpt, secureBoot, filesystem: useFs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
         (p) => {
           if (d.id === targets[0].id) setProgress((old) => ({ ...old, [p.step]: p }));
           // Bytes op de stick: catalogus-downloads, daarna eigen bestanden en Windows
@@ -763,18 +768,18 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
                 <div className="opt-group">
                   <span>{t.fsTitle} <Help text={t.hFs} /></span>
                   <div className="choice-row">
-                    <Choice on={fs === "exfat"} set={() => setFs("exfat")} title="exFAT" note={t.fsExfat} />
-                    <Choice on={fs === "ntfs"} set={() => setFs("ntfs")} title="NTFS" note={t.fsNtfs} />
+                    {!signed && <Choice on={fs === "exfat"} set={() => setFs("exfat")} title="exFAT" note={t.fsExfat} />}
+                    <Choice on={useFs === "ntfs"} set={() => setFs("ntfs")} title="NTFS" note={t.fsNtfs} />
                     <Choice on={fs === "fat32"} set={() => setFs("fat32")} title="FAT32" note={t.fsFat} />
                   </div>
                 </div>
-                <div className="opt-group">
+                {!signed && <div className="opt-group">
                   <span>{t.ptTitle} <Help text={t.hPt} /></span>
                   <div className="choice-row">
                     <Choice on={!gpt} set={() => setGpt(false)} title="MBR" note={t.ptMbr} />
                     <Choice on={gpt} set={() => setGpt(true)} title="GPT" note={t.ptGpt} />
                   </div>
-                </div>
+                </div>}
                 <div className="opt-group">
                   <span>{t.bsTitle}</span>
                   <LookPicker value={bootStyle} set={setBootStyle} tiles />
@@ -822,7 +827,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
             <Header title={t.revTitle} sub={t.revSub} />
             <div className="card review">
               <Row k={many ? fill(t.multiCount, { n: multi.length }) : t.rStick} v={many ? multi.map((d) => d.name).join(", ") : `${disk.name} (${gb(disk.sizeBytes)})`} />
-              <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${fs.toUpperCase()} · ${gpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
+              <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${useFs.toUpperCase()} · ${useGpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
               <Row k={t.rDownloads} v={chosen.length ? chosen.map((i) => i.name).join(", ") : t.none} />
               <Row k={t.rOwn} v={custom.length ? custom.map(baseName).join(", ") : t.none} />
               {deploy && <Row k={wText.nav} v={[winSummary(t, api.winTrim(winSet)), ...winApps.filter((p) => !p.off).map((p) => p.name)].filter(Boolean).join(" · ")} />}
@@ -863,7 +868,10 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
                   <div><b>2</b><span>{many ? t.rdyT2N : t.rdyT2}</span></div>
                   <div><b>3</b><span>{many ? t.rdyT3N : t.rdyT3}</span></div>
                 </div>
-                {secureBoot && <p className="muted small ready-sb">{t.rdySb}</p>}
+                {progress.unsigned && <p className="muted small ready-sb">{fill(t.sbOff, { n: progress.unsigned.message })}</p>}
+                {progress.sbfull && <p className="muted small ready-sb">{fill(t.sbFull, { n: progress.sbfull.message })}</p>}
+                {progress.sbbad && <p className="muted small ready-sb">{fill(t.sbBad, { n: progress.sbbad.message })}</p>}
+                {secureBoot && mode === "keep" && <p className="muted small ready-sb">{t.rdySb}</p>}
                 <button className="btn ghost small donate-again" onClick={() => setDnOpen(true)}><Icon name="gift" /> {t.donate}</button>
                 {dnOpen && <DonatePopup onClose={() => setDnOpen(false)} />}
               </div>
@@ -917,7 +925,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
       </div>
       <aside className="wiz-side">
         <h3>{many ? fill(t.multiCount, { n: multi.length }) : disk?.name ?? t.rStick}</h3>
-        {smallest ? <StickFill own={false} disk={{ ...smallest, freeBytes: mode === "fresh" ? smallest.sizeBytes : smallest.freeBytes }} items={chosen} /> : <StickView />}
+        {smallest ? <StickFill own={false} disk={{ ...smallest, freeBytes: Math.max(0, wizRoom - totalBytes) }} items={chosen} /> : <StickView />}
         {smallest && <strong className={"wiz-free" + (fits ? "" : " warn")}>{fits ? fill(t.cmpFree, { g: gb(Math.max(0, wizRoom - totalBytes)) }) : `–${gb(totalBytes - wizRoom)}`}</strong>}
         {(chosen.length > 0 || custom.length > 0) && <span className="muted">{fill(t.wzAdded, { n: chosen.length + custom.length, g: gb(totalBytes) })}</span>}
         {!fits && <p className="warn small">{t.tooBig}</p>}
@@ -2692,9 +2700,13 @@ function StickProfile({ disk: given, all, catalog, onClose, onChanged, startTab 
   const x = (name: string, run: () => Promise<void>, check: () => Promise<boolean>, item?: Item, size?: number) =>
     <button className="round-btn sp-x" title={t.removeIt} onClick={() => setDel({ name, item, size, run, check })}><Icon name="close" /></button>;
   // Windows-ISO's horen bij Windows, niet bij de eigen bestanden
-  const isWin = (f: string) => ownName(f).startsWith("Windows ") || /^win.*\.iso$/i.test(baseName(f));
-  const ownRow = (f: string) => <div key={f} className="sp-row"><span className="sp-ic"><Icon name={isWin(f) ? "windows" : "disk"} /></span><div className="grow"><strong>{ownName(f)}</strong><span className="muted small">{f}</span></div>
-    {x(ownName(f), () => api.removeOwn(disk.id, f), async () => !(await api.ownFiles(disk.id)).includes(f))}</div>;
+  const isWin = (f: string) => ownName(f).startsWith("Windows ") || /^win.*\.iso$/i.test(f);
+  const mine = own.filter((f) => !isWin(f));
+  const ownRow = (f: string) => {
+    const it = isWin(f) ? catalog.items.find((i) => i.id === `win${winNumber(f)}`) : undefined;
+    return <div key={f} className="sp-row">{it ? <AppIcon item={it} size={34} /> : <span className="sp-ic"><Icon name={isWin(f) ? "windows" : "disk"} /></span>}<div className="grow"><strong>{ownName(f)}</strong><span className="muted small">{f}</span></div>
+      {x(ownName(f), () => api.removeOwn(disk.id, f), async () => !(await api.ownFiles(disk.id)).includes(f))}</div>;
+  };
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (!disk.hasEngine) return;
@@ -2761,16 +2773,15 @@ function StickProfile({ disk: given, all, catalog, onClose, onChanged, startTab 
                 {outdated.map((o) => { const it = catalog.items.find((i) => i.id === o.id); return <div key={o.id} className="sp-row old">{it ? <AppIcon item={it} size={34} /> : <Icon name="refresh" />}<div className="grow"><strong>{it?.name}</strong><span className="muted small">{o.oldVersion} → {newVer(t, o)}</span></div></div>; })}</div>}
               {([["Windows", t.pfWin], ["Linux", "Linux"], ["Server & NAS", "Server & NAS"], ["Tools", t.pfTools]] as const).map(([g, label]) => {
                 const list = catalog.items.filter((i) => items.includes(i.id) && !i.manual && (g === "Linux" ? !["Windows", "Server & NAS", "Tools"].includes(i.group) : i.group === g));
-                const isos = g === "Windows" ? own.filter(isWin) : [];
-                if (!list.length && !isos.length) return null;
-                return <div key={g} className="sp-group"><h3>{label} <em>{list.length + isos.length}</em></h3>
-                  {isos.map(ownRow)}
+                const win = g === "Windows" ? own.filter(isWin) : [];
+                if (!list.length && !win.length) return null;
+                return <div key={g} className="sp-group"><h3>{label} <em>{list.length + win.length}</em></h3>
                   {list.map((i) => <div key={i.id} className="sp-row"><AppIcon item={i} size={34} /><div className="grow"><strong>{i.name}</strong><span className="muted small">{i.version}{i.sizeBytes ? ` · ${gb(i.sizeBytes)}` : ""}</span></div>
                     {x(`${i.name} ${i.version}`, () => api.removeItem(disk.id, i.id), async () => !(await api.installedItems(disk.id)).includes(i.id), i, i.sizeBytes)}</div>)}
+                  {win.map(ownRow)}
                 </div>;
               })}
-              {own.some((f) => !isWin(f)) && <div className="sp-group"><h3>{t.pfOwn} <em>{own.filter((f) => !isWin(f)).length}</em></h3>
-                {own.filter((f) => !isWin(f)).map(ownRow)}</div>}
+              {mine.length > 0 && <div className="sp-group"><h3>{t.pfOwn} <em>{mine.length}</em></h3>{mine.map(ownRow)}</div>}
               {items.length === 0 && own.length === 0 && <div className="empty with-fy"><Flashy mood="think" size={64} /><span className="muted">{t.pfEmpty}</span></div>}
             </>}
             {tab === "health" && <HealthCheck disk={disk} />}
@@ -3113,11 +3124,10 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
   const [saved, setSaved] = useState<api.LibraryFile[]>([]);
   useEffect(() => { api.libraryList().then((l) => { const f = l.filter((x) => x.id === item.id); setSaved(f); if (lib) setOwn(f.map((x) => x.file)); }).catch(() => {}); }, [item.id, lib]);
   useEffect(() => { if (target && !lib) api.ownFiles(target).then(setOwn).catch(() => setOwn([])); }, [target]);
-  // Microsoft-namen zijn bv. Win11_25H2_Dutch_x64.iso: zelfde versie + taal staat er al op?
+  // Zelfde versie + taal staat er al op?
   const onStick = (language: string) => {
-    const pre = item.id === "win11" ? "win11_" : "win10_";
-    const lang = "_" + language.replace(/\s+/g, "").toLowerCase() + "_";
-    return own.some((f) => { const l = f.toLowerCase(); return l.startsWith(pre) && l.includes(lang); });
+    const flat = (x: string) => x.replace(/[^a-z]/gi, "").toLowerCase();
+    return own.some((f) => isWinIso(f) && winNumber(f) === item.id.slice(3) && flat(winLang(f) ?? "") === flat(language));
   };
   const queued = queuedIds().has(item.id) || (catJob?.state === "busy" && catJob.ids.includes(item.id));
   useEffect(() => {

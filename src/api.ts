@@ -25,6 +25,8 @@ export type BuildRequest = {
   /** Naam van de taak, voor de knop Annuleren. */
   job: Job;
 };
+/** Grootte van het verborgen deel met startbestanden, zoals start_mb in stick/mod.rs. */
+export const startMb = (bytes: number) => Math.min(4096, Math.max(1024, Math.ceil(Math.floor(bytes / 16 / 1024 ** 2) / 256) * 256));
 export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files" | "backup";
 
 export const isDemo = !("__TAURI_INTERNALS__" in window);
@@ -264,7 +266,7 @@ async function demoBuild(req: BuildRequest, on: (p: Progress) => void) {
     on({ step, state: "done", progress: 1, message: msg });
   };
   if (req.mode !== "update") {
-    await run("engine", "Flashr-motor ophalen", 1200);
+    await run("engine", "Flashr Core ophalen", 1200);
     await run("prepare", req.mode === "keep" ? "Flashr installeren zonder te wissen" : "Stick wissen en indelen", 2000);
   } else {
     on({ step: "engine", state: "skipped", progress: 1, message: "Bestaande stick wordt aangevuld" });

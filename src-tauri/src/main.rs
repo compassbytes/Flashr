@@ -6,6 +6,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--netserver") {
         std::process::exit(flashr_app_lib::netserver_main());
     }
+    // Stick inrichten als beheerder (Linux, via pkexec)
+    if std::env::args().nth(1).as_deref() == Some("--stick") {
+        std::process::exit(flashr_app_lib::stick_main());
+    }
     #[cfg(windows)]
     webview2::ensure();
     flashr_app_lib::run()

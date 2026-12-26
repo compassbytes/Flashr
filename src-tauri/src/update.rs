@@ -148,6 +148,7 @@ fn newer(a: &str, b: &str) -> bool {
 
 /// Geen nieuwere versie = Ok(None). Een nieuwere versie telt alleen met een kloppende handtekening.
 async fn check_app() -> Result<Option<UpdateInfo>, NoUpdate> {
+    if crate::portable::TRIAL { return Ok(None); }
     let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(8)).build().map_err(|_| NoUpdate::NoAnswer)?;
     let text = fetch(&client, VERSION_URL).await?.ok_or(NoUpdate::NoAnswer)?;
     let Some(info) = parse_version(&text, env!("CARGO_PKG_VERSION")).map_err(|_| NoUpdate::NoAnswer)? else { return Ok(None) };

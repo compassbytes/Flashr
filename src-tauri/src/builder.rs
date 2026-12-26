@@ -62,6 +62,9 @@ impl Look {
         Ok(out.into_inner())
     }
 
+    /// Verandert mee met het uiterlijk.
+    pub fn sum(&self) -> String { format!("{THEME_VERSION}{:?}", self.skin.map(|d| d.path()).unwrap_or(Path::new(if std::ptr::eq(self.base, &THEME_DARK) { "dark" } else { "light" }))) }
+
     /// Gemiddelde kleur van de hoek rechtsonder in de achtergrond.
     fn corner(&self) -> String {
         let bytes = self.file("background.webp").or_else(|| self.file("background.png")).unwrap_or_default();
@@ -227,18 +230,18 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     // 1 + 2. Motor ophalen en stick indelen
     let fresh_engine = req.mode != "update";
     let mount: String = if fresh_engine {
-        r.send("engine", "running", 0.0, "Fetching the Flashr engine");
+        r.send("engine", "running", 0.0, "Fetching Flashr Core");
         let dir = {
             let mut cb = |d: u64, t: u64| {
                 if t > 0 {
-                    r.send("engine", "running", d as f64 / t as f64, "Fetching the Flashr engine");
+                    r.send("engine", "running", d as f64 / t as f64, "Fetching Flashr Core");
                 }
             };
             let _one = ENGINE_LOCK.lock().await;
             engine::ensure(&cat.engine, &cache, &mut cb).await
         };
         let dir = dir.map_err(|e| fail(&mut r, "engine", e))?;
-        r.send("engine", "done", 1.0, "Engine ready and verified");
+        r.send("engine", "done", 1.0, "Flashr Core ready and verified");
 
         let label = if req.mode == "keep" { "Installing Flashr without wiping" } else { "Wiping and partitioning the stick" };
         r.send("prepare", "running", 0.0, label);
@@ -465,7 +468,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     }
 
     // 6. Updating the menu met nette namen voor alles wat erop staat
-    r.send("finish", "running", 0.5, "Updating the menu");
+    r.send("finish", "running", 0.5, "Updating the menu and the start files for Secure Boot");
     write_config(&root, &cat).map_err(|e| fail(&mut r, "finish", e))?;
     // Eindcontrole: staat alles echt op de stick? Anders geen "klaar" melden.
     let mut missing = vec![];
@@ -489,6 +492,13 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     // Per reden melden: afgekeurd of weg bij de maker, niet goed op de stick gekomen, verbinding te lang weg, of zelf geannuleerd
     for step in ["failed", "miscopied", "offline", "leftout"] {
         let names: Vec<&str> = failed.iter().filter(|(.., why)| reason(why) == step).map(|(_, n, _)| n.as_str()).collect();
+        if !names.is_empty() { r.send(step, "done", 1.0, names.join(", ")); }
+    }
+    // Welke systemen alleen starten als Secure Boot uit staat
+    let m: serde_json::Value = std::fs::read(root.join("flashr.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    for step in ["unsigned", "sbfull", "sbbad"] {
+        let names: Vec<&str> = m["secureBoot"]["not"].as_array().into_iter().flatten()
+            .filter(|x| crate::secure::step(x[1].as_str().unwrap_or_default()) == step).filter_map(|x| x[0].as_str()).collect();
         if !names.is_empty() { r.send(step, "done", 1.0, names.join(", ")); }
     }
     r.send("finish", "done", 1.0, "Ready to boot");
@@ -816,6 +826,8 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let mut classes = vec![];
     let mut tips = vec![];
     let mut boot_count = 0;
+    let mut start = vec![]; // voor het menu met Secure Boot aan
+    let mut starts = |image: &str, name: String, class: &str| start.push(crate::secure::Item { image: image.into(), name, class: class.into(), answer: None });
     for item in &cat.items {
         let p = item.path_on(&root);
         if item.bootable() && p.exists() {
@@ -823,6 +835,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
             let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             let image = format!("/{rel}");
             aliases.push(serde_json::json!({ "image": image, "alias": format!("{} {}", item.name, item.version) }));
+            starts(&image, format!("{} {}", item.name, item.version), &item.id);
             // App-tegel in de kleur van het product (icons/<id>.png in het thema)
             classes.push(serde_json::json!({ "key": class_key(&item.file), "class": item.id }));
             tips.push(serde_json::json!({
@@ -838,7 +851,14 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         let image = format!("/{rel}");
         aliases.push(serde_json::json!({ "image": image, "alias": pretty_name(&name) }));
+        starts(&image, pretty_name(&name), own_class(&name));
         classes.push(serde_json::json!({ "key": class_key(&name), "class": own_class(&name) }));
+    }
+    // Wat iemand zelf op de stick sleept, ook buiten de mappen van Flashr
+    let seen = start_files(root);
+    for (image, ..) in &seen {
+        let name = image.rsplit('/').next().unwrap_or_default();
+        if !aliases.iter().any(|a| a["image"] == image.as_str()) && name != crate::netserver::FILE { starts(image, pretty_name(name), own_class(name)); }
     }
     // Netwerkserver (FlashrNet) in de root: eigen naam, icoon en tip.
     if crate::netserver::on_stick(root) {
@@ -902,6 +922,14 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("ventoy.json"), text).map_err(|e| e.to_string())?;
 
+    // Hetzelfde menu nog eens voor pc's met Secure Boot aan (alleen als de stick daar een startdeel voor heeft)
+    let place = |i: &crate::secure::Item| (MENU_FOLDERS.iter().position(|f| i.image.starts_with(&format!("/{}/", f.0))).unwrap_or(9), i.name.to_lowercase());
+    start.sort_by_key(place);
+    for i in &mut start {
+        i.answer = config["auto_install"].as_array().into_iter().flatten().find(|a| a["image"] == i.image.as_str()).and_then(|a| a["template"][0].as_str()).map(String::from);
+    }
+    let secure = crate::secure::sync(root, &start, &look(&stick_style(root)))?;
+
     let old_m: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let manifest = serde_json::json!({
         "flashr": env!("CARGO_PKG_VERSION"),
@@ -911,6 +939,8 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         "theme": THEME_VERSION,
         "style": base_style(&stick_style(root)),
         "skin": skin_id(&stick_style(root)),
+        "secureBoot": secure,
+        "startFiles": seen,
         "netserver": if crate::netserver::on_stick(root) { old_m["netserver"].clone() } else { serde_json::Value::Null },
         "items": cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect::<Vec<_>>(),
         "files": manifest_files(root, cat),
@@ -923,6 +953,38 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     Ok(())
 }
 
+
+/// Alle ISO's op de stick waar het menu ze vindt: (plek, grootte, tijd).
+fn start_files(root: &Path) -> Vec<(String, u64, u64)> {
+    let mut out = vec![];
+    let mut look = |dir: &Path, at: &str| {
+        let mut dirs = vec![];
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() { dirs.push((e.path(), format!("{at}/{name}"))); }
+            else if name.to_lowercase().ends_with(".iso") && !name.starts_with('.') {
+                let time = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+                out.push((format!("{at}/{name}"), m.len(), time));
+            }
+        }
+        dirs
+    };
+    for (dir, at) in look(root, "") {
+        if !["/ventoy", "/system volume information", "/$recycle.bin"].contains(&at.to_lowercase().as_str()) && !at.starts_with("/.") { look(&dir, &at); }
+    }
+    out.sort();
+    out
+}
+
+/// Is er buiten Flashr om een ISO bij gezet of weggehaald? Dan het menu en de startbestanden voor Secure Boot bijwerken.
+async fn catch_up(disk_id: &str, root: &Path, cat: &catalog::Catalog) {
+    let m: serde_json::Value = std::fs::read(root.join("flashr.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    if m["secureBoot"].is_null() || m["startFiles"] == serde_json::json!(start_files(root)) { return; }
+    let Ok(busy) = BusyGuard::take(disk_id) else { return };
+    let (root, cat) = (root.to_path_buf(), cat.clone());
+    let _ = tokio::task::spawn_blocking(move || { let _busy = busy; write_config(&root, &cat) }).await;
+}
 
 /// Map op de stick, naam in het menu, icoonklasse en tip.
 const MENU_FOLDERS: [(&str, &str, &str, &str); 5] = [
@@ -1004,6 +1066,7 @@ pub async fn stick_root(disk_id: &str) -> Result<PathBuf, String> {
 pub async fn installed(disk_id: &str) -> Result<Vec<String>, String> {
     let Some(root) = mount_of(disk_id).await? else { return Ok(vec![]) };
     let cat = catalog::load();
+    catch_up(disk_id, &root, &cat).await;
     Ok(cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect())
 }
 
@@ -1444,7 +1507,7 @@ pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, k
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let emit = |p: f64, msg: String, done: u64, total: u64| { let _ = app.emit("prefetch-progress", serde_json::json!({ "progress": p.clamp(0.0, 1.0), "message": msg, "done": done, "total": total })); };
     // Motor alvast in de cache, zodat de sticks hem niet tegelijk ophalen
-    emit(0.0, "Fetching the Flashr engine".into(), 0, 0);
+    emit(0.0, "Fetching Flashr Core".into(), 0, 0);
     { let _one = ENGINE_LOCK.lock().await; engine::ensure(&cat.engine, &cache_dir(&app)?, |_, _| {}).await?; }
     let mut items = vec![]; let mut skipped = vec![];
     for mut it in cat.items.iter().filter(|i| ids.contains(&i.id) && i.manual.is_none()).cloned() {
@@ -1877,7 +1940,7 @@ mod update_tests {
 mod library_tests {
     #[test]
     fn knows_windows_by_file_name() {
-        for (f, id) in [("Win11_26H2_Dutch_x64.iso", Some("win11")), ("win10_22H2.ISO", Some("win10")), ("Win8.1_en.iso", Some("win81")), ("Win7_x.iso", Some("win7")), ("Win7_x.iso.part", None), ("debian.iso", None),
+        for (f, id) in [("Win11_26H2_Dutch_x64.iso", Some("win11")), ("Windows11_Client_x64_en-us_26300_9457.iso", Some("win11")), ("win10_22H2.ISO", Some("win10")), ("Win8.1_en.iso", Some("win81")), ("Win7_x.iso", Some("win7")), ("Win7_x.iso.part", None), ("debian.iso", None),
             ("Windows11_Client_x64_en-us_26300.9457.iso", Some("win11")), ("Windows 10 22H2.iso", Some("win10")), ("Windows Server 2025.iso", None)] {
             assert_eq!(super::windows_id(f), id, "{f}");
         }
