@@ -107,15 +107,15 @@ pub struct WinPick { pub product: String, pub lang: String }
 #[derive(Clone)]
 enum Src { Cat(catalog::Item), Win(WinPick), None }
 
-/// Windows-ISO van Microsoft in de offline map of tijdelijke map? (naam zoals Win11_25H2_Dutch_x64.iso)
+/// Windows-ISO van Microsoft in de offline map of tijdelijke map? (naam zoals Win11_25H2_Dutch_x64.iso of Windows11_Client_x64_nl-nl_26300.9457.iso)
 fn win_file(dirs: &[PathBuf], w: &WinPick) -> Option<PathBuf> {
-    let pre = if w.product == "win10" { "win10_" } else { "win11_" };
     let lang = w.lang.replace(' ', "").to_lowercase();
+    let code = crate::unattend::language(&w.lang).map(str::to_lowercase);
     for d in dirs {
         let Ok(rd) = std::fs::read_dir(d) else { continue };
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
-            if n.starts_with(pre) && n.ends_with(".iso") && n.split('_').any(|p| p == lang) { return Some(e.path()); }
+            if crate::builder::windows_id(&n) == Some(w.product.as_str()) && n.split('_').any(|p| p == lang || Some(p) == code.as_deref()) { return Some(e.path()); }
         }
     }
     None

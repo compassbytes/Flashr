@@ -79,9 +79,10 @@ fn supported(file: &str) -> bool {
         && !["arm64", "x32", "x86", "32bit"].iter().any(|w| p.contains(w))
 }
 
-fn language(file: &str) -> Option<&'static str> {
-    let p = plain(file);
-    LANGS.iter().find(|(n, _)| p.contains(n)).map(|(_, l)| *l)
+pub(crate) fn language(file: &str) -> Option<&'static str> {
+    let (p, low) = (plain(file), file.to_lowercase());
+    // Nieuwe namen hebben een taalcode: Windows11_Client_x64_en-us_26300.9457.iso
+    LANGS.iter().find(|(n, _)| p.contains(n)).or_else(|| LANGS.iter().find(|(_, l)| low.split(['_', ' ', '.']).any(|x| x == l.to_lowercase()))).map(|(_, l)| *l)
 }
 
 /// Foutcodes die de app vertaalt.
@@ -269,6 +270,7 @@ mod tests {
         for n in ["Win11_25H2_English_Arm64.iso", "Win10_22H2_Dutch_x32v1.iso", "Win8.1.iso", "Win7.iso", "Win11.img", "Windows Server 2025.iso"] { assert!(!supported(n), "{n}"); }
         assert_eq!(language("Win11_25H2_EnglishInternational_x64.iso"), Some("en-GB"));
         assert_eq!(language("Win11_25H2_Chinese_Simplified_x64.iso"), Some("zh-CN"));
+        assert_eq!(language("Windows11_Client_x64_en-us_26300.9457.iso"), Some("en-US"));
         assert_eq!(language("Win11.iso"), None);
     }
 
