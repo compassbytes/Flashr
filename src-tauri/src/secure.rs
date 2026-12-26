@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 const VERSION: u32 = 1;
 const STATE: &str = "flashr.json";
 static HELPER: &[u8] = include_bytes!("../secureboot/flashrwin.exe");
+static DEBIAN_SHIM: &[u8] = include_bytes!("../secureboot/shimx64-debian.efi");
 static FIND_ISO: &[u8] = include_bytes!("../secureboot/find-iso.sh");
 
 /// Een systeem op de stick, zoals het in het menu hoort te staan.
@@ -42,6 +43,7 @@ struct State { version: u32, items: BTreeMap<String, Made>, windows: Option<Stri
     full: Vec<String> }
 
 const UNSIGNED: &str = "its maker has not signed it for Secure Boot";
+const OLD_SHIM: &str = "its signed start file is too old to be started from a menu";
 const UNKNOWN: &str = "it cannot start this way yet";
 const FULL: &str = "the start partition is full";
 const NAME: &str = "its file name has spaces or special characters";
@@ -277,12 +279,24 @@ fn signature(file: &str, ix: &IsoIdx, path: &str) -> Option<Signer> {
     Some(if has(b"Canonical Ltd. Secure Boot") { Signer::Ubuntu } else { Signer::Other })
 }
 
+/// Hoofdversie uit de versieregel (SBAT) van een shim: "shim.debian,1,Debian,shim,16.1,https://...".
+fn shim_version(b: &[u8]) -> Option<u32> {
+    let at = b.windows(6).enumerate().filter(|(_, w)| *w == b",shim,").map(|(i, _)| i + 6);
+    at.filter_map(|i| String::from_utf8_lossy(&b[i..b.len().min(i + 8)]).split('.').next()?.parse().ok()).find(|v| *v > 9)
+}
+
 /// De shim en GRUB van de ISO zelf. Systemen van dezelfde makers delen ze.
 fn own_shim(p: &Path, file: &str, ix: &IsoIdx) -> Result<String, Fail> {
     let get = |n: &str| ix.read_small(file, &format!("EFI/BOOT/{n}"));
-    let (Some(shim), Some(grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
+    let (Some(mut shim), Some(grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
     let has = |t: &[u8]| shim.windows(t.len()).any(|w| w == t);
     if !has(b"Microsoft Corporation UEFI CA") && !has(b"Microsoft UEFI CA") { return Err(Fail::Not(UNSIGNED)); }
+    // Een shim van vóór versie 16 zet de pc uit ("System is compromised") als er al een andere shim voor hem draaide.
+    // De GRUB van Debian start net zo goed met een nieuwere shim van Debian; voor andere makers is er geen vervanger.
+    if shim_version(&shim).is_none_or(|v| v < 16) {
+        if !grub.windows(25).any(|w| w == b"Debian Secure Boot Signer") { return Err(Fail::Not(OLD_SHIM)); }
+        shim = DEBIAN_SHIM.to_vec();
+    }
     let name = { use sha2::{Digest, Sha256}; let mut h = Sha256::new(); h.update(&shim); h.update(&grub); hex::encode(&h.finalize()[..6]) };
     let dir = p.join("s").join(&name);
     std::fs::create_dir_all(&dir)?;
@@ -461,6 +475,13 @@ mod place {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_of_a_shim() {
+        assert_eq!(shim_version(DEBIAN_SHIM), Some(16));
+        assert_eq!(shim_version(include_bytes!("../secureboot/shimx64.efi")), Some(15));
+        assert_eq!(shim_version(b"no version"), None);
+    }
 
     #[test]
     fn menu_text_and_archive() {

@@ -9,6 +9,8 @@ ubuntu-server ; sb uefi bios ; Select your language|Welcome! Bienvenue|Willkomme
 ubuntu-desktop ; sb uefi ; Choose your language|Welcome to Ubuntu|Install Ubuntu|Accessibility
 fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
 fedora-kde ; sb ; Install|Welcome|Not Now|Trash|Home
+rocky ; sb ; INSTALLATION|WELCOME TO|language would you
+opensuse-tw ; sb ; Language|License|openSUSE
 linuxlite ; sb ; Install|Home|Trash|Welcome
 lmde ; sb ; Install LMDE|Computer|Home|Welcome
 bootrepair ; sb ; Repair|Boot|Install|language

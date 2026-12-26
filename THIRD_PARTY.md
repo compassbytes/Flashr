@@ -10,6 +10,7 @@ These files are included in the repository:
 | iPXE signed for Secure Boot v2.0.0 | `src-tauri/netboot/sb/snponly.efi` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe/releases, unchanged from `ipxeboot.tar.gz` |
 | shim (signed by Microsoft for iPXE) | `src-tauri/netboot/sb/shimx64.efi` | BSD-2-Clause | https://github.com/ipxe/shim, unchanged from `ipxeboot.tar.gz` |
 | shim 15.8 and GNU GRUB 2.12 of Ubuntu, signed for Secure Boot by Microsoft and Canonical | `src-tauri/secureboot/shimx64.efi`, `mmx64.efi`, `grubx64.efi` | BSD-2-Clause (shim), GPL-3.0-or-later (GRUB) | Unchanged from the Ubuntu 24.04 packages shim-signed 1.58+15.8-0ubuntu1 and grub-efi-amd64-signed 1.202.5+2.12-1ubuntu7.3; source packages `shim` and `grub2-unsigned` on https://launchpad.net/ubuntu |
+| shim 16.1 of Debian, signed for Secure Boot by Microsoft | `src-tauri/secureboot/shimx64-debian.efi` | BSD-2-Clause | Unchanged from the Debian package shim-signed, as on the Clonezilla live 3.3.5-7 ISO; source package `shim` on https://tracker.debian.org/pkg/shim |
 | flashrwin | `src-tauri/secureboot/flashrwin.exe` | GPL-3.0, like Flashr | `tools/pe/flashrwin.c` in this repository |
 | wimboot 2.9.0 | `src-tauri/netboot/wimboot` | GPL-2.0-or-later | https://github.com/ipxe/wimboot |
 | flashriso | `src-tauri/netboot/flashriso.exe` | GPL-3.0, like Flashr | `tools/pe/flashriso.c` in this repository |

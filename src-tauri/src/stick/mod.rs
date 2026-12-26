@@ -24,12 +24,13 @@ pub const PART2_BYTES: usize = 32 * 1024 * 1024;
 pub const PART2_SECTORS: u64 = PART2_BYTES as u64 / SECTOR;
 /// GPT-kenmerk van partitie 2: Windows geeft hem geen stationsletter.
 const PART2_ATTR: u64 = 0x8000_0000_0000_0000;
-/// Met Secure Boot staan er twee startdelen op. Alleen met bit 62 en 63 samen geeft Windows ze ook op een USB-stick geen letter.
-const HIDDEN: u64 = 0xC000_0000_0000_0000;
 /// Naam van het derde deel: ondertekende startbestanden, gevuld door secure.rs.
 pub const START_NAME: &str = "FLASHR-SB";
 /// Type "gewone data" (Windows weigert schrijven naar een echte EFI-partitie op een stick).
 const BASIC_DATA: [u8; 16] = [0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7];
+/// Met Secure Boot staan er twee startdelen op, met het type van een Linux-deel: zo'n deel krijgt in Windows nooit een letter.
+/// Verbergen met bit 62 en 63 lukt ook, maar dan stopt Windows Setup met fout 0x80070001 (getest met boot-engine/test/letters.py).
+const LINUX_DATA: [u8; 16] = [0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4];
 /// Sectoren vlak voor 1 MB waar Ventoy eigen gegevens bewaart; die blijven bij bijwerken staan.
 const KEPT_AT: u64 = 2040 * SECTOR;
 const KEPT_LEN: usize = 8 * 512;
@@ -227,9 +228,12 @@ fn mbr_entry(disk: u64, active: bool, kind: u8, start: u64, count: u64) -> [u8; 
     e
 }
 
-fn gpt_entry(start: u64, last: u64, attr: u64, name: &str) -> [u8; 128] {
+/// Type en kenmerken van de startdelen, zonder of met Secure Boot.
+fn second(start: bool) -> (&'static [u8; 16], u64) { if start { (&LINUX_DATA, 0) } else { (&BASIC_DATA, PART2_ATTR) } }
+
+fn gpt_entry(kind: &[u8; 16], start: u64, last: u64, attr: u64, name: &str) -> [u8; 128] {
     let mut e = [0u8; 128];
-    put(&mut e, 0, &BASIC_DATA);
+    put(&mut e, 0, kind);
     put(&mut e, 16, &guid());
     put(&mut e, 32, &start.to_le_bytes());
     put(&mut e, 40, &last.to_le_bytes());
@@ -366,9 +370,10 @@ pub fn fresh(d: &mut impl Disk, p: &Payload, o: &Fresh, on: &mut dyn FnMut(f64))
         put(h, 72, &2u64.to_le_bytes());
         put(h, 80, &128u32.to_le_bytes());
         put(h, 84, &128u32.to_le_bytes());
-        put(&mut g, 1024, &gpt_entry(PART1_START, p2 - 1, 0, "Ventoy"));
-        put(&mut g, 1152, &gpt_entry(p2, p3 - 1, if o.start { HIDDEN } else { PART2_ATTR }, "VTOYEFI"));
-        if o.start { put(&mut g, 1280, &gpt_entry(p3, p3 + n3 - 1, HIDDEN, START_NAME)); }
+        let (kind, attr) = second(o.start);
+        put(&mut g, 1024, &gpt_entry(&BASIC_DATA, PART1_START, p2 - 1, 0, "Ventoy"));
+        put(&mut g, 1152, &gpt_entry(kind, p2, p3 - 1, attr, "VTOYEFI"));
+        if o.start { put(&mut g, 1280, &gpt_entry(kind, p3, p3 + n3 - 1, attr, START_NAME)); }
         write_gpt(d, &mut g)?;
     }
     d.settle().map_err(io)?;
@@ -438,9 +443,12 @@ pub fn update<D: Disk>(d: &mut D, vol2: Option<&mut D>, p: &Payload, secure_boot
     write_boot(d, p, vol2, p2, gpt, if start { Look::Signed } else { Look::of(secure_boot) }, true, on)?;
     let code = p.boot_code(gpt, &h[0x180..0x190]);
     put(&mut h, 0, &code);
-    let attr = if start { HIDDEN } else { PART2_ATTR };
-    if gpt && u64_at(&h, 1024 + 128 + 48) != attr && check_gpt(&h, d.size() / SECTOR).is_ok() {
-        put(&mut h, 1024 + 128 + 48, &attr.to_le_bytes());
+    let (kind, attr) = second(start);
+    if gpt && (u64_at(&h, 1024 + 128 + 48) != attr || h[1024 + 128..1024 + 144] != kind[..]) && check_gpt(&h, d.size() / SECTOR).is_ok() {
+        for at in [1024 + 128, 1024 + 256].into_iter().take(if start { 2 } else { 1 }) {
+            put(&mut h, at, kind);
+            put(&mut h, at + 48, &attr.to_le_bytes());
+        }
         write_gpt(d, &mut h)?;
     } else {
         // Heel oude sticks: niet partitie 2 maar partitie 1 hoort actief te zijn
@@ -498,7 +506,7 @@ pub fn keep(d: &mut impl Disk, p: &Payload, p2: u64, secure_boot: bool, on: &mut
         let slot = (1..128).find(|&i| !used(&h, i)).ok_or("No free partition entry.")?;
         h.copy_within(1024 + 128..1024 + slot * 128, 1024 + 256);
         put(&mut h, 1024 + 40, &(p2 - 1).to_le_bytes());
-        put(&mut h, 1152, &gpt_entry(p2, p2 + PART2_SECTORS - 1, PART2_ATTR, "VTOYEFI"));
+        put(&mut h, 1152, &gpt_entry(&BASIC_DATA, p2, p2 + PART2_SECTORS - 1, PART2_ATTR, "VTOYEFI"));
         write_gpt(d, &mut h)?;
     } else {
         let slot = (1..4).find(|i| u32_at(&h, 446 + i * 16 + 12) == 0).ok_or("No free partition entry.")?;
@@ -592,7 +600,7 @@ mod tests {
             assert!(is_gpt(&h) && has_start(&h));
             let e = |i: usize, o: usize| u64_at(&h, 1024 + i * 128 + o);
             let mb = start_mb(d.size) as u64;
-            assert_eq!((e(1, 48), e(2, 48)), (HIDDEN, HIDDEN));
+            assert_eq!((e(1, 48), e(2, 48)), (0, 0));
             assert_eq!((e(1, 32), e(2, 32)), (e(0, 40) + 1, e(1, 40) + 1));
             assert_eq!((e(2, 40) + 1 - e(2, 32)) / 2048, mb);
             assert!(e(2, 40) <= u64_at(&h, 512 + 48));
