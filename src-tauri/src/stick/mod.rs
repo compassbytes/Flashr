@@ -5,6 +5,7 @@
 //!   daarna tot 1 MB     tweede opstartdeel (core.img)
 //!   vanaf 1 MB          partitie 1: de bestanden van de gebruiker
 //!   direct daarachter   partitie 2 (32 MB, VTOYEFI): ventoy.disk.img
+//!   daarna              partitie 3 (alleen met Secure Boot): startbestanden met een handtekening
 //! Dit bestand kent geen besturingssysteem; het echte apparaat zit in linux.rs en windows.rs.
 
 pub mod esp;
@@ -23,6 +24,10 @@ pub const PART2_BYTES: usize = 32 * 1024 * 1024;
 pub const PART2_SECTORS: u64 = PART2_BYTES as u64 / SECTOR;
 /// GPT-kenmerk van partitie 2: Windows geeft hem geen stationsletter.
 const PART2_ATTR: u64 = 0x8000_0000_0000_0000;
+/// Met Secure Boot staan er twee startdelen op. Alleen met bit 62 en 63 samen geeft Windows ze ook op een USB-stick geen letter.
+const HIDDEN: u64 = 0xC000_0000_0000_0000;
+/// Naam van het derde deel: ondertekende startbestanden, gevuld door secure.rs.
+pub const START_NAME: &str = "FLASHR-SB";
 /// Type "gewone data" (Windows weigert schrijven naar een echte EFI-partitie op een stick).
 const BASIC_DATA: [u8; 16] = [0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7];
 /// Sectoren vlak voor 1 MB waar Ventoy eigen gegevens bewaart; die blijven bij bijwerken staan.
@@ -87,6 +92,9 @@ pub struct Order {
     pub op: String,
     pub gpt: bool,
     pub secure_boot: bool,
+    /// Bij "fresh": een startdeel voor Secure Boot erbij
+    #[serde(default)]
+    pub start: bool,
     /// "exfat", "ntfs" of "fat32"
     pub fs: String,
     pub reserve_mb: u32,
@@ -269,7 +277,11 @@ pub enum Fs {
     Later { fat: bool },
 }
 
-pub struct Fresh<'a> { pub gpt: bool, pub secure_boot: bool, pub fs: Fs, pub reserve_mb: u32, pub label: &'a str, pub serial: u32 }
+/// `start`: ook een startdeel voor Secure Boot. Zo'n stick is altijd GPT, anders zijn de startdelen in Windows niet te verbergen.
+pub struct Fresh<'a> { pub gpt: bool, pub secure_boot: bool, pub start: bool, pub fs: Fs, pub reserve_mb: u32, pub label: &'a str, pub serial: u32 }
+
+/// Grootte van het startdeel voor Secure Boot in MB: kernels, initrds en de boot.wim van Windows moeten erin passen.
+pub fn start_mb(disk: u64) -> u32 { ((disk / MB / 16) as u32).next_multiple_of(256).clamp(1024, 4096) }
 
 /// Aantal sectoren van partitie 1. Partitie 2 komt daar direct achter, op een veelvoud van 4 KB.
 pub fn part1_sectors(disk: u64, gpt: bool, reserve_mb: u32) -> Result<u64, String> {
@@ -282,26 +294,55 @@ pub fn part1_sectors(disk: u64, gpt: bool, reserve_mb: u32) -> Result<u64, Strin
     Ok(n)
 }
 
+impl Fresh<'_> {
+    /// Partitie 1 krijgt wat er overblijft na de startdelen en de ruimte die vrij moet blijven.
+    pub fn part1(&self, disk: u64) -> Result<u64, String> {
+        part1_sectors(disk, self.gpt || self.start, self.reserve_mb + if self.start { start_mb(disk) } else { 0 })
+    }
+}
+
+/// Welke opstartbestanden partitie 2 krijgt.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Look {
+    /// Zonder ondersteuning voor Secure Boot
+    Plain,
+    /// Zoals Ventoy ze levert (sticks zonder startdeel, en sticks van Ventoy zelf)
+    Ventoy,
+    /// Ondertekende shim en GRUB vooraan; hoort bij een stick met startdeel
+    Signed,
+}
+
+impl Look { fn of(secure_boot: bool) -> Look { if secure_boot { Look::Ventoy } else { Look::Plain } } }
+
+/// Heeft deze stick een startdeel voor Secure Boot? `h` = sector 0-33.
+fn has_start(h: &[u8]) -> bool {
+    let name: Vec<u8> = START_NAME.encode_utf16().flat_map(u16::to_le_bytes).chain([0, 0]).collect();
+    is_gpt(h) && h[1280 + 56..].starts_with(&name)
+}
+
 /// Schone stick. Dit WIST alles. De partitietabel komt als laatste, zodat een halve stick nooit goed lijkt.
 pub fn fresh(d: &mut impl Disk, p: &Payload, o: &Fresh, on: &mut dyn FnMut(f64)) -> Result<(), String> {
     let disk = d.size();
-    let n1 = part1_sectors(disk, o.gpt, o.reserve_mb)?;
+    let n1 = o.part1(disk)?;
+    let gpt = o.gpt || o.start;
     let p2 = PART1_START + n1;
     match o.fs {
         Fs::ExFat => format::exfat(d, disk, n1, o.label, o.serial)?,
-        Fs::Fat32 => format::fat32(d, disk, n1, o.label, o.serial)?,
+        Fs::Fat32 => format::fat32(d, disk, PART1_START, n1, o.label, o.serial)?,
         Fs::Later { .. } => { zero(d, PART1_START * SECTOR, MB)?; zero(d, p2 * SECTOR - MB, MB)?; }
     }
+    let (p3, n3) = (p2 + PART2_SECTORS, start_mb(disk) as u64 * 2048);
+    if o.start { format::fat32(d, disk, p3, n3, START_NAME, o.serial ^ 0x5342_0001)?; }
     on(0.2);
-    write_boot(d, p, None, p2, o.gpt, o.secure_boot, false, on)?;
+    write_boot(d, p, None, p2, gpt, if o.start { Look::Signed } else { Look::of(o.secure_boot) }, false, on)?;
 
     let id = guid();
-    let mut mbr = p.boot_code(o.gpt, &id);
+    let mut mbr = p.boot_code(gpt, &id);
     mbr.resize(512, 0);
     put(&mut mbr, 440, &id[..4]);
     put(&mut mbr, 510, &[0x55, 0xAA]);
     let sectors = disk / SECTOR;
-    if !o.gpt {
+    if !gpt {
         // Reservekopie van een oude GPT helemaal achteraan: anders ziet Linux twee tabellen
         let last = (sectors - 1) * SECTOR;
         if last >= (p2 + PART2_SECTORS) * SECTOR && read_at(d, last, 512)?.starts_with(b"EFI PART") { zero(d, last, 512)?; }
@@ -326,7 +367,8 @@ pub fn fresh(d: &mut impl Disk, p: &Payload, o: &Fresh, on: &mut dyn FnMut(f64))
         put(h, 80, &128u32.to_le_bytes());
         put(h, 84, &128u32.to_le_bytes());
         put(&mut g, 1024, &gpt_entry(PART1_START, p2 - 1, 0, "Ventoy"));
-        put(&mut g, 1152, &gpt_entry(p2, p2 + PART2_SECTORS - 1, PART2_ATTR, "VTOYEFI"));
+        put(&mut g, 1152, &gpt_entry(p2, p3 - 1, if o.start { HIDDEN } else { PART2_ATTR }, "VTOYEFI"));
+        if o.start { put(&mut g, 1280, &gpt_entry(p3, p3 + n3 - 1, HIDDEN, START_NAME)); }
         write_gpt(d, &mut g)?;
     }
     d.settle().map_err(io)?;
@@ -344,9 +386,9 @@ fn write_gpt(d: &mut impl Disk, g: &mut [u8]) -> Result<(), String> {
 /// Partitie 2 en core.img schrijven en van de stick teruglezen.
 /// `vol2`: partitie 2 als los apparaat, voor Windows (een gekoppelde partitie is alleen zo te beschrijven).
 #[allow(clippy::too_many_arguments)]
-fn write_boot<D: Disk>(d: &mut D, p: &Payload, mut vol2: Option<&mut D>, p2: u64, gpt: bool, secure_boot: bool, keep: bool, on: &mut dyn FnMut(f64)) -> Result<(), String> {
+fn write_boot<D: Disk>(d: &mut D, p: &Payload, mut vol2: Option<&mut D>, p2: u64, gpt: bool, look: Look, keep: bool, on: &mut dyn FnMut(f64)) -> Result<(), String> {
     let mut img = p.part.clone();
-    if !secure_boot { esp::without_secure_boot(&mut img)?; }
+    match look { Look::Plain => esp::without_secure_boot(&mut img)?, Look::Ventoy => {}, Look::Signed => esp::signed(&mut img)? }
     let at = p2 * SECTOR;
     for (i, c) in img.chunks(MB as usize).enumerate() {
         let o = i as u64 * MB;
@@ -392,11 +434,13 @@ pub fn update<D: Disk>(d: &mut D, vol2: Option<&mut D>, p: &Payload, secure_boot
     let p2 = find(d)?.ok_or("This is not a Flashr stick, or its layout is damaged. Make the stick again.")?;
     let mut h = read_at(d, 0, 34 * 512)?;
     let gpt = is_gpt(&h);
-    write_boot(d, p, vol2, p2, gpt, secure_boot, true, on)?;
+    let start = has_start(&h);
+    write_boot(d, p, vol2, p2, gpt, if start { Look::Signed } else { Look::of(secure_boot) }, true, on)?;
     let code = p.boot_code(gpt, &h[0x180..0x190]);
     put(&mut h, 0, &code);
-    if gpt && u64_at(&h, 1024 + 128 + 48) != PART2_ATTR && check_gpt(&h, d.size() / SECTOR).is_ok() {
-        put(&mut h, 1024 + 128 + 48, &PART2_ATTR.to_le_bytes());
+    let attr = if start { HIDDEN } else { PART2_ATTR };
+    if gpt && u64_at(&h, 1024 + 128 + 48) != attr && check_gpt(&h, d.size() / SECTOR).is_ok() {
+        put(&mut h, 1024 + 128 + 48, &attr.to_le_bytes());
         write_gpt(d, &mut h)?;
     } else {
         // Heel oude sticks: niet partitie 2 maar partitie 1 hoort actief te zijn
@@ -445,7 +489,7 @@ pub fn keep(d: &mut impl Disk, p: &Payload, p2: u64, secure_boot: bool, on: &mut
     let disk = d.size();
     let mut h = read_at(d, 0, 34 * 512)?;
     let gpt = is_gpt(&h);
-    write_boot(d, p, None, p2, gpt, secure_boot, false, on)?;
+    write_boot(d, p, None, p2, gpt, Look::of(secure_boot), false, on)?;
     let code = p.boot_code(gpt, &guid());
     put(&mut h, 0, &code);
     // Partitie 2 moet de tweede regel zijn: wat daar staat schuift op naar de eerste vrije regel
@@ -503,7 +547,7 @@ mod tests {
         part[..1024].fill(fill);
         Payload::new(vec![fill; 512], vec![fill; MB as usize - 512], part).unwrap()
     }
-    fn opts(gpt: bool, fs: Fs, reserve_mb: u32) -> Fresh<'static> { Fresh { gpt, secure_boot: true, fs, reserve_mb, label: "Flashr", serial: 1 } }
+    fn opts(gpt: bool, fs: Fs, reserve_mb: u32) -> Fresh<'static> { Fresh { gpt, secure_boot: true, start: false, fs, reserve_mb, label: "Flashr", serial: 1 } }
 
     #[test]
     fn fresh_then_update_keeps_the_first_partition() {
@@ -526,6 +570,38 @@ mod tests {
                 assert_eq!(d.s[&p2], [2; 512]);
                 assert_eq!(d.s[&0][0], 2);
             }
+        }
+    }
+
+    #[test]
+    fn start_partition_is_hidden_and_stays() {
+        let image = |fill: u8| {
+            let mut p = payload(fill);
+            // Kleine FAT16 zoals die van Ventoy, met alleen EFI/BOOT/grubx64_real.efi
+            p.part.fill(0);
+            put(&mut p.part, 11, &[0, 2, 1, 1, 0, 2, 0, 2]);
+            put(&mut p.part, 22, &254u16.to_le_bytes());
+            esp::empty(&mut p.part);
+            p
+        };
+        for gb in [8, 32, 256] {
+            let mut d = stick(gb);
+            let o = Fresh { start: true, ..opts(false, Fs::ExFat, 0) };
+            fresh(&mut d, &image(1), &o, &mut |_| {}).unwrap();
+            let h = read_at(&mut d, 0, 34 * 512).unwrap();
+            assert!(is_gpt(&h) && has_start(&h));
+            let e = |i: usize, o: usize| u64_at(&h, 1024 + i * 128 + o);
+            let mb = start_mb(d.size) as u64;
+            assert_eq!((e(1, 48), e(2, 48)), (HIDDEN, HIDDEN));
+            assert_eq!((e(1, 32), e(2, 32)), (e(0, 40) + 1, e(1, 40) + 1));
+            assert_eq!((e(2, 40) + 1 - e(2, 32)) / 2048, mb);
+            assert!(e(2, 40) <= u64_at(&h, 512 + 48));
+            let p3 = e(2, 32);
+            assert_eq!(&d.s[&p3][82..90], b"FAT32   ");
+            let before = d.s[&p3];
+            update(&mut d, None, &image(2), true, &mut |_| {}).unwrap();
+            assert!(read_at(&mut d, 0, 34 * 512).unwrap()[446..] == h[446..], "indeling en verborgen blijven");
+            assert_eq!(d.s[&p3], before);
         }
     }
 
@@ -568,6 +644,15 @@ mod tests {
         assert!(d.s.is_empty());
     }
 
+    /// Een opdracht uitvoeren op een virtuele schijf in een echte Windows (tools/app_stick.py).
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn prepare_stick() {
+        let o: Order = serde_json::from_slice(&std::fs::read(std::env::var("FLASHR_ORDER").unwrap()).unwrap()).unwrap();
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(windows::run(o, |_| {})).unwrap();
+    }
+
     struct Img { f: std::fs::File, size: u64 }
     impl Read for Img { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.f.read(b) } }
     impl Write for Img { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.f.write(b) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
@@ -575,7 +660,7 @@ mod tests {
     impl Disk for Img { fn size(&self) -> u64 { self.size } fn settle(&mut self) -> std::io::Result<()> { self.f.sync_all() } }
 
     /// Maakt een schijfbestand met de echte motor, om te vergelijken met Ventoy zelf (tools/compare_sticks.py):
-    /// FLASHR_IMG="uit.img,GB,mbr|gpt,sb|nosb,exfat|fat32|later,reserve" FLASHR_ENGINE=ventoy-x.zip cargo test make_image -- --ignored
+    /// FLASHR_IMG="uit.img,GB,mbr|gpt,sb|nosb|start,exfat|fat32|later,reserve" FLASHR_ENGINE=ventoy-x.zip cargo test make_image -- --ignored
     #[test]
     #[ignore]
     fn make_image() {
@@ -589,7 +674,7 @@ mod tests {
         let size = a[1].parse::<u64>().unwrap() << 30;
         f.set_len(size).unwrap();
         let fs = match a[4] { "fat32" => Fs::Fat32, "later" => Fs::Later { fat: false }, _ => Fs::ExFat };
-        let o = Fresh { gpt: a[2] == "gpt", secure_boot: a[3] == "sb", fs, reserve_mb: a[5].parse().unwrap(), label: "Ventoy", serial: 0x4E21_0000 };
+        let o = Fresh { gpt: a[2] == "gpt", secure_boot: a[3] == "sb", start: a[3] == "start", fs, reserve_mb: a[5].parse().unwrap(), label: "Ventoy", serial: 0x4E21_0000 };
         fresh(&mut Img { f, size }, &p, &o, &mut |_| {}).unwrap();
     }
 }

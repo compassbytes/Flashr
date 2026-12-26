@@ -24,6 +24,10 @@ mod iscsi;
 mod netcard;
 mod netd;
 mod wim;
+mod wimedit;
+mod udf;
+mod secure;
+mod securetheme;
 mod netpanel;
 
 pub fn netserver_main() -> i32 { netd::main() }

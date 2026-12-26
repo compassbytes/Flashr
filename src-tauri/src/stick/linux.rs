@@ -95,7 +95,7 @@ fn check(path: &str) -> Result<(), String> {
 
 fn tool(cmd: &str, args: &[&str]) -> Result<i32, String> {
     let mut c = Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
-        .map_err(|_| format!("{cmd} is missing on this PC. Install {} and try again.", if cmd.starts_with("ntfs") { "ntfs-3g" } else { "e2fsprogs" }))?;
+        .map_err(|_| format!("{cmd} is missing on this PC. Install {} and try again.", if cmd.contains("ntfs") { "ntfs-3g" } else { "e2fsprogs" }))?;
     if let Some(mut i) = c.stdin.take() { let _ = i.write_all(b"y\n"); }
     let o = c.wait_with_output().map_err(|e| e.to_string())?;
     Ok(o.status.code().unwrap_or(-1))
@@ -129,13 +129,15 @@ pub fn run(o: &Order, on: &mut dyn FnMut(f64)) -> Result<(), String> {
     let d = match o.op.as_str() {
         "fresh" => {
             let mut d = Dev::open(&o.disk, true)?;
-            super::part1_sectors(d.size, o.gpt, o.reserve_mb)?;
+            if o.fs == "ntfs" { tool("mkntfs", &["--version"])?; }
             // Eerst de oude partities laten verdwijnen, zodat Linux er niets meer van onthoudt
             super::zero(&mut d, 0, MB)?;
             d.settle().map_err(|e| e.to_string())?;
             d.reread();
             // Linux maakt altijd exFAT, zoals Flashr dat ook met het installatieprogramma van Ventoy deed
-            super::fresh(&mut d, &p, &Fresh { gpt: o.gpt, secure_boot: o.secure_boot, fs: Fs::ExFat, reserve_mb: o.reserve_mb, label: &o.label, serial: o.serial() }, on)?;
+            // (alleen met een startdeel wordt het NTFS, want Ubuntu leest bij het opstarten geen exFAT)
+            let fs = if o.fs == "ntfs" { Fs::Later { fat: false } } else { Fs::ExFat };
+            super::fresh(&mut d, &p, &Fresh { gpt: o.gpt, secure_boot: o.secure_boot, start: o.start, fs, reserve_mb: o.reserve_mb, label: &o.label, serial: o.serial() }, on)?;
             d
         }
         "keep" => {
@@ -156,7 +158,14 @@ pub fn run(o: &Order, on: &mut dyn FnMut(f64)) -> Result<(), String> {
     // De tabel staat goed op de stick; leest Linux hem nu niet opnieuw, dan pas na opnieuw insteken
     if !d.reread() { return Err("The stick is ready, but Linux does not see it yet. Unplug it, plug it back in and try again.".into()); }
     drop(d);
-    let _ = Command::new("udevadm").args(["settle", "-t", "10"]).status();
+    let settle = || { let _ = Command::new("udevadm").args(["settle", "-t", "10"]).status(); };
+    settle();
+    if o.op == "fresh" && o.fs == "ntfs" {
+        let p1 = part(&o.disk, 1);
+        unmount(&o.disk);
+        if tool("mkntfs", &["-Q", "-q", "-F", "-L", &o.label, "-p", "2048", "-H", "255", "-S", "63", &p1])? != 0 { return Err("The stick could not be formatted. Unplug it, plug it back in and try again.".into()); }
+        settle();
+    }
     Ok(())
 }
 

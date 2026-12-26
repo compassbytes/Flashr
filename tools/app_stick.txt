@@ -1,0 +1,31 @@
+# name in the catalog ; how to start ; text that must appear ; keys after that
+win11 ; install-sb install-uefi ; x
+win11-answer ; sb ; Select location|Where do you want|location to install ; beeld
+gparted ; sb uefi bios ; keymap|Configuring|Which language
+clonezilla ; sb uefi bios ; Language do you prefer|Which language
+ubuntu-server ; sb uefi bios ; Select your language|Welcome! Bienvenue|Willkommen|Use UP, DOWN
+ubuntu-desktop ; sb uefi ; Choose your language|Welcome to Ubuntu|Install Ubuntu|Accessibility
+fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
+kubuntu ; sb ; Try|Install|Welcome
+xubuntu ; sb ; Try|Install|Welcome|Choose
+lubuntu ; sb ; Install|Welcome|Trash
+mint-cinnamon ; sb ; Install Linux Mint|Computer|Home|Welcome
+zorin-core ; sb ; Try|Install|Welcome|Zorin
+linuxlite ; sb ; Install|Home|Trash|Welcome|Lite
+kde-neon ; sb ; Install|neon|Welcome|Home
+fedora-kde ; sb ; Install|Welcome|Fedora
+debian-live-gnome ; sb ; Install Debian|Welcome|Activities
+debian-live-xfce ; sb ; Install Debian|Home|Trash|File System
+lmde ; sb ; Install LMDE|Computer|Home|Welcome
+rescuezilla ; sb ; Backup|Restore|Rescuezilla|language
+bootrepair ; sb ; Repair|Boot|Install|language
+foxclone ; sb ; Fox|Backup|Home
+grml ; sb ; grml|Grml
+parrot ; sb ; Parrot|Install|Home
+kali-installer ; sb ; Select a language
+tails ; sb ; Welcome to Tails|Tails
+mx-xfce ; sb ; MX|Install
+nobara-desktop ; sb ; Nobara|Install|Welcome
+bazzite ; sb ; Bazzite|Install|language
+bluefin ; sb ; Bluefin|Install|language
+systemrescue ; sb ; sysrescue|root@

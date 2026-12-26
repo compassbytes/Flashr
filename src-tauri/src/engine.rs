@@ -33,7 +33,11 @@ pub async fn ensure(engine: &Engine, cache: &Path, on_progress: impl FnMut(u64, 
 }
 
 fn order(archive: &Path, disk_id: &str, o: &InstallOptions) -> Order {
+    // Een schone stick met Secure Boot krijgt een startdeel (zie secure.rs). Partitie 1 is dan NTFS: Ubuntu leest bij het
+    // opstarten geen exFAT.
+    let start = o.secure_boot && !o.keep_data && !o.update;
     Order {
+        start,
         disk: disk_id.into(),
         archive: archive.to_string_lossy().into(),
         sha: download(&crate::catalog::load().engine).sha256.clone(),
@@ -41,7 +45,7 @@ fn order(archive: &Path, disk_id: &str, o: &InstallOptions) -> Order {
         gpt: o.gpt,
         // Bijwerken zet Secure Boot-ondersteuning altijd aan, net als het installatieprogramma van Ventoy
         secure_boot: o.secure_boot || o.update,
-        fs: o.filesystem.clone(),
+        fs: if start && o.filesystem != "fat32" { "ntfs".into() } else { o.filesystem.clone() },
         reserve_mb: if o.keep_data || o.update { 0 } else { o.reserve_mb },
         label: "Flashr".into(),
         serial: None,

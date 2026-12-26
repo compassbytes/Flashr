@@ -134,14 +134,15 @@ pub fn exfat(d: &mut impl Disk, disk: u64, sectors: u64, label: &str, serial: u3
 }
 
 /// Grote FAT32 (meer dan 32 GB): Windows formatteert die niet zelf.
-pub fn fat32(d: &mut impl Disk, disk: u64, sectors: u64, label: &str, serial: u32) -> Result<(), String> {
+pub fn fat32(d: &mut impl Disk, disk: u64, start: u64, sectors: u64, label: &str, serial: u32) -> Result<(), String> {
     if sectors > u32::MAX as u64 { return Err("This stick is too large for FAT32. Choose exFAT (the default).".into()); }
-    let au = cluster(disk).min(128);
+    // Een klein deel krijgt kleine clusters: onder 65525 stuks is het geen geldige FAT32
+    let au = if start == PART1_START { cluster(disk).min(128) } else { 8 };
     let fat_size = (sectors / au * 4 + 8).div_ceil(SECTOR);
-    let reserved = (PART1_START + 32 + fat_size).next_multiple_of(8) - PART1_START - fat_size;
+    let reserved = (start + 32 + fat_size).next_multiple_of(8) - start - fat_size;
     let clusters = (sectors - reserved - fat_size) / au;
     if clusters <= 0xFFF5 { return Err("This stick is too small for FAT32. Choose exFAT (the default).".into()); }
-    let at = |s: u64| (PART1_START + s) * SECTOR;
+    let at = |s: u64| (start + s) * SECTOR;
 
     let mut v = vec![0u8; 512];
     put(&mut v, 0, b"\xEB\xFE\x90MSDOS5.0");
@@ -152,7 +153,7 @@ pub fn fat32(d: &mut impl Disk, disk: u64, sectors: u64, label: &str, serial: u3
     v[21] = 0xF8;
     put(&mut v, 24, &63u16.to_le_bytes());
     put(&mut v, 26, &255u16.to_le_bytes());
-    put(&mut v, 28, &(PART1_START as u32).to_le_bytes());
+    put(&mut v, 28, &(start as u32).to_le_bytes());
     put(&mut v, 32, &(sectors as u32).to_le_bytes());
     put(&mut v, 36, &(fat_size as u32).to_le_bytes());
     put(&mut v, 44, &2u32.to_le_bytes());

@@ -1,3 +1,6 @@
+//! Aanpassingen in partitie 2 (FAT16) vóór het schrijven.
+//! Met startdeel (`signed`): de door Microsoft en Canonical ondertekende shim en GRUB van Ubuntu komen vooraan. Staat Secure
+//! Boot in de pc uit, dan gaan die door naar de GRUB van Ventoy.
 //! Secure Boot uit: in partitie 2 (FAT16) start de pc dan direct GRUB in plaats van de ondertekende shim.
 //! Dat zijn dezelfde stappen, met dezelfde uitkomst, als het installatieprogramma van Ventoy:
 //! grubx64_real.efi wordt BOOTX64.EFI, grubia32_real.efi wordt BOOTIA32.EFI, en de shim-bestanden gaan weg.
@@ -10,6 +13,8 @@ const SWAPS: [Swap; 2] = [
     ("grubx64_real.efi", &["BOOTX64.EFI", "grubx64.efi", "grubx64_real.efi", "MokManager.efi", "mmx64.efi"], "BOOTX64.EFI", b"BOOTX64 EFI"),
     ("grubia32_real.efi", &["BOOTIA32.EFI", "grubia32.efi", "grubia32_real.efi", "mmia32.efi"], "BOOTIA32.EFI", b"BOOTIA32EFI"),
 ];
+/// De GRUB van Ventoy zelf
+const REAL: &str = "grubx64_real.efi";
 const ENROLL: &str = "ENROLL_THIS_KEY_IN_MOKMANAGER.cer";
 
 struct Fat<'a> { b: &'a mut [u8], fat: usize, root: usize, root_len: usize, data: usize, au: usize }
@@ -75,12 +80,40 @@ impl Fat<'_> {
         // Alleen de korte regel, net als Ventoy; losse lange regels ervoor worden overal genegeerd
         self.b[e.at] = 0xE5;
     }
+    fn free(&self, n: usize) -> Option<Vec<u16>> {
+        let total = ((self.b.len() - self.data) / self.au).min(0xFFF0);
+        let v: Vec<u16> = (2..total as u16 + 2).filter(|c| self.next(*c) == 0).take(n).collect();
+        (v.len() == n).then_some(v)
+    }
+    /// Map een leeg cluster groter maken.
+    fn grow(&mut self, dir: u16) -> Option<()> {
+        let c = self.free(1)?[0];
+        let last = *self.chain(dir).last()?;
+        self.link(last, c);
+        self.link(c, 0xFFFF);
+        let p = self.place(c);
+        self.b[p..p + self.au].fill(0);
+        Some(())
+    }
+    fn mkdir(&mut self, dir: u16, name: &str, short: &[u8; 11]) -> Option<u16> {
+        let mut body = vec![0u8; self.au];
+        body[..11].copy_from_slice(b".          ");
+        body[32..43].copy_from_slice(b"..         ");
+        for o in [0, 32] { body[o + 11] = 0x10; body[o + 24] = 0x20; }
+        body[58..60].copy_from_slice(&dir.to_le_bytes());
+        self.create(dir, name, short, &body)?;
+        let e = self.find(Some(dir), name)?;
+        self.b[e.at + 11] = 0x10;
+        self.b[e.at + 28..e.at + 32].fill(0);
+        let p = self.place(e.first);
+        self.b[p + 26..p + 28].copy_from_slice(&e.first.to_le_bytes());
+        Some(e.first)
+    }
     /// Nieuw bestand, op de eerste vrije plekken.
     fn create(&mut self, dir: u16, name: &str, short: &[u8; 11], data: &[u8]) -> Option<()> {
         let need = data.len().div_ceil(self.au);
-        let total = ((self.b.len() - self.data) / self.au).min(0xFFF0);
-        let free: Vec<u16> = (2..total as u16 + 2).filter(|c| self.next(*c) == 0).take(need).collect();
-        if free.len() < need || need == 0 { return None; }
+        if need == 0 { return None; }
+        let free = self.free(need)?;
 
         // Lange naam (13 tekens per regel) en korte regel achter elkaar. Lange regels van een gewist bestand
         // tellen als vrij; die van een bestaand bestand worden door de korte regel erachter weer afgekeurd.
@@ -130,6 +163,28 @@ impl Fat<'_> {
     }
 }
 
+/// Bestanden van Ubuntu, ongewijzigd: shim-signed en grub-efi-amd64-signed. Zie THIRD_PARTY.md.
+static SHIM: &[u8] = include_bytes!("../../secureboot/shimx64.efi");
+static GRUB: &[u8] = include_bytes!("../../secureboot/grubx64.efi");
+static MOK: &[u8] = include_bytes!("../../secureboot/mmx64.efi");
+static FIRST: &[u8] = include_bytes!("../../secureboot/first.cfg");
+
+pub fn signed(img: &mut [u8]) -> Result<(), String> { sign(img).ok_or_else(|| "The Flashr engine has an unexpected layout, so the start files for Secure Boot could not be added. Turn Secure Boot support off and try again.".into()) }
+
+fn sign(img: &mut [u8]) -> Option<()> {
+    let mut f = Fat::open(img)?;
+    let efi = f.find(None, "EFI").filter(|e| e.dir)?.first;
+    let boot = f.find(Some(efi), "BOOT").filter(|e| e.dir)?.first;
+    f.find(Some(boot), REAL)?;
+    for n in ["BOOTX64.EFI", "grubx64.efi", "mmx64.efi", "MokManager.efi", "fbx64.efi"] { f.remove(Some(boot), n); }
+    f.remove(None, ENROLL);
+    let dir = match f.find(Some(efi), "ubuntu") { Some(e) => e.first, None => f.mkdir(efi, "ubuntu", b"UBUNTU     ")? };
+    for (to, name, short, data) in [(boot, "BOOTX64.EFI", b"BOOTX64 EFI", SHIM), (boot, "grubx64.efi", b"GRUBX64 EFI", GRUB), (boot, "mmx64.efi", b"MMX64   EFI", MOK), (dir, "grub.cfg", b"GRUB    CFG", FIRST)] {
+        while f.create(to, name, short, data).is_none() { f.grow(to).filter(|_| f.slots(Some(to)).len() < 512)?; }
+    }
+    Some(())
+}
+
 pub fn without_secure_boot(img: &mut [u8]) -> Result<(), String> { swap(img).ok_or_else(|| "The Flashr engine has an unexpected layout, so Secure Boot support could not be turned off. Turn it on and try again.".into()) }
 
 fn swap(img: &mut [u8]) -> Option<()> {
@@ -143,4 +198,21 @@ fn swap(img: &mut [u8]) -> Option<()> {
         f.create(boot, name, short, &data)?;
     }
     Some(())
+}
+
+/// Voor de tests: een lege FAT16 vullen met EFI/BOOT en een nagemaakte GRUB.
+#[cfg(test)]
+pub fn empty(img: &mut [u8]) {
+    let mut f = Fat::open(img).unwrap();
+    // De hoofdmap heeft geen cluster; EFI en BOOT komen daarom met de hand op cluster 2 en 3
+    let (root, a, b) = (f.root, f.place(2), f.place(3));
+    f.link(2, 0xFFFF);
+    f.link(3, 0xFFFF);
+    for (at, name, c) in [(root, b"EFI        ", 2u16), (a, b"BOOT       ", 3)] {
+        f.b[at..at + 11].copy_from_slice(name);
+        f.b[at + 11] = 0x10;
+        f.b[at + 26..at + 28].copy_from_slice(&c.to_le_bytes());
+    }
+    f.b[b] = 0;
+    f.create(3, REAL, b"GRUBX6~1EFI", b"grub").unwrap();
 }

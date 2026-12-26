@@ -62,6 +62,9 @@ impl Look {
         Ok(out.into_inner())
     }
 
+    /// Verandert mee met het uiterlijk.
+    pub fn sum(&self) -> String { format!("{THEME_VERSION}{:?}", self.skin.map(|d| d.path()).unwrap_or(Path::new(if std::ptr::eq(self.base, &THEME_DARK) { "dark" } else { "light" }))) }
+
     /// Gemiddelde kleur van de hoek rechtsonder in de achtergrond.
     fn corner(&self) -> String {
         let bytes = self.file("background.webp").or_else(|| self.file("background.png")).unwrap_or_default();
@@ -816,6 +819,8 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let mut classes = vec![];
     let mut tips = vec![];
     let mut boot_count = 0;
+    let mut start = vec![]; // voor het menu met Secure Boot aan
+    let mut starts = |image: &str, name: String, class: &str| start.push(crate::secure::Item { image: image.into(), name, class: class.into(), answer: None });
     for item in &cat.items {
         let p = item.path_on(&root);
         if item.bootable() && p.exists() {
@@ -823,6 +828,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
             let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             let image = format!("/{rel}");
             aliases.push(serde_json::json!({ "image": image, "alias": format!("{} {}", item.name, item.version) }));
+            starts(&image, format!("{} {}", item.name, item.version), &item.id);
             // App-tegel in de kleur van het product (icons/<id>.png in het thema)
             classes.push(serde_json::json!({ "key": class_key(&item.file), "class": item.id }));
             tips.push(serde_json::json!({
@@ -838,6 +844,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         let image = format!("/{rel}");
         aliases.push(serde_json::json!({ "image": image, "alias": pretty_name(&name) }));
+        starts(&image, pretty_name(&name), own_class(&name));
         classes.push(serde_json::json!({ "key": class_key(&name), "class": own_class(&name) }));
     }
     // Netwerkserver (FlashrNet) in de root: eigen naam, icoon en tip.
@@ -902,6 +909,14 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("ventoy.json"), text).map_err(|e| e.to_string())?;
 
+    // Hetzelfde menu nog eens voor pc's met Secure Boot aan (alleen als de stick daar een startdeel voor heeft)
+    let place = |i: &crate::secure::Item| (MENU_FOLDERS.iter().position(|f| i.image.starts_with(&format!("/{}/", f.0))).unwrap_or(9), i.name.to_lowercase());
+    start.sort_by_key(place);
+    for i in &mut start {
+        i.answer = config["auto_install"].as_array().into_iter().flatten().find(|a| a["image"] == i.image.as_str()).and_then(|a| a["template"][0].as_str()).map(String::from);
+    }
+    let secure = crate::secure::sync(root, &start, &look(&stick_style(root)))?;
+
     let old_m: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let manifest = serde_json::json!({
         "flashr": env!("CARGO_PKG_VERSION"),
@@ -911,6 +926,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         "theme": THEME_VERSION,
         "style": base_style(&stick_style(root)),
         "skin": skin_id(&stick_style(root)),
+        "secureBoot": secure,
         "netserver": if crate::netserver::on_stick(root) { old_m["netserver"].clone() } else { serde_json::Value::Null },
         "items": cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect::<Vec<_>>(),
         "files": manifest_files(root, cat),

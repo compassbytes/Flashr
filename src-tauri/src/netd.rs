@@ -755,7 +755,8 @@ fn drop_args(a: &[String]) -> String {
         || *w == "rd.live.check" || *w == "---" || *w == "--")).map(|w| format!(" {w}")).collect()
 }
 
-fn linux_boot(ix: &IsoIdx, path: &str, srv: &str, n: usize) -> Option<Boot> {
+/// Wat de ISO zelf als eerste start: kernel, initrds en instellingen (zonder wat bij het starten vanaf een dvd hoort).
+pub(crate) fn own_start(ix: &IsoIdx, path: &str) -> Option<(String, Vec<String>, String)> {
     const CFGS: [&str; 11] = ["boot/grub/loopback.cfg", "boot/grub/grub.cfg", "EFI/BOOT/grub.cfg", "boot/grub2/grub.cfg", "isolinux/isolinux.cfg", "isolinux/txt.cfg",
         "isolinux/live.cfg", "syslinux/syslinux.cfg", "boot/syslinux/syslinux.cfg", "syslinux.cfg", "EFI/boot/grub.cfg"];
     let mut ent = None;
@@ -767,7 +768,11 @@ fn linux_boot(ix: &IsoIdx, path: &str, srv: &str, n: usize) -> Option<Boot> {
     let k = isopath(&k, ix);
     if !ix.has(&k) { return None; }
     let initrds: Vec<String> = ir.iter().map(|x| isopath(x, ix)).filter(|x| ix.has(x)).collect();
-    let args = drop_args(&a);
+    Some((k, initrds, drop_args(&a)))
+}
+
+fn linux_boot(ix: &IsoIdx, path: &str, srv: &str, n: usize) -> Option<Boot> {
+    let (k, initrds, args) = own_start(ix, path)?;
     let u = format!("http://{srv}/m/{n}"); let iso = format!("http://{srv}/f/{n}.iso");
     let strip = |s: &str, pre: &str| s.split(' ').filter(|w| !w.starts_with(pre)).collect::<Vec<_>>().join(" ");
     let (args, sure) = if ix.has("casper") { (format!("boot=casper ip=dhcp url={iso}{}", strip(&args, "boot=casper")), true) }
@@ -791,12 +796,13 @@ fn linux_boot(ix: &IsoIdx, path: &str, srv: &str, n: usize) -> Option<Boot> {
 
 // ---------- ISO9660 (+ Rock Ridge / Joliet) ----------
 
-struct IsoIdx { files: HashMap<String, Vec<(u64, u64)>>, dirs: std::collections::HashSet<String> }
+#[derive(Default)]
+pub(crate) struct IsoIdx { pub files: HashMap<String, Vec<(u64, u64)>>, pub dirs: std::collections::HashSet<String> }
 impl IsoIdx {
     fn key(p: &str) -> String { p.trim_matches('/').to_lowercase() }
-    fn has(&self, p: &str) -> bool { let k = Self::key(p); self.files.contains_key(&k) || self.dirs.contains(&k) }
-    fn ext(&self, p: &str) -> Option<&Vec<(u64, u64)>> { self.files.get(&Self::key(p)) }
-    fn read_small(&self, iso: &str, p: &str) -> Option<Vec<u8>> {
+    pub fn has(&self, p: &str) -> bool { let k = Self::key(p); self.files.contains_key(&k) || self.dirs.contains(&k) }
+    pub fn ext(&self, p: &str) -> Option<&Vec<(u64, u64)>> { self.files.get(&Self::key(p)) }
+    pub fn read_small(&self, iso: &str, p: &str) -> Option<Vec<u8>> {
         let e = self.ext(p)?;
         let tot: u64 = e.iter().map(|x| x.1).sum();
         if tot > 4 << 20 { return None; }
@@ -807,7 +813,7 @@ impl IsoIdx {
     }
 }
 
-fn iso_index(path: &str) -> Option<IsoIdx> {
+pub(crate) fn iso_index(path: &str) -> Option<IsoIdx> {
     let mut f = std::fs::File::open(path).ok()?;
     let sec = |f: &mut std::fs::File, lba: u64, len: usize| -> Option<Vec<u8>> {
         f.seek(SeekFrom::Start(lba * 2048)).ok()?; let mut b = vec![0u8; len]; f.read_exact(&mut b).ok()?; Some(b)

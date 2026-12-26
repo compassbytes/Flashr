@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
 /// Een wim die los op schijf staat of als stukken (begin, lengte) in een ISO.
-pub struct Wim { f: File, parts: Vec<(u64, u64)>, table: Vec<u8>, meta: Vec<u8>, chunk: usize, kind: u32 }
+pub struct Wim { f: File, parts: Vec<(u64, u64)>, pub(crate) table: Vec<u8>, pub(crate) meta: Vec<u8>, pub(crate) boot_at: u64, chunk: usize, kind: u32 }
 
 #[derive(Clone, Copy)]
 struct Res { size: u64, flags: u8, at: u64, full: u64 }
@@ -20,7 +20,7 @@ const LZX: u32 = 0x40000;
 
 impl Wim {
     pub fn open(f: File, parts: Vec<(u64, u64)>) -> Option<Wim> {
-        let mut w = Wim { f, parts, table: vec![], meta: vec![], chunk: 0, kind: 0 };
+        let mut w = Wim { f, parts, table: vec![], meta: vec![], boot_at: 0, chunk: 0, kind: 0 };
         let h = w.read(0, 208)?;
         if !h.starts_with(b"MSWIM\0\0\0") { return None; }
         w.kind = u32l(&h, 16)?;
@@ -30,11 +30,12 @@ impl Wim {
         // De image waar hij van start; staat die niet in de kop, dan de laatste
         let mut boot = res(&h, 96)?;
         if boot.full == 0 { boot = w.table.chunks_exact(50).filter_map(|e| res(e, 0)).filter(|r| r.flags & 2 != 0).last()?; }
+        w.boot_at = boot.at;
         w.meta = w.whole(boot, 256 << 20)?;
         Some(w)
     }
 
-    fn read(&mut self, mut at: u64, mut n: usize) -> Option<Vec<u8>> {
+    pub(crate) fn read(&mut self, mut at: u64, mut n: usize) -> Option<Vec<u8>> {
         let mut o = Vec::with_capacity(n);
         for (start, len) in &self.parts {
             if at >= *len { at -= len; continue; }

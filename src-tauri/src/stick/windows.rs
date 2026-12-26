@@ -75,6 +75,24 @@ impl Dev {
     fn refresh(&self) { let _ = control(&self.f, REFRESH, &[], &mut []); }
 }
 
+/// Het startdeel voor Secure Boot van de stick waar dit pad ("E:\\") op staat.
+pub fn start_of(root: &std::path::Path) -> Option<std::path::PathBuf> {
+    const DEVICE_NUMBER: u32 = 0x002D_1080;
+    let letter = root.to_str()?.chars().next().filter(char::is_ascii_alphabetic)?;
+    let f = File::options().access_mode(0).share_mode(3).open(format!(r"\\.\{letter}:")).ok()?;
+    let mut b = [0u8; 12];
+    control(&f, DEVICE_NUMBER, &[], &mut b).ok()?;
+    let n = super::u32_at(&b, 4);
+    let d = File::options().read(true).share_mode(3).open(format!(r"\\.\PhysicalDrive{n}")).ok()?;
+    let mut b = vec![0u8; 48 + 144 * 132];
+    control(&d, LAYOUT, &[], &mut b).ok()?;
+    let name: Vec<u8> = super::START_NAME.encode_utf16().flat_map(u16::to_le_bytes).chain([0, 0]).collect();
+    // Derde regel van een GPT (soort 1); de naam staat achter het type, het nummer en de kenmerken
+    let ours = super::u32_at(&b, 0) == 1 && (0..(super::u32_at(&b, 4) as usize).min(132)).map(|i| &b[48 + i * 144..192 + i * 144])
+        .any(|e| super::u32_at(e, 24) == 3 && e[72..].starts_with(&name));
+    ours.then(|| format!(r"\\?\GLOBALROOT\Device\Harddisk{n}\Partition3\").into())
+}
+
 /// Een partitie voor Flashr alleen. Lukt het slot niet (er staat nog iets open), dan koppelt Windows hem
 /// toch los; open vensters op de stick verliezen dan hun toegang.
 fn lock(disk: u32, part: u32, size: u64) -> Result<Dev, String> {
@@ -98,8 +116,9 @@ fn work(n: u32, o: &Order, p: &Payload, on: &mut dyn FnMut(f64)) -> Result<u64, 
     let mut d = Dev::disk(n)?;
     let p2 = match o.op.as_str() {
         "fresh" => {
-            let n1 = super::part1_sectors(d.size, o.gpt, o.reserve_mb)?;
-            let fs = match o.fs.as_str() {
+            let mut f = Fresh { gpt: o.gpt, secure_boot: o.secure_boot, start: o.start, fs: Fs::ExFat, reserve_mb: o.reserve_mb, label: &o.label, serial: o.serial() };
+            let n1 = f.part1(d.size)?;
+            f.fs = match o.fs.as_str() {
                 "ntfs" => Fs::Later { fat: false },
                 // Tot 32 GB formatteert Windows FAT32 zelf, daarboven weigert het
                 "fat32" if n1 * SECTOR < 32 << 30 => Fs::Later { fat: true },
@@ -113,7 +132,7 @@ fn work(n: u32, o: &Order, p: &Payload, on: &mut dyn FnMut(f64)) -> Result<u64, 
             drop(locks);
             d.refresh();
             std::thread::sleep(Duration::from_secs(1));
-            super::fresh(&mut d, p, &Fresh { gpt: o.gpt, secure_boot: o.secure_boot, fs, reserve_mb: o.reserve_mb, label: &o.label, serial: o.serial() }, on)?;
+            super::fresh(&mut d, p, &f, on)?;
             PART1_START + n1
         }
         "keep" => {
@@ -172,9 +191,8 @@ if ('{format}' -and "$($v.FileSystem)" -ne '{format}') {{ Format-Volume -Partiti
 if ('{want}' -and "$($p.DriveLetter)" -ne '{want}' -and -not (Test-Path '{want}:\')) {{ try {{ Set-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber -NewDriveLetter '{want}' }} catch {{}} }}
 $p = Get-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber
 if (-not [int]$p.DriveLetter) {{ Add-PartitionAccessPath -DiskNumber {n} -PartitionNumber $p.PartitionNumber -AssignDriveLetter }}
-# De kleine opstartpartitie hoort geen stationsletter te hebben
-$q = Get-Partition -DiskNumber {n} | Where-Object {{ $_.Offset -eq {boot} }}
-if ($q -and [int]$q.DriveLetter) {{ Remove-PartitionAccessPath -DiskNumber {n} -PartitionNumber $q.PartitionNumber -AccessPath "$($q.DriveLetter):\" }}
+# De startdelen horen geen stationsletter te hebben
+Get-Partition -DiskNumber {n} | Where-Object {{ $_.Offset -ge {boot} -and [int]$_.DriveLetter }} | ForEach-Object {{ Remove-PartitionAccessPath -DiskNumber {n} -PartitionNumber $_.PartitionNumber -AccessPath "$($_.DriveLetter):\" }}
 'ok'
 "#, start = PART1_START * SECTOR, boot = p2 * SECTOR);
     let out = crate::util::powershell_for(&script, 300).await?;
