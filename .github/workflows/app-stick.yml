@@ -19,6 +19,7 @@ permissions:
 
 env:
   RUST: 1.100.1
+  LOOK: 210
 
 jobs:
   build:

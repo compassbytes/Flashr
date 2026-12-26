@@ -12,10 +12,10 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// Verhoog dit als de startbestanden anders worden; sticks met een ander getal worden dan helemaal opnieuw gevuld.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const STATE: &str = "flashr.json";
 static HELPER: &[u8] = include_bytes!("../secureboot/flashrwin.exe");
-use crate::stick::esp::SHIM as DEBIAN_SHIM;
+use crate::stick::esp::{GRUB as DEBIAN_GRUB, SHIM as DEBIAN_SHIM};
 /// Ongewijzigd uit Ubuntu 24.04; start alles waarvan de kernel door Canonical is ondertekend.
 static UBUNTU: [(&str, &[u8]); 2] = [("shimx64.efi", include_bytes!("../secureboot/ubuntu/shimx64.efi")), ("grubx64.efi", include_bytes!("../secureboot/ubuntu/grubx64.efi"))];
 static FIND_ISO: &[u8] = include_bytes!("../secureboot/find-iso.sh");
@@ -242,8 +242,8 @@ fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx) -> Result<Star
     if !plain { return Err(Fail::Not(NAME)); }
     let kernel = own.as_ref().map(|o| o.0.clone()).filter(|x| ix.has(x)).or_else(|| first(kernels)).ok_or(Fail::Not(UNKNOWN))?;
     let list = own.map(|o| o.1).filter(|l| !l.is_empty()).or_else(|| first(initrds).map(|x| vec![x])).ok_or(Fail::Not(UNKNOWN))?;
-    let signer = signature(file, ix, &kernel).ok_or(Fail::Not(UNSIGNED))?;
-    let shim = if signer == Signer::Ubuntu { ubuntu_shim(p)? } else { own_shim(p, file, ix)? };
+    let signed = signature(file, ix, &kernel).ok_or(Fail::Not(UNSIGNED))?;
+    let shim = if signed.iter().any(|s| has(s, b"Canonical Ltd. Secure Boot")) { ubuntu_shim(p)? } else { own_shim(p, file, ix, &signed)? };
     let dir = p.join("v").join(k);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
@@ -261,30 +261,68 @@ fn label(file: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&b).trim_end_matches([' ', '\0']).replace(' ', "\\x20"))
 }
 
-#[derive(PartialEq)]
-enum Signer { Ubuntu, Other }
-
-/// Wie heeft deze kernel ondertekend? None = niemand, dan weigert Secure Boot hem altijd.
-fn signature(file: &str, ix: &IsoIdx, path: &str) -> Option<Signer> {
+/// Handtekeningen onder deze kernel. None = geen, dan weigert Secure Boot hem altijd.
+fn signature(file: &str, ix: &IsoIdx, path: &str) -> Option<Vec<Vec<u8>>> {
     let parts = ix.ext(path)?;
     let mut f = File::open(file).ok()?;
-    let mut read = |at: u64, len: usize| -> Option<Vec<u8>> {
+    signatures(|at, len| {
         // Een kernel staat altijd in één stuk
         if parts.len() != 1 || at + len as u64 > parts[0].1 { return None; }
         let mut b = vec![0; len];
         f.seek(SeekFrom::Start(parts[0].0 + at)).ok()?;
         f.read_exact(&mut b).ok()?;
         Some(b)
-    };
+    })
+}
+
+/// De handtekeningen achter een startbestand (PKCS#7).
+fn signatures(mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<Vec<Vec<u8>>> {
     let head = read(0, 4096)?;
     let pe = u32::from_le_bytes(head.get(60..64)?.try_into().ok()?) as usize;
     if !head.starts_with(b"MZ") || !head.get(pe..)?.starts_with(b"PE\0\0") || head.get(pe + 24..pe + 26)? != [0x0B, 0x02] { return None; }
     let n = |o: usize| Some(u32::from_le_bytes(head.get(o..o + 4)?.try_into().ok()?));
     let (at, len) = (n(pe + 24 + 144)?, n(pe + 24 + 148)?);
     if at == 0 || !(16..1 << 20).contains(&len) { return None; }
-    let sig = read(at as u64, len as usize)?;
-    let has = |t: &[u8]| sig.windows(t.len()).any(|w| w == t);
-    Some(if has(b"Canonical Ltd. Secure Boot") { Signer::Ubuntu } else { Signer::Other })
+    let all = read(at as u64, len as usize)?;
+    let (mut v, mut i) = (vec![], 0);
+    while let Some(l) = all.get(i..i + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize).filter(|l| *l > 8) {
+        v.push(all.get(i + 8..i + l)?.to_vec());
+        i += l.next_multiple_of(8);
+    }
+    Some(v).filter(|v| !v.is_empty())
+}
+
+/// Een stuk DER: soort, inhoud en wat erna komt.
+fn der(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (kind, first) = (*b.first()?, *b.get(1)? as usize);
+    let (len, at) = if first < 128 { (first, 2) } else { let n = first & 127; if n > 4 { return None; } (b.get(2..2 + n)?.iter().fold(0, |a, x| a << 8 | *x as usize), 2 + n) };
+    Some((kind, b.get(at..at.checked_add(len)?)?, &b[at + len..]))
+}
+
+/// Naam van de sleutel waarmee getekend is, precies zoals hij ook in de shim staat.
+fn issuer(sig: &[u8]) -> Option<&[u8]> {
+    let (_, info, _) = der(sig)?;
+    let (_, body, _) = der(der(info)?.2)?;
+    let (_, mut rest, _) = der(body)?;
+    // Het laatste onderdeel is de lijst met ondertekenaars
+    let mut last = rest;
+    while !rest.is_empty() { let (_, inner, next) = der(rest)?; last = inner; rest = next; }
+    let (_, signer, _) = der(last)?;
+    let (_, id, _) = der(der(signer)?.2)?;
+    let after = der(id)?.2;
+    Some(&id[..id.len() - after.len()])
+}
+
+fn has(b: &[u8], t: &[u8]) -> bool { !t.is_empty() && b.windows(t.len()).any(|w| w == t) }
+
+/// Vertrouwt deze shim een van de handtekeningen? Zo niet, dan komt er een blauw scherm met "Access Denied"
+/// (Nobara tekent bijvoorbeeld met een eigen sleutel, die op elke pc eerst toegevoegd moet worden).
+fn trusts(shim: &[u8], sigs: &[Vec<u8>]) -> bool { sigs.iter().any(|s| issuer(s).is_some_and(|n| has(shim, n))) }
+
+/// Een GRUB met een lager nummer in de versieregel is ingetrokken; elke shim van nu weigert hem.
+fn revoked(grub: &[u8]) -> bool {
+    let at = grub.windows(6).position(|w| w == b"\ngrub,").map(|i| i + 6);
+    at.and_then(|i| String::from_utf8_lossy(&grub[i..grub.len().min(i + 4)]).split(',').next()?.parse::<u32>().ok()).is_none_or(|v| v < 5)
 }
 
 /// Hoofdversie uit de versieregel (SBAT) van een shim: "shim.debian,1,Debian,shim,16.1,https://...".
@@ -301,13 +339,17 @@ fn ubuntu_shim(p: &Path) -> Result<String, Fail> {
 }
 
 /// De shim en GRUB van de ISO zelf. Systemen van dezelfde makers delen ze.
-fn own_shim(p: &Path, file: &str, ix: &IsoIdx) -> Result<String, Fail> {
+fn own_shim(p: &Path, file: &str, ix: &IsoIdx, kernel: &[Vec<u8>]) -> Result<String, Fail> {
     let get = |n: &str| ix.read_small(file, &format!("EFI/BOOT/{n}"));
-    let (Some(mut shim), Some(grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
-    let has = |t: &[u8]| shim.windows(t.len()).any(|w| w == t);
-    if !has(b"Microsoft Corporation UEFI CA") && !has(b"Microsoft UEFI CA") { return Err(Fail::Not(UNSIGNED)); }
+    let (Some(mut shim), Some(mut grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
+    if !has(&shim, b"Microsoft Corporation UEFI CA") && !has(&shim, b"Microsoft UEFI CA") { return Err(Fail::Not(UNSIGNED)); }
     // Een oude shim van Debian kent alleen de sleutel van 2011. De GRUB van Debian start net zo goed met een nieuwere.
-    if shim_version(&shim).is_none_or(|v| v < 16) && grub.windows(25).any(|w| w == b"Debian Secure Boot Signer") { shim = DEBIAN_SHIM.to_vec(); }
+    if has(&grub, b"Debian Secure Boot Signer") {
+        if shim_version(&shim).is_none_or(|v| v < 16) { shim = DEBIAN_SHIM.to_vec(); }
+        if revoked(&grub) { grub = DEBIAN_GRUB.to_vec(); }
+    }
+    let loader = signatures(|at, len| grub.get(at as usize..at as usize + len).map(<[u8]>::to_vec)).unwrap_or_default();
+    if revoked(&grub) || !trusts(&shim, &loader) || !trusts(&shim, kernel) { return Err(Fail::Not(UNSIGNED)); }
     let name = { use sha2::{Digest, Sha256}; let mut h = Sha256::new(); h.update(&shim); h.update(&grub); hex::encode(&h.finalize()[..6]) };
     let dir = p.join("s").join(&name);
     std::fs::create_dir_all(&dir)?;
@@ -487,6 +529,20 @@ mod tests {
         assert_eq!(shim_version(DEBIAN_SHIM), Some(16));
         assert_eq!(shim_version(UBUNTU[0].1), Some(15));
         assert_eq!(shim_version(b"no version"), None);
+    }
+
+    #[test]
+    fn knows_who_is_trusted() {
+        let sigs = |b: &[u8]| signatures(|at, len| b.get(at as usize..at as usize + len).map(<[u8]>::to_vec)).unwrap();
+        assert!(trusts(DEBIAN_SHIM, &sigs(DEBIAN_GRUB)) && trusts(UBUNTU[0].1, &sigs(UBUNTU[1].1)));
+        assert!(!trusts(UBUNTU[0].1, &sigs(DEBIAN_GRUB)) && !trusts(DEBIAN_SHIM, &sigs(UBUNTU[1].1)));
+        assert!(!revoked(DEBIAN_GRUB) && !revoked(UBUNTU[1].1));
+        assert!(revoked(b"x\ngrub,1,Free Software") && revoked(b"nothing"));
+        if let Ok(d) = std::env::var("FLASHR_SB") {
+            let f = |n: &str| std::fs::read(format!("{d}/{n}")).unwrap();
+            println!("nobara grub {} kernel {} / {}", trusts(&f("nobara-bootx64.efi"), &sigs(&f("nobara-grubx64.efi"))), trusts(&f("nobara-bootx64.efi"), &sigs(&f("nobara-vmlinuz"))), revoked(&f("nobara-grubx64.efi")));
+            println!("rescatux grub {} / {}", trusts(DEBIAN_SHIM, &sigs(&f("rescatux-grubx64.efi"))), revoked(&f("rescatux-grubx64.efi")));
+        }
     }
 
     #[test]

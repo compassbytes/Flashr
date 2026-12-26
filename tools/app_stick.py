@@ -22,13 +22,17 @@ for one in ID.split('+'):
     item = next(i for i in CAT['items'] + CAT.get('moreItems', []) if i['id'] == one.replace('-answer', '').replace('-bios', ''))
     folder = 'files/' + FOLDERS[item['group']]; os.makedirs(folder, exist_ok=True)
     iso = folder + '/' + item['file']
-    fetch({'win11': WIN11, 'win10': WIN10}.get(one[:5], item['url']), iso, item.get('sha256') or '')
-    if item.get('url', '').endswith(('.bz2', '.zip')):
+    packed = item.get('url', '').endswith(('.bz2', '.zip'))
+    # The checksum in the catalog belongs to the ISO itself
+    fetch({'win11': WIN11, 'win10': WIN10}.get(one[:5], item['url']), iso, '' if packed else item.get('sha256') or '')
+    if packed:
         os.rename(iso, 'packed')
         if item['url'].endswith('.bz2'): shutil.copyfileobj(bz2.open('packed'), open(iso, 'wb'))
         else:
             z = zipfile.ZipFile('packed'); shutil.copyfileobj(z.open(next(n for n in z.namelist() if n.endswith('.iso'))), open(iso, 'wb'))
         os.remove('packed')
+        h = hashlib.file_digest(open(iso, 'rb'), 'sha256').hexdigest()
+        if item.get('sha256') and h != item['sha256'].lower(): raise SystemExit(f"checksum of {iso}: {h}, expected {item['sha256']}")
     size += os.path.getsize(iso)
 if ID in ('win11', 'win11-bios', 'win10', 'win10-bios'): shutil.copy(f"{HERE}/boot-engine/test/{'bios' if ID.endswith('bios') else 'uefi'}/autounattend.xml", 'files/')
 if ID == 'win11-answer':

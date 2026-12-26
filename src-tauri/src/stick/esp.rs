@@ -167,7 +167,7 @@ impl Fat<'_> {
 /// Deze shim is door Microsoft ondertekend met de sleutel van 2011 én die van 2023; nieuwe pc's kennen soms alleen de laatste.
 /// Bovendien kan hij een oudere shim van een ander systeem starten. Met een shim 15.8 vooraan zet die de pc uit.
 pub static SHIM: &[u8] = include_bytes!("../../secureboot/debian/shimx64.efi");
-static GRUB: &[u8] = include_bytes!("../../secureboot/debian/grubx64.efi");
+pub static GRUB: &[u8] = include_bytes!("../../secureboot/debian/grubx64.efi");
 static MOK: &[u8] = include_bytes!("../../secureboot/debian/mmx64.efi");
 static FIRST: &[u8] = include_bytes!("../../secureboot/first.cfg");
 
