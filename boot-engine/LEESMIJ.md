@@ -17,7 +17,7 @@ De startbestanden moeten dan vooraf klaargezet worden. Dat doet het script, op L
     ./overnemen.sh 1.1.19
     sudo ./maak-image.sh mijn.img 16 Win11.iso gparted.iso
 
-Nodig: gdisk, mtools, dosfstools, ntfs-3g, xorriso, p7zip, wimtools, python3-pil, het lettertype Inter (fonts-inter) en grub (voor grub-editenv).
+Nodig: gdisk, cpio, mtools, dosfstools, ntfs-3g, xorriso, p7zip, wimtools, python3-pil, het lettertype Inter (fonts-inter) en grub (voor grub-editenv).
 Windows staat dan twee keer op de stick: als ISO en uitgepakt. Voorlopig past er maar een Windows op via Secure Boot.
 
 ## Zo zit het in elkaar

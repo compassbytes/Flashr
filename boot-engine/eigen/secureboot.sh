@@ -14,6 +14,9 @@ set gfxmode=1920x1080,1280x800,1024x768,auto
 terminal_output gfxterm
 set theme=/flashr/theme.txt
 G
+mkdir -p "$T/c/scripts/live-premount"; cp "$H/zoekiso.sh" "$T/c/scripts/live-premount/flashr"; chmod 755 "$T/c/scripts/live-premount/flashr"
+echo '/scripts/live-premount/flashr' > "$T/c/scripts/live-premount/ORDER"
+(cd "$T/c"; find . | cpio -o -H newc --quiet) > "$F/v/zoekiso.cpio"
 RIJEN=()
 rij(){ # onthoudt naam en icoon voor het thema en geeft de klasse terug in $k
   local i=flashr-own l=${1,,}
@@ -22,14 +25,14 @@ rij(){ # onthoudt naam en icoon voor het thema en geeft de klasse terug in $k
   k=r${#RIJEN[@]}; RIJEN+=("$i=$1")
 }
 pak(){ xorriso -osirrox on -indev "$iso" -extract "$1" "$2" >/dev/null 2>&1; }
-regel(){ printf 'menuentry "%s" --class='"${k:-x}"' {\n linux "/v/%s/vmlinuz" %s\n initrd "/v/%s/initrd"\n}\n' "$n" "$n" "$1" "$n"; }
+regel(){ printf 'menuentry "%s" --class='"${k:-x}"' {\n linux "/v/%s/vmlinuz" %s\n initrd "/v/%s/initrd"%s\n}\n' "$n" "$n" "$1" "$n" "${2:-}"; }
 via(){ # start via de shim en GRUB van de distributie zelf; de keuze gaat mee in grubenv
-  local s=$1 o=$2 b
+  local s=$1 o=$2 x=${3:-} b
   if [ ! -d "$F/$s" ]; then
     for b in EFI/boot EFI/BOOT; do pak "/$b" "$T/x/$s" && break; done; chmod -R u+w "$T/x/$s"; mkdir "$F/$s"
     for b in "$T/x/$s"/*; do case $(basename "${b,,}") in bootx64.efi) cp "$b" "$F/$s/shimx64.efi";; grubx64.efi|mmx64.efi) cp "$b" "$F/$s/$(basename "${b,,}")";; esac; done
   fi
-  { echo 'set timeout=0'; regel "$o"; } > "$F/v/$n.cfg"; regel "$o" >> "$ALLES"
+  { echo 'set timeout=0'; regel "$o" "$x"; } > "$F/v/$n.cfg"; regel "$o" "$x" >> "$ALLES"
   rij "$n"; printf 'menuentry "%s" --class='$k' {\n set pick="%s"\n save_env -f /v/grubenv pick\n chainloader /%s/shimx64.efi\n}\n' "$n" "$n" "$s" >> "$HOOFD"
 }
 for iso in "$@"; do
@@ -39,7 +42,7 @@ for iso in "$@"; do
     rij "$n"; regel "boot=casper iso-scan/filename=/iso/$n.iso noprompt ---" >> "$HOOFD"
   elif pak /live/vmlinuz "$d/vmlinuz"; then
     pak /live/initrd.img "$d/initrd" || pak /live/initrd "$d/initrd"
-    via debian "boot=live components union=overlay username=user findiso=/iso/$n.iso"
+    via debian "boot=live components union=overlay username=user findiso=/iso/$n.iso" ' "/v/zoekiso.cpio"'
   elif pak /images/pxeboot/vmlinuz "$d/vmlinuz" || pak /boot/x86_64/loader/linux "$d/vmlinuz"; then
     pak /images/pxeboot/initrd.img "$d/initrd" || pak /boot/x86_64/loader/initrd "$d/initrd"
     l=$(blkid -o value -s LABEL "$iso"); s=$(tr -dc a-z <<<"${l,,}" | cut -c1-8)

@@ -44,7 +44,7 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g xorriso wimtools p7zip-full grub-common python3-pil fonts-inter shim-signed imagemagick tesseract-ocr >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g xorriso wimtools p7zip-full grub-common cpio python3-pil fonts-inter shim-signed imagemagick tesseract-ocr >/dev/null
           df -h / /mnt | tail -2; ls -la /dev/kvm
       - name: Make the stick image
         run: |
@@ -83,7 +83,7 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g xorriso wimtools p7zip-full grub-common python3-pil fonts-inter shim-signed imagemagick tesseract-ocr >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g xorriso wimtools p7zip-full grub-common cpio python3-pil fonts-inter shim-signed imagemagick tesseract-ocr >/dev/null
           df -h / /mnt | tail -2; ls -la /dev/kvm
       - name: Install
         run: |
