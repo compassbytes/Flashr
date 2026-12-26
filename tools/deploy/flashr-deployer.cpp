@@ -298,7 +298,7 @@ static void paint(Graphics &g, double t) {
   RectF m(L0 + 348, top + 8, 28, 28); box(g, rgb(0xffffff), m, 14); box(g, rgb(0x3d4a60), RectF(m.X + 9, m.Y + 13, 10, 2), 1); buttons.push_back({ m, 1 });
   // Flashy throws each program onto the new PC (the same throw as src/throwing.ts)
   int mood = over ? (failed ? THINK : CHEER) : need ? THINK : retry && t - packs[cur].since < 5 ? SAD : phase == 0 ? WAVE : HAPPY;
-  const float TURN = 1.3f, GO = 14 / 24.f, FLY = .5f; static double began = -1; bool busy = (cur >= 0 || copying) && !still && mood == HAPPY && throws; if (!busy) began = -1; else if (began < 0) began = t;
+  const float TURN = 1.4f, GO = 21 / 36.f, FLY = .5f; static double began = -1; bool busy = (cur >= 0 || copying) && !still && mood == HAPPY && throws; if (!busy) began = -1; else if (began < 0) began = t;
   double turns = busy ? (t - began) / TURN : 0; float hit = (float)(turns - GO - FLY), nudge = hit > 0 ? 2.5f * (float)exp(-fmod(hit, 1.) * TURN * 9) : 0;
   int shown = max(0, min((cur < 0 ? (over ? n : 0) : cur) - 7, n - 8)); // the PC shows eight programs at most
   // Scene
@@ -313,22 +313,21 @@ static void paint(Graphics &g, double t) {
     else { box(g, rgb(0xeaf2ff), in, 5); for (int i = shown; i < n && i < shown + 8; i++) { int k = i - shown; RectF r(px + 10 + (k % 4) * 27.f, py + 9 + (k / 4) * 30.f, 23, 25); const Pack &p = packs[i];
       if (p.state == 2 && p.logo) letter(g, p, rgb(0x0b63e5), rgb(0xffffff), r, 6, 11); else { box(g, p.state == 2 ? rgb(0x0b63e5) : p.state == 3 ? rgb(0xd93a4b) : rgb(0x0b63e5, .12f), r, 6); if (p.state > 1) words(g, p.name.substr(0, 1), 2, 11, rgb(0xffffff), r, 1, false, true); } } }
     LinearGradientBrush f(PointF(0, py + 75), PointF(0, py + 84), rgb(0xdfe6f1), rgb(0xaeb9cb)); GraphicsPath o; shape(o, RectF(px - 11, py + 76, 146, 7), 2, 2, 6, 6); g.FillPath(&f, &o); }
-  // What he throws: in his hand behind him, in the air in front
-  auto app = [&](bool air) { for (int c = (int)turns; busy && c >= 0 && c > (int)turns - 2; c--) {
-    float u = (float)(turns - c), w = (u - GO) / FLY; if (u < .04f || w >= 1 || (w > 0) != air) continue;
-    float f = min(u, GO) * 24; int i = min(23, (int)f), j = (i + 1) % 24; f -= i; float fx = x + 4 + 140 * (HAND[i][0] + (HAND[j][0] - HAND[i][0]) * f), fy = y + 8 + 140 * (HAND[i][1] + (HAND[j][1] - HAND[i][1]) * f), z = 30 * min(1.f, (u - .04f) / .1f), r = -14 + 28 * min(1.f, u / GO);
-    if (air) { int k = cur < 0 ? 0 : cur - shown; float X = x + 208 + (copying ? 62 : 21.5f + (k % 4) * 27), Y = y + 41 + (copying ? 38 : 21.5f + (k / 4) * 30); fx += (X - fx) * w; fy += (Y - fy) * w - 31 * (float)sin(w * 3.14159); z = 30 * (1 - .3f * w); r += w * 346; }
+  // What he throws: first in his hand, then in the air
+  auto app = [&] { for (int c = (int)turns; busy && c >= 0 && c > (int)turns - 2; c--) {
+    float u = (float)(turns - c), w = (u - GO) / FLY; if (u < .04f || w >= 1) continue;
+    float f = min(u, GO) * 36; int i = min(35, (int)f), j = (i + 1) % 36; f -= i; float fx = x + 4 + 140 * (HAND[i][0] + (HAND[j][0] - HAND[i][0]) * f), fy = y + 8 + 140 * (HAND[i][1] + (HAND[j][1] - HAND[i][1]) * f), z = 30 * min(1.f, (u - .04f) / .1f), r = -14 + 28 * min(1.f, u / GO);
+    if (w > 0) { int k = cur < 0 ? 0 : cur - shown; float X = x + 208 + (copying ? 62 : 21.5f + (k % 4) * 27), Y = y + 41 + (copying ? 38 : 21.5f + (k / 4) * 30); fx += (X - fx) * w; fy += (Y - fy) * w - 31 * (float)sin(w * 3.14159); z = 30 * (1 - .3f * w); r += w * 346; }
     if (z < 3) continue;
     GraphicsState o = g.Save(); g.TranslateTransform(fx, fy); g.RotateTransform(r); RectF q(-z / 2, -z / 2, z, z);
     if (copying) { box(g, rgb(0xffffff), q, z * .3f); box(g, rgb(0x0b63e5), RectF(-z * .26f, -z * .24f, z * .26f, z * .2f), z * .06f); box(g, rgb(0x0b63e5), RectF(-z * .26f, -z * .16f, z * .52f, z * .4f), z * .08f); }
     else letter(g, packs[cur], rgb(0xffffff), rgb(0x0b63e5), q, z * .3f, max(6.f, z * .47f));
     g.Restore(o);
   } };
-  app(false);
   // Flashy
-  if (busy) { int f = (int)(fmod(turns, 1.) * 24); float s = throws->GetWidth() / 6.f; g.DrawImage(throws, RectF(x + 4, y + 8, 140, 140), f % 6 * s, f / 6 * s, s, s, UnitPixel); }
+  if (busy) { int f = (int)(fmod(turns, 1.) * 36); float s = throws->GetWidth() / 6.f; g.DrawImage(throws, RectF(x + 4, y + 8, 140, 140), f % 6 * s, f / 6 * s, s, s, UnitPixel); }
   else { Bitmap *b = flashy[mood]; float up = (float)(sin(tt * 3.49) * .5 + .5) * -5; GraphicsState o = g.Save(); g.TranslateTransform(x + 74, y + 78 + up); g.RotateTransform((float)sin(tt * 3.49) * 1.2f); if (b) g.DrawImage(b, RectF(-70, -70, 140, 140)); g.Restore(o); }
-  app(true);
+  app();
   g.ResetClip();
   // Text
   y += 154; words(g, title, 2, 19, rgb(0x021b45), RectF(x + 6, y, 340, 26)); words(g, line, 0, 13, rgb(0x5a677d), RectF(x + 6, y + 27, 340, over && failed ? 58.f : 39.f), 0, true); y += 77 + (over && failed ? 18 : 0);
