@@ -4,8 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
+/// Losse testversie (gebouwd met FLASHR_TRIAL): eigen gegevens en geen updates, zodat de gewone Flashr ernaast ongemoeid blijft.
+pub const TRIAL: bool = option_env!("FLASHR_TRIAL").is_some();
+/// Map van het programma in AppData, gelijk aan de identifier waarmee gebouwd is.
+#[cfg(windows)]
+const APP_DIR: &str = if TRIAL { "com.compassbytes.flashr.trial" } else { "com.compassbytes.flashr" };
+
 fn beside_exe() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.parent()?.join("flashr-data"))
+    Some(std::env::current_exe().ok()?.parent()?.join(if TRIAL { "flashr-trial-data" } else { "flashr-data" }))
 }
 
 pub fn dir() -> Option<PathBuf> {
@@ -42,7 +48,7 @@ fn create() {
     let Some(d) = beside_exe() else { return };
     if d.exists() || crate::update::installed_windows() || std::fs::create_dir(&d).is_err() { return; }
     if crate::update::old_path(&exe).exists() {
-        let own = |k: &str| std::env::var_os(k).map(|p| PathBuf::from(p).join("com.compassbytes.flashr"));
+        let own = |k: &str| std::env::var_os(k).map(|p| PathBuf::from(p).join(APP_DIR));
         if let (Some(roaming), Some(local)) = (own("APPDATA"), own("LOCALAPPDATA")) { bring_over(&roaming, &local, &d); }
     }
 }
@@ -84,7 +90,7 @@ pub fn init() {
     }
     #[cfg(windows)]
     if let Some(profile) = session::other_profile() {
-        let d = profile.join(r"AppData\Local\com.compassbytes.flashr");
+        let d = profile.join(r"AppData\Local").join(APP_DIR);
         // SAFETY: zie hierboven.
         if std::fs::create_dir_all(&d).is_ok() { unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", d) }; }
     }

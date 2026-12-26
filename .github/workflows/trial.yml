@@ -1,0 +1,54 @@
+name: Trial app
+
+# Builds the separate trial version (own name, own data, no updates) and starts it on a real Windows. Nothing is released.
+on:
+  push:
+    paths: [.github/workflows/trial.yml, src-tauri/tauri.trial.conf.json, src-tauri/src/portable.rs]
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+  FLASHR_TRIAL: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 >/dev/null
+          rustup toolchain install $RUST --profile minimal --target x86_64-pc-windows-gnu; rustup default $RUST
+          npm ci --no-audit --no-fund
+          npx tauri build --target x86_64-pc-windows-gnu --no-bundle --config src-tauri/tauri.trial.conf.json
+          mkdir out; cp src-tauri/target/x86_64-pc-windows-gnu/release/flashr-app.exe out/Flashr-test.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trial
+          path: out
+          retention-days: 1
+
+  start:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: trial
+          path: app
+      - shell: pwsh
+        run: |
+          Start-Process "$PWD\app\Flashr-test.exe"; Start-Sleep 25
+          $a = @(Get-Process Flashr-test -ErrorAction SilentlyContinue)
+          $w = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match "flashr-trial-data")
+          "$($a.Count) running, title '$($a.MainWindowTitle)', $($w.Count) screens, own data: $(Test-Path app\flashr-trial-data), data of the normal Flashr touched: $((Test-Path app\flashr-data) -or (Test-Path "$env:APPDATA\com.compassbytes.flashr"))"
+          if ($a.Count -ne 1 -or $a[0].MainWindowTitle -ne "Flashr test" -or -not $w.Count -or (Test-Path app\flashr-data)) { exit 1 }
