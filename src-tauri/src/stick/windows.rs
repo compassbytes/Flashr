@@ -1,0 +1,214 @@
+//! De stick zelf openen op Windows. Flashr draait daar al als beheerder.
+
+use super::{keep, room, Disk, Fresh, Fs, Order, Payload, MB, PART1_START, PART2_BYTES, SECTOR};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+use std::time::Duration;
+use windows_sys::Win32::System::IO::DeviceIoControl;
+
+const LAYOUT: u32 = 0x0007_0050;
+const LENGTH: u32 = 0x0007_405C;
+const GEOMETRY: u32 = 0x0007_00A0;
+const REFRESH: u32 = 0x0007_0140;
+const DELETE_LAYOUT: u32 = 0x0007_C100;
+const QUERY: u32 = 0x002D_1400;
+const LOCK: u32 = 0x0009_0018;
+const DISMOUNT: u32 = 0x0009_0020;
+const WHOLE_VOLUME: u32 = 0x0009_0083;
+const WRITE_THROUGH: u32 = 0x8000_0000;
+const BUS_USB: u32 = 7;
+
+struct Dev { f: File, size: u64 }
+
+impl Read for Dev { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.f.read(b) } }
+impl Write for Dev {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.f.write(b) }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+impl Seek for Dev { fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> { self.f.seek(p) } }
+impl Disk for Dev {
+    fn size(&self) -> u64 { self.size }
+    // Geopend zonder tussenopslag (WRITE_THROUGH), dus er valt niets weg te schrijven
+    fn settle(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+fn control(f: &File, code: u32, input: &[u8], out: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0u32;
+    let ok = unsafe {
+        DeviceIoControl(f.as_raw_handle(), code, input.as_ptr().cast(), input.len() as u32, out.as_mut_ptr().cast(), out.len() as u32, &mut n, std::ptr::null_mut())
+    };
+    if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(n as usize) }
+}
+
+fn open(path: &str) -> std::io::Result<File> {
+    // Delen mag: Windows zelf heeft de stick ook open. Tegen meeschrijven helpt het slot op de volumes.
+    File::options().read(true).write(true).share_mode(3).custom_flags(WRITE_THROUGH).open(path)
+}
+
+struct Part { number: u32, start: u64 }
+
+impl Dev {
+    fn disk(n: u32) -> Result<Dev, String> {
+        let err = |e: std::io::Error| format!("The stick could not be opened: {e}");
+        let f = open(&format!(r"\\.\PhysicalDrive{n}")).map_err(err)?;
+        let mut b = [0u8; 1024];
+        control(&f, LENGTH, &[], &mut b[..8]).map_err(err)?;
+        let size = u64::from_le_bytes(b[..8].try_into().unwrap());
+        control(&f, GEOMETRY, &[], &mut b).map_err(err)?;
+        if super::u32_at(&b, 20) != 512 { return Err("This stick uses 4K sectors, which the boot engine does not support.".into()); }
+        control(&f, QUERY, &[0u8; 12], &mut b).map_err(err)?;
+        if super::u32_at(&b, 28) != BUS_USB && !std::env::var("FLASHR_TEST_DISK").is_ok_and(|d| d == n.to_string()) {
+            return Err("For safety Flashr only works on USB sticks.".into());
+        }
+        Ok(Dev { f, size })
+    }
+
+    fn parts(&self) -> Vec<Part> {
+        let mut b = vec![0u8; 48 + 144 * 132];
+        if control(&self.f, LAYOUT, &[], &mut b).is_err() { return vec![]; }
+        (0..(super::u32_at(&b, 4) as usize).min(132)).map(|i| 48 + i * 144)
+            .map(|o| Part { number: super::u32_at(&b, o + 24), start: super::u64_at(&b, o + 8) })
+            .filter(|p| p.number > 0).collect()
+    }
+
+    fn refresh(&self) { let _ = control(&self.f, REFRESH, &[], &mut []); }
+}
+
+/// Een partitie voor Flashr alleen. Lukt het slot niet (er staat nog iets open), dan koppelt Windows hem
+/// toch los; open vensters op de stick verliezen dan hun toegang.
+fn lock(disk: u32, part: u32, size: u64) -> Result<Dev, String> {
+    let path = format!(r"\\?\GLOBALROOT\Device\Harddisk{disk}\Partition{part}");
+    let f = open(&path).map_err(|e| format!("The stick is still in use. Close open files and windows on it and try again.\n{e}"))?;
+    let _ = control(&f, WHOLE_VOLUME, &[], &mut []);
+    let mut locked = false;
+    for i in 0..20 {
+        locked = control(&f, LOCK, &[], &mut []).is_ok();
+        if locked { break; }
+        if i == 10 { let _ = control(&f, DISMOUNT, &[], &mut []); }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let gone = control(&f, DISMOUNT, &[], &mut []);
+    if !locked { gone.map_err(|e| format!("The stick is still in use. Close open files and windows on it and try again.\n{e}"))?; }
+    Ok(Dev { f, size })
+}
+
+/// Het schrijfwerk zelf. Geeft terug waar partitie 2 begint.
+fn work(n: u32, o: &Order, p: &Payload, on: &mut dyn FnMut(f64)) -> Result<u64, String> {
+    let mut d = Dev::disk(n)?;
+    let p2 = match o.op.as_str() {
+        "fresh" => {
+            let n1 = super::part1_sectors(d.size, o.gpt, o.reserve_mb)?;
+            let fs = match o.fs.as_str() {
+                "ntfs" => Fs::Later { fat: false },
+                // Tot 32 GB formatteert Windows FAT32 zelf, daarboven weigert het
+                "fat32" if n1 * SECTOR < 32 << 30 => Fs::Later { fat: true },
+                "fat32" => Fs::Fat32,
+                _ => Fs::ExFat,
+            };
+            let locks = d.parts().iter().map(|x| lock(n, x.number, 0)).collect::<Result<Vec<_>, _>>()?;
+            // Eerst de oude indeling weg; daarna is er geen volume meer dat het schrijven tegenhoudt
+            super::zero(&mut d, 0, MB)?;
+            let _ = control(&d.f, DELETE_LAYOUT, &[], &mut []);
+            drop(locks);
+            d.refresh();
+            std::thread::sleep(Duration::from_secs(1));
+            super::fresh(&mut d, p, &Fresh { gpt: o.gpt, secure_boot: o.secure_boot, fs, reserve_mb: o.reserve_mb, label: &o.label, serial: o.serial() }, on)?;
+            PART1_START + n1
+        }
+        "keep" => {
+            let r = room(&mut d)?;
+            if !r.free { return Err("There is not enough free space behind the first partition.".into()); }
+            let p2 = PART1_START + r.part1;
+            keep(&mut d, p, p2, o.secure_boot, on)?;
+            p2
+        }
+        "update" => {
+            let p2 = super::find(&mut d)?.ok_or("This is not a Flashr stick, or its layout is damaged. Make the stick again.")?;
+            let mut vol = match d.parts().iter().find(|x| x.start == p2 * SECTOR) { Some(x) => Some(lock(n, x.number, PART2_BYTES as u64)?), None => None };
+            super::update(&mut d, vol.as_mut(), p, o.secure_boot, on)?;
+            p2
+        }
+        _ => return Err("Unknown task.".into()),
+    };
+    d.refresh();
+    Ok(p2)
+}
+
+pub async fn run(o: Order, mut on: impl FnMut(f64)) -> Result<(), String> {
+    let n: u32 = o.disk.parse().map_err(|_| "Unknown disk.")?;
+    let (archive, sha) = (o.archive.clone(), o.sha.clone());
+    let payload = tokio::task::spawn_blocking(move || Payload::open(std::path::Path::new(&archive), &sha)).await.map_err(|e| e.to_string())??;
+
+    // De letter die de stick nu heeft, houdt hij straks
+    let letter = crate::util::powershell_for(&format!("(Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Where-Object {{ [int]$_.DriveLetter }} | Select-Object -First 1).DriveLetter"), 60)
+        .await.ok().and_then(|s| s.trim().chars().next()).filter(|c| c.is_ascii_alphabetic());
+    if o.op == "keep" {
+        let shrink = tokio::task::spawn_blocking(move || room(&mut Dev::disk(n)?)).await.map_err(|e| e.to_string())??;
+        if !shrink.free { shrink_part1(n).await?; }
+    }
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let order = o.clone();
+    let job = tokio::task::spawn_blocking(move || work(n, &order, &payload, &mut |p| { let _ = tx.send(p); }));
+    while let Some(p) = rx.recv().await { on(p * 0.95); }
+    let p2 = job.await.map_err(|e| e.to_string())??;
+
+    let format = match (o.op.as_str(), o.fs.as_str()) { ("fresh", "ntfs") => "NTFS", ("fresh", "fat32") => "FAT32", _ => "" };
+    let label: String = o.label.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let want = letter.map(String::from).unwrap_or_default();
+    let script = format!(r#"
+$ErrorActionPreference = 'Stop'
+$p = $null
+for ($i = 0; $i -lt 40 -and -not $p; $i++) {{
+  if ($i % 5 -eq 0) {{ Update-HostStorageCache -ErrorAction SilentlyContinue }}
+  $p = Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Where-Object {{ $_.Offset -eq {start} }}
+  if (-not $p) {{ Start-Sleep -Milliseconds 500 }}
+}}
+if (-not $p) {{ throw 'Windows does not see the new partition. Unplug the stick, plug it back in and try again.' }}
+$v = Get-Volume -Partition $p -ErrorAction SilentlyContinue
+# Een stick boven 32 GB met FAT32 is al geformatteerd
+if ('{format}' -and "$($v.FileSystem)" -ne '{format}') {{ Format-Volume -Partition $p -FileSystem {format} -NewFileSystemLabel '{label}' -Force -Confirm:$false | Out-Null }}
+if ('{want}' -and "$($p.DriveLetter)" -ne '{want}' -and -not (Test-Path '{want}:\')) {{ try {{ Set-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber -NewDriveLetter '{want}' }} catch {{}} }}
+$p = Get-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber
+if (-not [int]$p.DriveLetter) {{ Add-PartitionAccessPath -DiskNumber {n} -PartitionNumber $p.PartitionNumber -AssignDriveLetter }}
+# De kleine opstartpartitie hoort geen stationsletter te hebben
+$q = Get-Partition -DiskNumber {n} | Where-Object {{ $_.Offset -eq {boot} }}
+if ($q -and [int]$q.DriveLetter) {{ Remove-PartitionAccessPath -DiskNumber {n} -PartitionNumber $q.PartitionNumber -AccessPath "$($q.DriveLetter):\" }}
+'ok'
+"#, start = PART1_START * SECTOR, boot = p2 * SECTOR);
+    let out = crate::util::powershell_for(&script, 300).await?;
+    if !out.trim().ends_with("ok") { return Err(format!("The stick could not be prepared.\n{}", out.trim())); }
+    on(1.0);
+    Ok(())
+}
+
+/// Partitie 1 32 MB kleiner maken; Windows kan dat alleen bij NTFS.
+async fn shrink_part1(n: u32) -> Result<(), String> {
+    let out = crate::util::powershell_for(&format!(r#"
+$ErrorActionPreference = 'Stop'
+$p = Get-Partition -DiskNumber {n} | Where-Object {{ $_.Offset -eq {start} }}
+$v = Get-Volume -Partition $p
+if ($v.FileSystem -ne 'NTFS') {{ 'fs'; exit }}
+if ($v.SizeRemaining -lt 64MB) {{ 'full'; exit }}
+Resize-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber -Size ($p.Size - 32MB)
+'ok'
+"#, start = PART1_START * SECTOR), 600).await?;
+    match out.trim().lines().last().unwrap_or_default().trim() {
+        "ok" => Ok(()),
+        "fs" => Err("There is no free space behind the first partition, and this file system cannot be made smaller. Make the stick from scratch instead.".into()),
+        "full" => Err("There is less than 64 MB free on the stick. Remove a file and try again.".into()),
+        _ => Err(format!("The first partition could not be made smaller.\n{}", out.trim())),
+    }
+}
+
+/// Alleen voor de tests in GitHub Actions: zelfde opdracht als op Linux, uitkomst in een bestand.
+pub fn main() -> i32 {
+    let mut args = std::env::args().skip(2);
+    let (Some(order), Some(result)) = (args.next(), args.next()) else { return 2 };
+    let res = std::fs::read_to_string(order).map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str::<Order>(&t).map_err(|e| e.to_string()))
+        .and_then(|o| tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?.block_on(run(o, |_| {})));
+    let _ = std::fs::write(result, res.as_ref().err().map(String::as_str).unwrap_or("ok"));
+    res.is_err() as i32
+}

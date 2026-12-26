@@ -17,7 +17,7 @@ Flashr makes a bootable USB stick with several operating systems and rescue tool
 - **FlashrNet:** start other PCs over your own network (PXE), without a stick.
 - **No account, no telemetry, no advertising.** See [PRIVACY.md](PRIVACY.md).
 
-Flashr uses the official, unmodified [Ventoy](https://www.ventoy.net) as its boot engine and downloads it from Ventoy's own releases. Flashr is not affiliated with Ventoy, Microsoft or the makers of the systems in the catalog, and does not host or distribute Windows.
+Flashr uses the official, unmodified [Ventoy](https://www.ventoy.net) as its boot engine and downloads it from Ventoy's own releases. Flashr sets up the stick itself, in the same layout as Ventoy, and puts Ventoy's boot files on it unchanged. Flashr is not affiliated with Ventoy, Microsoft or the makers of the systems in the catalog, and does not host or distribute Windows.
 
 ## Download
 
