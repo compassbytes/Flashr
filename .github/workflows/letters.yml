@@ -1,0 +1,16 @@
+name: Drive letters
+on: { push: { branches: ["claude/project-thread-8vtev7"], paths: [".github/workflows/letters.yml", "boot-engine/test/letters.*"] } }
+permissions: { contents: read }
+jobs:
+  letters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf mtools gdisk dosfstools ntfs-3g imagemagick tesseract-ocr >/dev/null
+          curl -fsSL --retry 3 -o win.iso "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso"
+          python3 -u boot-engine/test/letters.py win.iso
