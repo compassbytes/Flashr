@@ -18,9 +18,12 @@ check "copied to the PC" (Test-Path "$home2\flashr-deployer.exe")
 $task = Get-ScheduledTask | Where-Object TaskName -match "Flashr"; check "starts with the first sign-in" ($task -and $task.Triggers[0].CimClass.CimClassName -match "Logon")
 (icacls $home2) -join "`n"
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+# Windows Server has animations off: Flashy only throws with them on
+Add-Type -Namespace Win -Name Look -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);'
+"animations on: $([Win.Look]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3))"
 $task | Start-ScheduledTask
 $end = (Get-Date).AddMinutes(16); $n = 0
-while (-not (Test-Path "$home2\finished") -and (Get-Date) -lt $end) { Start-Sleep 5; if ($n++ -in 0, 2, 6, 14, 30) { shot "run$n" } }
+while (-not (Test-Path "$home2\finished") -and (Get-Date) -lt $end) { Start-Sleep 5; if ($n++ -in 0, 2, 6, 14, 30) { shot "run$n" }; if ($n -eq 7) { 1..6 | ForEach-Object { Start-Sleep -Milliseconds 150; shot "throw$_" } } }
 Start-Sleep 4; shot "end"
 Get-Content "$home2\log.txt" | ForEach-Object { "LOG $_" }; Get-Content "$home2\state.ini"
 check "finished" (Test-Path "$home2\finished")
