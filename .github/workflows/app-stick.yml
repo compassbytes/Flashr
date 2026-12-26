@@ -57,7 +57,7 @@ jobs:
       max-parallel: 18
       matrix:
         s: ${{ fromJSON(needs.build.outputs.systems) }}
-    name: ${{ matrix.s.id }}
+    name: ${{ matrix.s.id }} ${{ matrix.s.modes }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -80,15 +80,19 @@ jobs:
           sudo apt-get update -q >/dev/null
           sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf ntfs-3g mtools imagemagick tesseract-ocr libwebkit2gtk-4.1-0 >/dev/null
       - name: Make the stick
-        run: python3 tools/app_stick.py app/flashr-test $ID
+        run: |
+          python3 tools/app_stick.py app/flashr-test $ID | tee out.txt
+          # Not signed by its maker: the app says so, and there is nothing to start
+          grep -q '"ready": \[\]' out.txt && echo "SKIP=1" >> "$GITHUB_ENV" || true
       - name: Start it
+        if: env.SKIP != '1'
         run: |
           bad=0
           for m in ${{ matrix.s.modes }}; do
             echo "=== $m"
             export INSTALL=; case $m in install-*) export INSTALL=1; esac
             w="$WANT"; t=300; [ -z "$INSTALL" ] || { w="Getting ready|Getting devices|Just a moment|country or region|Hi there"; t=420; }
-            k=ret; [ "${m#*-}" = sb ] || k="ret 3s ret 3s ret"
+            k=ret; [ "${m#*-}" = sb ] || k="ret 4s down ret 8s ret"
             python3 -u boot-engine/test/vmtest.py stick.img ${m#*-} "$k" "$w" $t "$KEYS" || bad=1
           done
           exit $bad
@@ -130,7 +134,7 @@ jobs:
           sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf imagemagick tesseract-ocr >/dev/null
           qemu-img convert -f vpc -O raw -o preallocation=off stick.vhd stick.img; rm stick.vhd; bad=0
           for m in sb uefi bios; do
-            k=ret; [ $m = sb ] || k="ret 3s ret 3s ret"
+            k=ret; [ $m = sb ] || k="ret 4s down ret 8s ret"
             python3 -u boot-engine/test/vmtest.py stick.img $m "$k" "keymap|Configuring|Which language" 260 || bad=1
           done
           exit $bad

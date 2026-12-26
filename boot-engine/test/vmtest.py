@@ -67,7 +67,7 @@ if os.environ.get("INSTALL"):
     vm.wait(); second()
 while time.time() - t0 < limit:
     time.sleep(6); text = screen()
-    if re.search(want, text, re.I):
+    if re.search(want, text, re.I) and not re.search(menu, text):
         print("treffer na", int(time.time() - t0), "s")
         for k in after:
             if k == "beeld": print("TUSSENSCHERM:", screen()[-700:]); show("tussen")

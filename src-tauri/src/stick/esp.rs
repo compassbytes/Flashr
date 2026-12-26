@@ -182,6 +182,9 @@ fn sign(img: &mut [u8]) -> Option<()> {
     for (to, name, short, data) in [(boot, "BOOTX64.EFI", b"BOOTX64 EFI", SHIM), (boot, "grubx64.efi", b"GRUBX64 EFI", GRUB), (boot, "mmx64.efi", b"MMX64   EFI", MOK), (dir, "grub.cfg", b"GRUB    CFG", FIRST)] {
         while f.create(to, name, short, data).is_none() { f.grow(to).filter(|_| f.slots(Some(to)).len() < 512)?; }
     }
+    // De tweede FAT gelijk aan de eerste, voor computers die daarnaar kijken
+    let len = (f.root - f.fat) / 2;
+    f.b.copy_within(f.fat..f.fat + len, f.fat + len);
     Some(())
 }
 

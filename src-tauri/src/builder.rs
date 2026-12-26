@@ -468,7 +468,7 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     }
 
     // 6. Updating the menu met nette namen voor alles wat erop staat
-    r.send("finish", "running", 0.5, "Updating the menu");
+    r.send("finish", "running", 0.5, "Updating the menu and the start files for Secure Boot");
     write_config(&root, &cat).map_err(|e| fail(&mut r, "finish", e))?;
     // Eindcontrole: staat alles echt op de stick? Anders geen "klaar" melden.
     let mut missing = vec![];
@@ -494,6 +494,10 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
         let names: Vec<&str> = failed.iter().filter(|(.., why)| reason(why) == step).map(|(_, n, _)| n.as_str()).collect();
         if !names.is_empty() { r.send(step, "done", 1.0, names.join(", ")); }
     }
+    // Welke systemen alleen starten als Secure Boot uit staat
+    let m: serde_json::Value = std::fs::read(root.join("flashr.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    let names: Vec<&str> = m["secureBoot"]["not"].as_array().into_iter().flatten().filter_map(|x| x[0].as_str()).collect();
+    if !names.is_empty() { r.send("unsigned", "done", 1.0, names.join(", ")); }
     r.send("finish", "done", 1.0, "Ready to boot");
     Ok(())
 }
@@ -847,6 +851,12 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         starts(&image, pretty_name(&name), own_class(&name));
         classes.push(serde_json::json!({ "key": class_key(&name), "class": own_class(&name) }));
     }
+    // Wat iemand zelf op de stick sleept, ook buiten de mappen van Flashr
+    let seen = start_files(root);
+    for (image, ..) in &seen {
+        let name = image.rsplit('/').next().unwrap_or_default();
+        if !aliases.iter().any(|a| a["image"] == image.as_str()) && name != crate::netserver::FILE { starts(image, pretty_name(name), own_class(name)); }
+    }
     // Netwerkserver (FlashrNet) in de root: eigen naam, icoon en tip.
     if crate::netserver::on_stick(root) {
         let image = format!("/{}", crate::netserver::FILE);
@@ -927,6 +937,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         "style": base_style(&stick_style(root)),
         "skin": skin_id(&stick_style(root)),
         "secureBoot": secure,
+        "startFiles": seen,
         "netserver": if crate::netserver::on_stick(root) { old_m["netserver"].clone() } else { serde_json::Value::Null },
         "items": cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect::<Vec<_>>(),
         "files": manifest_files(root, cat),
@@ -939,6 +950,38 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     Ok(())
 }
 
+
+/// Alle ISO's op de stick waar het menu ze vindt: (plek, grootte, tijd).
+fn start_files(root: &Path) -> Vec<(String, u64, u64)> {
+    let mut out = vec![];
+    let mut look = |dir: &Path, at: &str| {
+        let mut dirs = vec![];
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() { dirs.push((e.path(), format!("{at}/{name}"))); }
+            else if name.to_lowercase().ends_with(".iso") && !name.starts_with('.') {
+                let time = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+                out.push((format!("{at}/{name}"), m.len(), time));
+            }
+        }
+        dirs
+    };
+    for (dir, at) in look(root, "") {
+        if !["/ventoy", "/system volume information", "/$recycle.bin"].contains(&at.to_lowercase().as_str()) && !at.starts_with("/.") { look(&dir, &at); }
+    }
+    out.sort();
+    out
+}
+
+/// Is er buiten Flashr om een ISO bij gezet of weggehaald? Dan het menu en de startbestanden voor Secure Boot bijwerken.
+async fn catch_up(disk_id: &str, root: &Path, cat: &catalog::Catalog) {
+    let m: serde_json::Value = std::fs::read(root.join("flashr.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    if m["secureBoot"].is_null() || m["startFiles"] == serde_json::json!(start_files(root)) { return; }
+    let Ok(busy) = BusyGuard::take(disk_id) else { return };
+    let (root, cat) = (root.to_path_buf(), cat.clone());
+    let _ = tokio::task::spawn_blocking(move || { let _busy = busy; write_config(&root, &cat) }).await;
+}
 
 /// Map op de stick, naam in het menu, icoonklasse en tip.
 const MENU_FOLDERS: [(&str, &str, &str, &str); 5] = [
@@ -1020,6 +1063,7 @@ pub async fn stick_root(disk_id: &str) -> Result<PathBuf, String> {
 pub async fn installed(disk_id: &str) -> Result<Vec<String>, String> {
     let Some(root) = mount_of(disk_id).await? else { return Ok(vec![]) };
     let cat = catalog::load();
+    catch_up(disk_id, &root, &cat).await;
     Ok(cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect())
 }
 

@@ -513,6 +513,10 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
   const [reserve, setReserve] = useState(0);
   const [gpt, setGpt] = useState(false);
   const [secureBoot, setSecureBoot] = useState(true);
+  // Een schone stick met Secure Boot is altijd GPT met NTFS (of FAT32) en een verborgen deel met startbestanden
+  const signed = mode === "fresh" && secureBoot;
+  const useFs = signed && fs === "exfat" ? "ntfs" : fs;
+  const useGpt = signed || gpt;
   const [bootStyle, setBootStyle] = useState<api.BootStyle>(preset?.look ?? "light");
   const [dnOpen, setDnOpen] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
@@ -572,7 +576,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;
   const smallest = targets.length ? targets.reduce((m, d) => (d.sizeBytes < m.sizeBytes ? d : m)) : disk;
-  const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes * 0.97 - reserve * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
+  const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes * 0.97 - (reserve + (signed ? api.startMb(smallest.sizeBytes) : 0)) * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
   const fits = !smallest || totalBytes <= wizRoom;
   // FAT32 kan geen bestanden van 4 GB of groter bevatten
   const stickFs = mode === "update" ? (disk?.filesystem ?? "").toLowerCase() : fs;
@@ -623,7 +627,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
       try {
         // Windows haalt de app zelf op tijdens de downloadstap, in de volgorde van het stappenplan
         await api.startBuild(
-          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
+          { diskId: disk.id, itemIds, customIsos: [...custom], windows, mode, gpt: useGpt, secureBoot, filesystem: useFs, reserveMb: reserve, useLibrary: offline(), extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
           (p) => { setProgress((old) => ({ ...old, [p.step]: p })); track(p); },
         );
         api.addLog({ stick: disk.name, action: mode === "update" ? "add" : "make", detail, bytes: totalBytes });
@@ -652,7 +656,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
       setCopies((c) => ({ ...c, [d.id]: { p: 0, state: "running", msg: t.sWaiting } }));
       delete meter.current[d.id];
       await api.startBuild(
-        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt, secureBoot, filesystem: fs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
+        { diskId: d.id, itemIds: good, customIsos: [...custom, ...got.windows], windows: [], mode, gpt: useGpt, secureBoot, filesystem: useFs, reserveMb: reserve, fromDir: got.dir, extraDir: t.extraDir, bootStyle, deploy, job: "wizard" },
         (p) => {
           if (d.id === targets[0].id) setProgress((old) => ({ ...old, [p.step]: p }));
           // Bytes op de stick: catalogus-downloads, daarna eigen bestanden en Windows
@@ -756,18 +760,18 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
                 <div className="opt-group">
                   <span>{t.fsTitle} <Help text={t.hFs} /></span>
                   <div className="choice-row">
-                    <Choice on={fs === "exfat"} set={() => setFs("exfat")} title="exFAT" note={t.fsExfat} />
-                    <Choice on={fs === "ntfs"} set={() => setFs("ntfs")} title="NTFS" note={t.fsNtfs} />
+                    {!signed && <Choice on={fs === "exfat"} set={() => setFs("exfat")} title="exFAT" note={t.fsExfat} />}
+                    <Choice on={useFs === "ntfs"} set={() => setFs("ntfs")} title="NTFS" note={t.fsNtfs} />
                     <Choice on={fs === "fat32"} set={() => setFs("fat32")} title="FAT32" note={t.fsFat} />
                   </div>
                 </div>
-                <div className="opt-group">
+                {!signed && <div className="opt-group">
                   <span>{t.ptTitle} <Help text={t.hPt} /></span>
                   <div className="choice-row">
                     <Choice on={!gpt} set={() => setGpt(false)} title="MBR" note={t.ptMbr} />
                     <Choice on={gpt} set={() => setGpt(true)} title="GPT" note={t.ptGpt} />
                   </div>
-                </div>
+                </div>}
                 <div className="opt-group">
                   <span>{t.bsTitle}</span>
                   <LookPicker value={bootStyle} set={setBootStyle} tiles />
@@ -815,7 +819,7 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
             <Header title={t.revTitle} sub={t.revSub} />
             <div className="card review">
               <Row k={many ? fill(t.multiCount, { n: multi.length }) : t.rStick} v={many ? multi.map((d) => d.name).join(", ") : `${disk.name} (${gb(disk.sizeBytes)})`} />
-              <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${fs.toUpperCase()} · ${gpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
+              <Row k={t.rInstall} v={mode === "fresh" ? `${t.rFresh} · ${useFs.toUpperCase()} · ${useGpt ? "GPT" : "MBR"}` : mode === "keep" ? t.rKeep : t.rUpdate} />
               <Row k={t.rDownloads} v={chosen.length ? chosen.map((i) => i.name).join(", ") : t.none} />
               <Row k={t.rOwn} v={custom.length ? custom.map(baseName).join(", ") : t.none} />
               {deploy && <Row k={wText.nav} v={[winSummary(t, api.winTrim(winSet)), ...winApps.filter((p) => !p.off).map((p) => p.name)].filter(Boolean).join(" · ")} />}
@@ -856,7 +860,8 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
                   <div><b>2</b><span>{many ? t.rdyT2N : t.rdyT2}</span></div>
                   <div><b>3</b><span>{many ? t.rdyT3N : t.rdyT3}</span></div>
                 </div>
-                {secureBoot && <p className="muted small ready-sb">{t.rdySb}</p>}
+                {progress.unsigned && <p className="muted small ready-sb">{fill(t.sbOff, { n: progress.unsigned.message })}</p>}
+                {secureBoot && mode === "keep" && <p className="muted small ready-sb">{t.rdySb}</p>}
                 <button className="btn ghost small donate-again" onClick={() => setDnOpen(true)}><Icon name="gift" /> {t.donate}</button>
                 {dnOpen && <DonatePopup onClose={() => setDnOpen(false)} />}
               </div>

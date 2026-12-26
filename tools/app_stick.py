@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Makes a stick with the code of the app and puts one system from the catalog on it. Linux: stick.img, Windows: stick.vhd (as administrator).
-usage: app_stick.py test-program name-in-catalog (win11-answer = Windows with settings from the app)"""
+usage: app_stick.py test-program name-in-catalog (win11-bios = for an old BIOS, win11-answer = with settings from the app)"""
 import glob, hashlib, json, os, shutil, subprocess, sys, time, urllib.request
 APP, ID = os.path.abspath(sys.argv[1]), sys.argv[2]
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -10,16 +10,16 @@ FOLDERS = {'Desktop': 'Linux', 'Server & NAS': 'Server', 'Windows': 'Windows', '
 
 def fetch(url, to, sha=''):
     print('download', url, flush=True)
-    subprocess.run(['curl', '-fsSL', '--retry', '4', '--retry-all-errors', '-A', 'Mozilla/5.0', '-o', to, url], check=True)
+    subprocess.run(['curl', '-fsSL', '--retry', '4', '--retry-all-errors', '-o', to, url], check=True)
     if sha:
         h = hashlib.file_digest(open(to, 'rb'), 'sha256').hexdigest()
         if h != sha.lower(): raise SystemExit(f'checksum of {to}: {h}, expected {sha}')
 
-item = next(i for i in CAT['items'] + CAT.get('moreItems', []) if i['id'] == ID.split('-answer')[0])
+item = next(i for i in CAT['items'] + CAT.get('moreItems', []) if i['id'] == ID.replace('-answer', '').replace('-bios', ''))
 folder = 'files/' + FOLDERS[item['group']]; os.makedirs(folder)
 iso = folder + '/' + item['file']
 fetch(WIN11 if ID.startswith('win11') else item['url'], iso, item.get('sha256') or '')
-if ID == 'win11': shutil.copy(HERE + '/boot-engine/test/uefi/autounattend.xml', 'files/')
+if ID in ('win11', 'win11-bios'): shutil.copy(f"{HERE}/boot-engine/test/{'bios' if ID.endswith('bios') else 'uefi'}/autounattend.xml", 'files/')
 if ID == 'win11-answer':
     os.makedirs('files/ventoy/windows')
     json.dump({'user': 'test', 'region': 'nl-NL', 'privacy': True, 'edition': '', 'pc': 'TESTPC'}, open('files/ventoy/windows/settings.json', 'w'))

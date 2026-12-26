@@ -25,6 +25,8 @@ export type BuildRequest = {
   /** Naam van de taak, voor de knop Annuleren. */
   job: Job;
 };
+/** Grootte van het verborgen deel met startbestanden, zoals start_mb in stick/mod.rs. */
+export const startMb = (bytes: number) => Math.min(4096, Math.max(1024, Math.ceil(Math.floor(bytes / 16 / 1024 ** 2) / 256) * 256));
 export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files" | "backup";
 
 export const isDemo = !("__TAURI_INTERNALS__" in window);

@@ -171,7 +171,7 @@ pub fn proc_mounts(disk: &str) -> Vec<(String, String)> {
             if rest.trim_start_matches('p').chars().all(|c| c.is_ascii_digit()) {
                 let mnt = mnt.replace("\\040", " ").replace("\\011", "\t");
                 // De kleine Ventoy-EFI-partitie (VTOYEFI) overslaan: die heeft geen eigen bestanden
-                if !mnt.to_uppercase().ends_with("VTOYEFI") { out.push((dev.to_string(), mnt)); }
+                if !["VTOYEFI", crate::stick::START_NAME].iter().any(|n| mnt.to_uppercase().ends_with(n)) { out.push((dev.to_string(), mnt)); }
             }
         }
     }
@@ -193,9 +193,11 @@ pub async fn data_partition(disk: &str) -> Option<String> {
         if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
             let kids: Vec<_> = v["blockdevices"].as_array().cloned().unwrap_or_default().into_iter()
                 .filter(|c| c["pkname"].as_str() == Some(name.as_str()) && c["type"] == "part").collect();
+            // De startdelen zijn nooit het deel met de bestanden
+            let small = |c: &serde_json::Value| c["label"] == "VTOYEFI" || c["label"] == crate::stick::START_NAME;
             let pick = kids.iter().find(|c| c["label"] == "Flashr" || c["label"] == "Ventoy")
-                .or_else(|| kids.iter().find(|c| c["label"] != "VTOYEFI" && !c["fstype"].is_null()))
-                .or_else(|| kids.iter().find(|c| c["label"] != "VTOYEFI"));
+                .or_else(|| kids.iter().find(|c| !small(c) && !c["fstype"].is_null()))
+                .or_else(|| kids.iter().find(|c| !small(c)));
             if let Some(p) = pick.and_then(|c| c["path"].as_str()) { return Some(p.to_string()); }
         }
     }
