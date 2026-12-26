@@ -4,6 +4,13 @@ import { READY } from "./ready";
 import sheet from "./assets/programs.webp";
 const files = import.meta.glob("./assets/logos/*.{svg,webp}", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const LOGOS: Record<string, string> = {
+  "clonezilla": "clonezilla",
+  "ubcd": "ubcd",
+  "systemrescue": "systemrescue",
+  "hirens": "hirens",
+  "shredos": "shredos",
+  "supergrub2": "supergrub2",
+  "bootrepair": "bootrepair",
   "ubuntu-desktop": "ubuntu",
   "kubuntu": "kubuntu",
   "xubuntu": "xubuntu",
