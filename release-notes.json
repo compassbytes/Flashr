@@ -1,32 +1,32 @@
 {
   "en": [
     "Secure Boot can stay on: Windows, Ubuntu, Fedora, Mint, Debian and more start from a new stick right away. Make the stick again once.",
-    "Flashr now makes the whole stick itself, without a separate Ventoy window. Windows and Linux show just one drive: Flashr.",
-    "Windows from the Catalog is listed under Windows, a wiped stick shows as wiped, and Flashy throws your programs onto the new PC."
+    "New: Flashr Core. Flashr now makes the whole stick itself, and Windows and Linux show just one drive: Flashr.",
+    "A clear bar shows what is on your stick and what still fits. Windows is listed under Windows, and Flashy throws your programs."
   ],
   "nl": [
     "Secure Boot mag aan blijven: Windows, Ubuntu, Fedora, Mint, Debian en meer starten meteen van een nieuwe stick. Maak hem één keer opnieuw.",
-    "Flashr maakt nu de hele stick zelf, zonder los Ventoy-programma. In Windows en Linux zie je nog maar één schijf: Flashr.",
-    "Windows uit de Catalogus staat nu bij Windows, een gewiste stick ziet er gewist uit en Flashy gooit je programma's op de nieuwe pc."
+    "Nieuw: Flashr Core. Flashr maakt nu de hele stick zelf, en in Windows en Linux zie je nog maar één schijf: Flashr.",
+    "Een duidelijke balk toont wat er op je stick staat en wat er nog bij past. Windows staat bij Windows en Flashy gooit je programma's."
   ],
   "de": [
     "Secure Boot kann an bleiben: Windows, Ubuntu, Fedora, Mint, Debian und mehr starten sofort. Erstelle den Stick dafür einmal neu.",
-    "Flashr erstellt den Stick jetzt ganz selbst, ohne extra Ventoy-Programm. In Windows und Linux siehst du nur ein Laufwerk: Flashr.",
-    "Windows aus dem Katalog steht jetzt unter Windows, ein gelöschter Stick wird so angezeigt, und Flashy wirft Programme auf den neuen PC."
+    "Neu: Flashr Core. Flashr erstellt den Stick jetzt ganz selbst, und Windows und Linux zeigen nur ein Laufwerk: Flashr.",
+    "Ein klarer Balken zeigt, was auf dem Stick ist und was noch passt. Windows steht unter Windows, und Flashy wirft deine Programme."
   ],
   "fr": [
     "Secure Boot peut rester activé : Windows, Ubuntu, Fedora, Mint, Debian et d'autres démarrent aussitôt. Refaites la clé une fois.",
-    "Flashr crée maintenant toute la clé lui-même, sans programme Ventoy à part. Windows et Linux ne montrent qu'un lecteur : Flashr.",
-    "Windows du catalogue est rangé sous Windows, une clé effacée s'affiche comme telle et Flashy lance vos programmes sur le nouveau PC."
+    "Nouveau : Flashr Core. Flashr crée maintenant toute la clé lui-même, et Windows et Linux ne montrent qu'un lecteur : Flashr.",
+    "Une barre claire montre ce que contient la clé et ce qui tient encore. Windows est sous Windows, et Flashy lance vos programmes."
   ],
   "es": [
     "Secure Boot puede quedar activado: Windows, Ubuntu, Fedora, Mint, Debian y más arrancan al momento. Crea el USB de nuevo una vez.",
-    "Flashr crea ahora todo el USB por sí mismo, sin un programa Ventoy aparte. En Windows y Linux ves una sola unidad: Flashr.",
-    "Windows del catálogo aparece en Windows, un USB borrado se ve como borrado y Flashy lanza tus programas al PC nuevo."
+    "Nuevo: Flashr Core. Flashr crea ahora todo el USB por sí mismo, y Windows y Linux muestran una sola unidad: Flashr.",
+    "Una barra clara muestra qué hay en tu USB y qué cabe aún. Windows aparece en Windows y Flashy lanza tus programas."
   ],
   "it": [
     "Secure Boot può restare attivo: Windows, Ubuntu, Fedora, Mint, Debian e altri partono subito. Ricrea la chiavetta una volta.",
-    "Flashr ora crea tutta la chiavetta da solo, senza un programma Ventoy a parte. In Windows e Linux vedi un solo disco: Flashr.",
-    "Windows dal catalogo compare sotto Windows, una chiavetta cancellata risulta tale e Flashy lancia i programmi sul nuovo PC."
+    "Novità: Flashr Core. Flashr ora crea tutta la chiavetta da solo, e Windows e Linux mostrano un solo disco: Flashr.",
+    "Una barra chiara mostra cosa contiene la chiavetta e cosa ci sta ancora. Windows è sotto Windows e Flashy lancia i programmi."
   ]
 }

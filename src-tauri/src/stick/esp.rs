@@ -171,7 +171,7 @@ pub static GRUB: &[u8] = include_bytes!("../../secureboot/debian/grubx64.efi");
 static MOK: &[u8] = include_bytes!("../../secureboot/debian/mmx64.efi");
 static FIRST: &[u8] = include_bytes!("../../secureboot/first.cfg");
 
-pub fn signed(img: &mut [u8]) -> Result<(), String> { sign(img).ok_or_else(|| "The Flashr engine has an unexpected layout, so the start files for Secure Boot could not be added. Turn Secure Boot support off and try again.".into()) }
+pub fn signed(img: &mut [u8]) -> Result<(), String> { sign(img).ok_or_else(|| "Flashr Core has an unexpected layout, so the start files for Secure Boot could not be added. Turn Secure Boot support off and try again.".into()) }
 
 fn sign(img: &mut [u8]) -> Option<()> {
     let mut f = Fat::open(img)?;
@@ -190,7 +190,7 @@ fn sign(img: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-pub fn without_secure_boot(img: &mut [u8]) -> Result<(), String> { swap(img).ok_or_else(|| "The Flashr engine has an unexpected layout, so Secure Boot support could not be turned off. Turn it on and try again.".into()) }
+pub fn without_secure_boot(img: &mut [u8]) -> Result<(), String> { swap(img).ok_or_else(|| "Flashr Core has an unexpected layout, so Secure Boot support could not be turned off. Turn it on and try again.".into()) }
 
 fn swap(img: &mut [u8]) -> Option<()> {
     let mut f = Fat::open(img)?;

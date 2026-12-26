@@ -254,6 +254,13 @@ async fn own_files(disk_id: String) -> Result<Vec<String>, String> {
     Ok(catalog::own_files(&root, &catalog::load()).iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).collect())
 }
 
+/// Grootte van elk eigen bestand, voor de uitleg bij de stick.
+#[tauri::command]
+async fn own_sizes(disk_id: String) -> Result<std::collections::HashMap<String, u64>, String> {
+    let Some(root) = builder::mount_of(&disk_id).await? else { return Ok(Default::default()) };
+    Ok(catalog::own_files(&root, &catalog::load()).iter().map(|p| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))).collect())
+}
+
 #[tauri::command]
 async fn startup_check(app: tauri::AppHandle) -> update::StartupResult {
     // Restjes van een onderbroken download (app gesloten of pc uit) opruimen: ruimte vrij
@@ -383,7 +390,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![stickset::set_read, stickset::set_save, stickset::set_started, size_window, zoom_window, files::fs_places, files::fs_list, files::fs_info, files::fs_image, files::fs_text, files::fs_open, files::backup_state, files::backup_setup, files::backup_mkdir, files::backup_rename, files::backup_move, files::backup_delete, files::backup_run, files::backup_restore, files::backup_lock_key, files::backup_lock_run, files::backup_lock_password, files::backup_lock_save, files::backup_unlock, files::backup_shut,
-            check_updates, smart_app_control, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, deploy::deploy_load, deploy::deploy_save, deploy::deploy_look, deploy::deploy_add, deploy::deploy_try, deploy::deploy_status, deploy::deploy_put, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
+            check_updates, smart_app_control, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_set_notify, netpanel::nb_block, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, deploy::deploy_load, deploy::deploy_save, deploy::deploy_look, deploy::deploy_add, deploy::deploy_try, deploy::deploy_status, deploy::deploy_put, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, own_sizes, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
             cancel_check, stick_status, update_stick, get_catalog, list_disks, platform, start_build, installed_items, remove_item, remove_own])
         .build(tauri::generate_context!())
         .expect("Flashr could not start")

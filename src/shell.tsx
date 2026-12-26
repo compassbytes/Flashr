@@ -125,11 +125,11 @@ export function Logo3D({ size = 330 }: { size?: number }) {
   );
 }
 
-export type Seg = { id: string; w: number; color: string; label: string; title: string };
+export type Seg = { id: string; w: number; color: string; label: string; title: string; logo?: string; soft?: boolean };
 let nr = 0;
 
 /** Liggende Flashr-stick met een venster waarin je ziet wat erop staat. */
-export function StickView({ color, segs = [], children }: { color?: string; segs?: Seg[]; children?: React.ReactNode }) {
+export function StickView({ color, segs = [], children, hot, onHot, free }: { color?: string; segs?: Seg[]; children?: React.ReactNode; hot?: string | null; onHot?: (id: string | null) => void; free?: { big: string; small: string; wide: boolean } }) {
   const [id] = useState(() => "sv" + ++nr);
   const c = color ?? "#0b0e14";
   const body = "M218 200H294Q306 200 306 212V236C306 252 334 250 334 270V344C334 364 306 362 306 378V452Q306 470 288 470H224Q206 470 206 452V212Q206 200 218 200Z";
@@ -151,8 +151,9 @@ export function StickView({ color, segs = [], children }: { color?: string; segs
           <path d="M207.5 214V452Q207.5 468 224 468.5" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="1.6" />
         </g>
       </svg>
-      <div className="sv-win">
-        {children ?? segs.map((s) => <span key={s.id} className={"sv-seg" + (s.w < 0.07 ? " tiny" : "")} title={s.title} style={{ width: `${s.w * 100}%` }}><i style={{ background: s.color }}>{s.label}</i></span>)}
+      <div className={"sv-win" + (hot ? " pick" : "")} onMouseLeave={() => onHot?.(null)}>
+        {children ?? segs.map((s) => <span key={s.id} className={"sv-seg" + (s.w < 0.07 ? " tiny" : "") + (s.soft ? " soft" : "") + (hot === s.id ? " hot" : "")} onMouseEnter={() => onHot?.(s.id)} title={s.title} style={{ width: `${s.w * 100}%` }}><i style={{ background: s.color }}>{s.logo ? <img src={s.logo} alt="" /> : s.label}</i></span>)}
+        {free && <span className={"sv-free" + (free.wide ? "" : " slim")} title={`${free.big} ${free.small}`}><b>{free.big}</b><small>{free.small}</small></span>}
       </div>
     </div>
   );

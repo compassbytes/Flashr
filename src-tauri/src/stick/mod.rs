@@ -130,7 +130,7 @@ impl Payload {
         use sha2::{Digest, Sha256};
         let bytes = std::fs::read(archive).map_err(|e| e.to_string())?;
         if sha.len() != 64 || !hex::encode(Sha256::digest(&bytes)).eq_ignore_ascii_case(sha) {
-            return Err("The Flashr engine did not pass the checksum, so the stick was not changed. Try again.".into());
+            return Err("Flashr Core did not pass the checksum, so the stick was not changed. Try again.".into());
         }
         let [boot, core, part] = if bytes.starts_with(b"PK") { from_zip(&bytes)? } else { from_tar_gz(&bytes)? };
         Payload::new(boot, unxz(&core)?, unxz(&part)?)
@@ -138,7 +138,7 @@ impl Payload {
 
     fn new(boot: Vec<u8>, core: Vec<u8>, part: Vec<u8>) -> Result<Payload, String> {
         if boot.len() != 512 || core.len() as u64 != MB - 512 || part.len() != PART2_BYTES {
-            return Err("The Flashr engine has an unexpected layout, so the stick was not changed.".into());
+            return Err("Flashr Core has an unexpected layout, so the stick was not changed.".into());
         }
         Ok(Payload { boot, core, part })
     }
@@ -160,7 +160,7 @@ impl Payload {
     }
 }
 
-fn missing() -> String { "The Flashr engine could not be unpacked.".into() }
+fn missing() -> String { "Flashr Core could not be unpacked.".into() }
 
 fn from_zip(bytes: &[u8]) -> Result<[Vec<u8>; 3], String> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
@@ -472,7 +472,7 @@ pub fn update<D: Disk>(d: &mut D, vol2: Option<&mut D>, p: &Payload, secure_boot
 pub struct Room { pub part1: u64, pub free: bool }
 
 pub fn room(d: &mut impl Disk) -> Result<Room, String> {
-    if find(d)?.is_some() { return Err("This stick already has the Flashr engine.".into()); }
+    if find(d)?.is_some() { return Err("This stick already has Flashr Core.".into()); }
     let h = read_at(d, 0, 34 * 512)?;
     let sectors = d.size() / SECTOR;
     // (begin, eerste sector erna) van elke partitie; de eerste regel moet partitie 1 zijn

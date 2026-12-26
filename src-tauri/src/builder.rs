@@ -230,18 +230,18 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     // 1 + 2. Motor ophalen en stick indelen
     let fresh_engine = req.mode != "update";
     let mount: String = if fresh_engine {
-        r.send("engine", "running", 0.0, "Fetching the Flashr engine");
+        r.send("engine", "running", 0.0, "Fetching Flashr Core");
         let dir = {
             let mut cb = |d: u64, t: u64| {
                 if t > 0 {
-                    r.send("engine", "running", d as f64 / t as f64, "Fetching the Flashr engine");
+                    r.send("engine", "running", d as f64 / t as f64, "Fetching Flashr Core");
                 }
             };
             let _one = ENGINE_LOCK.lock().await;
             engine::ensure(&cat.engine, &cache, &mut cb).await
         };
         let dir = dir.map_err(|e| fail(&mut r, "engine", e))?;
-        r.send("engine", "done", 1.0, "Engine ready and verified");
+        r.send("engine", "done", 1.0, "Flashr Core ready and verified");
 
         let label = if req.mode == "keep" { "Installing Flashr without wiping" } else { "Wiping and partitioning the stick" };
         r.send("prepare", "running", 0.0, label);
@@ -1507,7 +1507,7 @@ pub async fn prefetch(app: AppHandle, ids: Vec<String>, windows: Vec<WinPick>, k
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let emit = |p: f64, msg: String, done: u64, total: u64| { let _ = app.emit("prefetch-progress", serde_json::json!({ "progress": p.clamp(0.0, 1.0), "message": msg, "done": done, "total": total })); };
     // Motor alvast in de cache, zodat de sticks hem niet tegelijk ophalen
-    emit(0.0, "Fetching the Flashr engine".into(), 0, 0);
+    emit(0.0, "Fetching Flashr Core".into(), 0, 0);
     { let _one = ENGINE_LOCK.lock().await; engine::ensure(&cat.engine, &cache_dir(&app)?, |_, _| {}).await?; }
     let mut items = vec![]; let mut skipped = vec![];
     for mut it in cat.items.iter().filter(|i| ids.contains(&i.id) && i.manual.is_none()).cloned() {
