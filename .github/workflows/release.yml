@@ -150,6 +150,36 @@ jobs:
       - run: ./tools/try_start.ps1 "$PWD\files"
         shell: pwsh
 
+  # The same program as an MSI, tried on a real Windows: install, start, update and remove
+  msi:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: files-windows
+          path: files
+      - name: Build
+        shell: pwsh
+        run: ./tools/msi/build.ps1 (Get-ChildItem files\*portable.exe).FullName files
+      - name: Try
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tools/try_msi.ps1 files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: files-msi
+          path: files/*.msi
+          if-no-files-found: error
+
   linux:
     # The oldest supported Ubuntu, so the packages also run on older systems.
     runs-on: ubuntu-22.04
@@ -185,7 +215,7 @@ jobs:
 
   # Checksums and version.json, and if asked also a draft release.
   publish:
-    needs: [windows, start, linux]
+    needs: [windows, start, msi, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -229,7 +259,7 @@ jobs:
         run: |
           {
             python3 -c 'import json; print("\n".join("- " + x for x in json.load(open("release-notes.json"))["en"]))'
-            printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer) or `Flashr-%s-portable.exe`\n' "$V" "$V"
+            printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer), `Flashr_%s_x64.msi` or `Flashr-%s-portable.exe`\n' "$V" "$V" "$V"
             printf '**Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Mint, Debian) or `.AppImage`\n'
             printf '**Intune:** `.intunewin`, steps on https://flashr.compassbytes.com/enterprise.html\n'
             printf '\n## SHA-256\n\nCompare a download with `Get-FileHash <file>` (Windows) or `sha256sum <file>` (Linux).\n\n```\n'
