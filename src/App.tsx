@@ -1,4 +1,5 @@
 import { logoOf } from "./logos";
+import { isWinIso, winLang, winNumber } from "./winName";
 import { BootScreen, bootIcon, type BootEntry } from "./BootScreen";
 import { addFlashy, type FlashyHandle, type Mood } from "./flashy3d";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -377,8 +378,8 @@ const Squiggle = () => (
 /* ---------- Start ---------- */
 /** Nette naam voor een eigen of Windows-bestand op de stick. */
 function ownName(f: string): string {
-  const w = f.match(/win(?:dows)?[ _-]?(1[01])/i) ?? (/CLIENT.*x64FRE/i.test(f) ? [f, /^1\d{4}\./.test(f) ? "10" : "11"] : null);
-  if (w) { const lang = f.match(/_(English(?:International)?|Dutch|German|French|Spanish|Italian|[A-Z][a-z]+)_x64/); return `Windows ${w[1]}${lang ? ` (${lang[1]})` : ""}`; }
+  const w = winNumber(f) ?? (/CLIENT.*x64FRE/i.test(f) ? (/^1\d{4}\./.test(f) ? "10" : "11") : null);
+  if (w) { const lang = winLang(f); return `Windows ${w}${lang ? ` (${lang})` : ""}`; }
   return f.replace(/\.(iso|img|wim|vhdx?|efi)$/i, "").replace(/[_]+/g, " ");
 }
 
@@ -861,6 +862,8 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
                   <div><b>3</b><span>{many ? t.rdyT3N : t.rdyT3}</span></div>
                 </div>
                 {progress.unsigned && <p className="muted small ready-sb">{fill(t.sbOff, { n: progress.unsigned.message })}</p>}
+                {progress.sbfull && <p className="muted small ready-sb">{fill(t.sbFull, { n: progress.sbfull.message })}</p>}
+                {progress.sbbad && <p className="muted small ready-sb">{fill(t.sbBad, { n: progress.sbbad.message })}</p>}
                 {secureBoot && mode === "keep" && <p className="muted small ready-sb">{t.rdySb}</p>}
                 <button className="btn ghost small donate-again" onClick={() => setDnOpen(true)}><Icon name="gift" /> {t.donate}</button>
                 {dnOpen && <DonatePopup onClose={() => setDnOpen(false)} />}
@@ -2686,6 +2689,12 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
   };
   const x = (name: string, run: () => Promise<void>, check: () => Promise<boolean>, item?: Item, size?: number) =>
     <button className="round-btn sp-x" title={t.removeIt} onClick={() => setDel({ name, item, size, run, check })}><Icon name="close" /></button>;
+  const mine = own.filter((f) => !isWinIso(f));
+  const ownRow = (f: string) => {
+    const it = isWinIso(f) ? catalog.items.find((i) => i.id === `win${winNumber(f)}`) : undefined;
+    return <div key={f} className="sp-row">{it ? <AppIcon item={it} size={34} /> : <span className="sp-ic"><Icon name={ownName(f).startsWith("Windows") ? "windows" : "disk"} /></span>}<div className="grow"><strong>{ownName(f)}</strong><span className="muted small">{f}</span></div>
+      {x(ownName(f), () => api.removeOwn(disk.id, f), async () => !(await api.ownFiles(disk.id)).includes(f))}</div>;
+  };
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (!disk.hasEngine) return;
@@ -2751,15 +2760,15 @@ function StickProfile({ disk, all, catalog, onClose, onChanged, startTab = "info
                 {outdated.map((o) => { const it = catalog.items.find((i) => i.id === o.id); return <div key={o.id} className="sp-row old">{it ? <AppIcon item={it} size={34} /> : <Icon name="refresh" />}<div className="grow"><strong>{it?.name}</strong><span className="muted small">{o.oldVersion} → {newVer(t, o)}</span></div></div>; })}</div>}
               {([["Windows", t.pfWin], ["Linux", "Linux"], ["Server & NAS", "Server & NAS"], ["Tools", t.pfTools]] as const).map(([g, label]) => {
                 const list = catalog.items.filter((i) => items.includes(i.id) && !i.manual && (g === "Linux" ? !["Windows", "Server & NAS", "Tools"].includes(i.group) : i.group === g));
-                if (!list.length) return null;
-                return <div key={g} className="sp-group"><h3>{label} <em>{list.length}</em></h3>
+                const win = g === "Windows" ? own.filter(isWinIso) : [];
+                if (!list.length && !win.length) return null;
+                return <div key={g} className="sp-group"><h3>{label} <em>{list.length + win.length}</em></h3>
                   {list.map((i) => <div key={i.id} className="sp-row"><AppIcon item={i} size={34} /><div className="grow"><strong>{i.name}</strong><span className="muted small">{i.version}{i.sizeBytes ? ` · ${gb(i.sizeBytes)}` : ""}</span></div>
                     {x(`${i.name} ${i.version}`, () => api.removeItem(disk.id, i.id), async () => !(await api.installedItems(disk.id)).includes(i.id), i, i.sizeBytes)}</div>)}
+                  {win.map(ownRow)}
                 </div>;
               })}
-              {own.length > 0 && <div className="sp-group"><h3>{t.pfOwn} <em>{own.length}</em></h3>
-                {own.map((f) => <div key={f} className="sp-row"><span className="sp-ic"><Icon name={ownName(f).startsWith("Windows") ? "windows" : "disk"} /></span><div className="grow"><strong>{ownName(f)}</strong><span className="muted small">{f}</span></div>
-                  {x(ownName(f), () => api.removeOwn(disk.id, f), async () => !(await api.ownFiles(disk.id)).includes(f))}</div>)}</div>}
+              {mine.length > 0 && <div className="sp-group"><h3>{t.pfOwn} <em>{mine.length}</em></h3>{mine.map(ownRow)}</div>}
               {items.length === 0 && own.length === 0 && <div className="empty with-fy"><Flashy mood="think" size={64} /><span className="muted">{t.pfEmpty}</span></div>}
             </>}
             {tab === "health" && <HealthCheck disk={disk} />}
@@ -3102,11 +3111,10 @@ function WinDialog({ item, target, stick, onClose, onPick }: { item: Item; targe
   const [saved, setSaved] = useState<api.LibraryFile[]>([]);
   useEffect(() => { api.libraryList().then((l) => { const f = l.filter((x) => x.id === item.id); setSaved(f); if (lib) setOwn(f.map((x) => x.file)); }).catch(() => {}); }, [item.id, lib]);
   useEffect(() => { if (target && !lib) api.ownFiles(target).then(setOwn).catch(() => setOwn([])); }, [target]);
-  // Microsoft-namen zijn bv. Win11_25H2_Dutch_x64.iso: zelfde versie + taal staat er al op?
+  // Zelfde versie + taal staat er al op?
   const onStick = (language: string) => {
-    const pre = item.id === "win11" ? "win11_" : "win10_";
-    const lang = "_" + language.replace(/\s+/g, "").toLowerCase() + "_";
-    return own.some((f) => { const l = f.toLowerCase(); return l.startsWith(pre) && l.includes(lang); });
+    const flat = (x: string) => x.replace(/[^a-z]/gi, "").toLowerCase();
+    return own.some((f) => isWinIso(f) && winNumber(f) === item.id.slice(3) && flat(winLang(f) ?? "") === flat(language));
   };
   const queued = queuedIds().has(item.id) || (catJob?.state === "busy" && catJob.ids.includes(item.id));
   useEffect(() => {

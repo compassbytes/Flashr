@@ -92,7 +92,7 @@ while time.time() - t0 < limit:
     time.sleep(6); text = screen()
     if re.search(r"keys to select|enter: boot|\[Tab\]|to boot the selected|Automatic boot|automatically in", text, re.I): say("sendkey ret"); continue
     if want == "kijk":
-        same = same + 1 if text == last else 0; last = text
+        same = same + 1 if text == last and len(text) > 15 else 0; last = text
         if time.time() - t0 > 130 and same >= 3: out(True, text)
         continue
     if re.search(want, text, re.I) and not re.search(menu, text):

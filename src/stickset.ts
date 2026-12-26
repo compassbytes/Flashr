@@ -1,5 +1,6 @@
 // stickset: wat er op een stick staat, als klein bestand (.flashr) of als link in een QR-code.
 // Er staan alleen namen uit de catalogus in, nooit downloadlinks: wie het opent, haalt alles uit zijn eigen catalogus.
+import { isWinIso, winLang, winNumber } from "./winName";
 import qrcode from "qrcode-generator";
 import jsQR from "jsqr";
 import { LOOK_GROUPS, fsImage, isDemo, openPath, setRead, setSave, WIN_EMPTY, WIN_REGIONS, type BootStyle, type Catalog, type Deploy, type Item, type WinSettings } from "./api";
@@ -44,8 +45,8 @@ const deployParts = (d?: SetDeploy) => !d ? [] : [
 export function stickSetOf(name: string, look: BootStyle, ids: string[], own: string[], catalog: Catalog, deploy?: SetDeploy): StickSet {
   const win: StickSet["win"] = []; let rest = 0;
   for (const f of own) {
-    const m = /^Win(10|11)_[^_]+_([A-Za-z_]+?)_x64/i.exec(f);
-    if (m) win.push({ id: "win" + m[1], lang: langName(m[2]) }); else rest++;
+    const lang = isWinIso(f) ? winLang(f) : null;
+    if (lang) win.push({ id: "win" + winNumber(f), lang: langName(letters(lang)) }); else rest++;
   }
   return { name, look, items: catalog.items.filter((i) => ids.includes(i.id) && i.manual == null).map((i) => i.id), win, own: rest, deploy };
 }

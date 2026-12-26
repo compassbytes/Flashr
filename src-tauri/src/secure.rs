@@ -50,6 +50,9 @@ const FULL: &str = "the start partition is full";
 const NAME: &str = "its file name has spaces or special characters";
 const DAMAGED: &str = "the file could not be read";
 
+/// Onder welke melding op het eindscherm deze reden valt.
+pub fn step(why: &str) -> &'static str { match why { FULL => "sbfull", NAME | DAMAGED => "sbbad", _ => "unsigned" } }
+
 /// Zet alles klaar. None = deze stick heeft geen startdeel.
 pub fn sync(root: &Path, items: &[Item], look: &crate::builder::Look) -> Result<Option<Report>, String> {
     let Some(p) = place::Mount::open(root) else { return Ok(None) };
@@ -111,40 +114,44 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
     // 2. Nieuwe systemen klaarzetten
     if freed { st.full.clear(); }
     let mut index: BTreeMap<String, (String, IsoIdx)> = BTreeMap::new();
-    for (i, size, time) in todo {
-        let file = root.join(i.image.trim_start_matches('/')).to_string_lossy().to_string();
-        let k = id(&i.image);
-        if st.full.contains(&k) { not.push((i.name.clone(), FULL)); continue; }
-        match prepare(p, &k, &file, &i.image) {
-            Ok((start, ix)) => {
-                if matches!(start, Start::Windows { .. }) { index.insert(k.clone(), (file, ix)); }
-                st.items.insert(k, Made { size, time, start });
-                save(p, &st)?;
+    // Eerst Windows: dat neemt in één keer de meeste plek in, en Linux past daarna nog wel ergens
+    let (first, rest): (Vec<_>, Vec<_>) = todo.into_iter().partition(|t| t.0.image.to_lowercase().contains("win"));
+    for list in [first, rest] {
+        for (i, size, time) in list {
+            let file = root.join(i.image.trim_start_matches('/')).to_string_lossy().to_string();
+            let k = id(&i.image);
+            if st.full.contains(&k) { not.push((i.name.clone(), FULL)); continue; }
+            match prepare(p, &k, &file, &i.image) {
+                Ok((start, ix)) => {
+                    if matches!(start, Start::Windows { .. }) { index.insert(k.clone(), (file, ix)); }
+                    st.items.insert(k, Made { size, time, start });
+                    save(p, &st)?;
+                }
+                Err(Fail::Not(why)) => { clear(p, &k); not.push((i.name.clone(), why)); }
+                Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => { clear(p, &k); st.full.push(k); not.push((i.name.clone(), FULL)); }
+                Err(Fail::Io(e)) => return Err(text(e)),
             }
-            Err(Fail::Not(why)) => { clear(p, &k); not.push((i.name.clone(), why)); }
-            Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => { clear(p, &k); st.full.push(k); not.push((i.name.clone(), FULL)); }
-            Err(Fail::Io(e)) => return Err(text(e)),
         }
-    }
 
-    // 3. Eén Windows-start voor alle Windows-ISO's: die van de nieuwste versie
-    let best = st.items.iter().filter_map(|(k, m)| match m.start { Start::Windows { build } => Some((build, k.clone())), _ => None }).max();
-    if let Some((_, k)) = best.filter(|b| st.windows.as_ref() != Some(&b.1)) {
-        let item = items.iter().find(|i| id(&i.image) == k).ok_or("Windows start files: internal error")?;
-        let file = root.join(item.image.trim_start_matches('/')).to_string_lossy().to_string();
-        let ix = match index.remove(&k) { Some(x) => Some(x.1), None => crate::udf::index(&file) };
-        st.windows = None;
-        save(p, &st)?;
-        drop_windows(p);
-        match ix.ok_or(Fail::Not(DAMAGED)).and_then(|ix| windows(p, &file, &ix)) {
-            Ok(()) => st.windows = Some(k),
-            Err(e) => {
-                let why = match e { Fail::Io(e) if e.kind() != std::io::ErrorKind::StorageFull => return Err(text(e)), Fail::Io(_) => FULL, Fail::Not(w) => w };
-                drop_windows(p);
-                for i in items { if st.items.get(&id(&i.image)).is_some_and(|m| matches!(m.start, Start::Windows { .. })) { not.push((i.name.clone(), why)); st.items.remove(&id(&i.image)); } }
+        // 3. Eén Windows-start voor alle Windows-ISO's: die van de nieuwste versie
+        let best = st.items.iter().filter_map(|(k, m)| match m.start { Start::Windows { build } => Some((build, k.clone())), _ => None }).max();
+        if let Some((_, k)) = best.filter(|b| st.windows.as_ref() != Some(&b.1)) {
+            let item = items.iter().find(|i| id(&i.image) == k).ok_or("Windows start files: internal error")?;
+            let file = root.join(item.image.trim_start_matches('/')).to_string_lossy().to_string();
+            let ix = match index.remove(&k) { Some(x) => Some(x.1), None => crate::udf::index(&file) };
+            st.windows = None;
+            save(p, &st)?;
+            drop_windows(p);
+            match ix.ok_or(Fail::Not(DAMAGED)).and_then(|ix| windows(p, &file, &ix)) {
+                Ok(()) => st.windows = Some(k),
+                Err(e) => {
+                    let why = match e { Fail::Io(e) if e.kind() != std::io::ErrorKind::StorageFull => return Err(text(e)), Fail::Io(_) => FULL, Fail::Not(w) => w };
+                    drop_windows(p);
+                    for i in items { if st.items.get(&id(&i.image)).is_some_and(|m| matches!(m.start, Start::Windows { .. })) { not.push((i.name.clone(), why)); st.items.remove(&id(&i.image)); } }
+                }
             }
+            save(p, &st)?;
         }
-        save(p, &st)?;
     }
 
     // 4. Shims die niemand meer gebruikt weg
