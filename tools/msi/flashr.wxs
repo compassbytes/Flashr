@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- The .exe installer uses the same folder: two at once would remove each other's files -->
+    <Property Id="FLASHRSETUP"><RegistrySearch Id="FlashrSetup" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Flashr" Name="UninstallString" Type="raw" Win64="yes" /></Property>
+    <Condition Message="Flashr is already installed with the .exe installer. Remove it in Windows Settings first, then start this again."><![CDATA[Installed OR NOT FLASHRSETUP]]></Condition>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="FlashrUninstall" Guid="095515D0-1E5B-40CB-8E9F-54735E855BD1" Win64="yes">
+        <File Id="FlashrUninstallExe" Name="uninstall.exe" Source="$(env.FLASHR_MSI)\uninstall.exe" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
