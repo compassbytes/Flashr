@@ -54,7 +54,16 @@ def show(tag):
     b = subprocess.run(["convert", f"{d}/s.ppm", "-resize", "640x", "-quality", "35", "jpg:-"], capture_output=True).stdout
     print(f"BEELD {tag} {base64.b64encode(b).decode()}")
 def out(ok, t):
-    print("LAATSTE SCHERM:", t[-1500:]); show("eind"); print("OK  " if ok else "FOUT", mode, os.path.basename(img), want); vm.kill(); sys.exit(0 if ok else 1)
+    print("LAATSTE SCHERM:", t[-1500:]); show("eind"); print("OK  " if ok else "FOUT", mode, os.path.basename(img), want); sys.stdout.flush(); vm.kill(); sys.exit(0 if ok else 1)
+def logs():
+    """Na een mislukte installatie: het einde van de logboeken van Setup van de doelschijf halen"""
+    try:
+        vm.kill(); vm.wait(); r = f"{d}/doel.raw"
+        subprocess.run(["qemu-img", "convert", "-O", "raw", f"{d}/doel.qcow2", r], check=True)
+        L = subprocess.run(["sudo", "losetup", "-fP", "--show", r], capture_output=True, text=True).stdout.strip()
+        subprocess.run(f'''sudo fdisk -l {L}; mkdir {d}/w; for p in {L}p*; do sudo mount -t ntfs-3g -o ro,force $p {d}/w || continue; sudo ls -la {d}/w
+            sudo find {d}/w -name setuperr.log -o -name setupact.log | while read -r f; do echo "#### $f"; sudo iconv -f UTF-8 -t UTF-8 -c "$f" | tail -n $([[ $f == *err.log ]] && echo 40 || echo 60) | cut -c1-300; done; sudo umount {d}/w; done''', shell=True, executable="/bin/bash")
+    except Exception as e: print("geen logboek:", e)
 def second():
     """Windows is gekopieerd en wil herstarten: start nu zonder de stick, van de schijf zelf."""
     global vm, s, t0
@@ -82,7 +91,7 @@ if os.environ.get("INSTALL"):
         if vm.poll() is None:
             try:
                 text = screen(); print(int(time.time() - t0), text[-160:])
-                if re.search("installation has failed|stopped by itself|encountered an unexpected error", text): out(False, text)
+                if re.search("installation has failed|stopped by itself|encountered an unexpected error", text): show("fout"); logs(); out(False, text)
                 if re.search("Select location", text): say("sendkey alt-n")
             except OSError: break
     vm.wait(); second()

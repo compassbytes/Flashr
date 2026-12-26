@@ -1,10 +1,9 @@
 # name in the catalog ; how to start (sb@2 = two lines down in the menu, 2008:bios = on an imitated old PC) ; text that must appear (kijk = look at the picture) ; keys after that
-stock+opensuse-leap ; bios ; kijk
-stock+haiku ; bios ; kijk
-stock+aurora ; bios ; kijk
-stock+memtest86plus ; bios ; kijk
-stock+hdat2 ; bios ; kijk
-stock+zimaos ; bios ; kijk
-stock+bluefin ; uefi bios ; kijk
-stock+alpine-standard ; uefi bios ; kijk
-stock+truenas ; uefi ; kijk
+win11-bios ; install-bios ; x1
+win11-bios ; install-bios ; x2
+win11-bios ; install-bios ; x3
+win11-bios ; install-bios ; x4
+stock+win11-bios ; install-bios ; x1
+stock+win11-bios ; install-bios ; x2
+stock+win11-bios ; install-bios ; x3
+stock+win11-bios ; install-bios ; x4
