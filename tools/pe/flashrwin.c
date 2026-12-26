@@ -1,6 +1,6 @@
 /* Runs first in the Windows start files on a Flashr stick with Secure Boot. Reads which Windows was chosen in the menu,
    connects its ISO from the stick as a DVD drive and starts the setup on it. The ISO itself stays as it is.
-   Build: x86_64-w64-mingw32-gcc -municode -Os -s -o flashrwin.exe flashrwin.c -ladvapi32 */
+   Build: x86_64-w64-mingw32-gcc -municode -Os -s -o flashrwin.exe flashrwin.c -ladvapi32 -luser32 */
 #define _WIN32_WINNT 0x0602
 #include <windows.h>
 #include <initguid.h>
@@ -22,6 +22,12 @@ static int run(WCHAR *cmd, const WCHAR *dir) {
   STARTUPINFOW s = { .cb = sizeof s }; PROCESS_INFORMATION p; DWORD code = 1;
   if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, dir, &s, &p)) { wprintf(L"  %ls: error %lu\n", cmd, GetLastError()); return -1; }
   WaitForSingleObject(p.hProcess, INFINITE); GetExitCodeProcess(p.hProcess, &code); CloseHandle(p.hThread); CloseHandle(p.hProcess); return (int)code;
+}
+
+/* Only Windows Setup itself has to be on the screen. This window shows when there is a question or an error. */
+static void show(int on) {
+  HWND w = GetConsoleWindow(); if (!w) return;
+  ShowWindow(w, on ? SW_SHOW : SW_HIDE); if (on) SetForegroundWindow(w);
 }
 
 static int read_all(const WCHAR *path, char *buf, int max) {
@@ -81,8 +87,9 @@ static Choice *pick(void) {
     for (int i = 0; i < count; i++) if (!strcmp(list[i].id, p)) return &list[i];
   }
   if (count == 1) return list;
+  show(1);
   for (int i = 0; i < count; i++) wprintf(L"  %d  %ls\n", i + 1, list[i].name);
-  for (;;) { int n = 0; wprintf(L"\nWhich one? Type the number and press Enter: "); if (wscanf(L"%d", &n) == 1 && n > 0 && n <= count) return &list[n - 1]; while (getwchar() != L'\n'); }
+  for (;;) { int n = 0; wprintf(L"\nWhich one? Type the number and press Enter: "); if (wscanf(L"%d", &n) == 1 && n > 0 && n <= count) { show(0); return &list[n - 1]; } while (getwchar() != L'\n'); }
 }
 
 static Choice *want;
@@ -141,7 +148,7 @@ static void bypass(void) {
 }
 
 /* 1 = use the settings from Flashr, 0 = the user pressed N */
-static int ask(void) {
+static int question(void) {
   for (int s = 10; s > 0; s--) {
     wprintf(L"\rYour Flashr settings are used. Press N to start without them, Enter to go on (%d) ", s); fflush(stdout);
     for (int i = 0; i < 10; i++) { if (_kbhit()) { int c = _getch(); if (c == 'n' || c == 'N') { puts(""); return 0; } if (c == 13) { puts(""); return 1; } } Sleep(100); }
@@ -149,8 +156,11 @@ static int ask(void) {
   puts(""); return 1;
 }
 
+static int ask(void) { show(1); int yes = question(); show(0); return yes; }
+
 static int stop(const WCHAR *what) {
   WCHAR cmd[] = L"cmd.exe /k";
+  show(1);
   wprintf(L"\n%ls\nTurn the PC off, or type exit to restart.\n", what); run(cmd, NULL); return 1;
 }
 
@@ -167,6 +177,7 @@ static void tail(const WCHAR *path, int lines) {
 
 int wmain(void) {
   WCHAR cmd[900], path[900], l = 0; DWORD e, before; int code;
+  show(0);
   SetConsoleTitleW(L"Flashr");
   wprintf(L"\n  FLASHR\n\nStarting Windows Setup from the stick...\n");
   wcscpy(cmd, L"wpeinit.exe"); run(cmd, NULL);

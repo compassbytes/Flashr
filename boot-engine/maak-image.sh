@@ -10,7 +10,7 @@ mkdir "$W/m" "$W/t"; rm -f "$IMG"; truncate -s "${GB}G" "$IMG"
 TOT=$((GB*2097152)); S3=$((TOT-2048-SBMB*2048)); S2=$((S3-65536))
 # Deel 2 en 3 hebben het type van een Linux-deel: die krijgen in Windows geen schijfletter. Bit 62 en 63 verbergt ook, maar
 # dan stopt Windows Setup met fout 0x80070001; bij het type EFI stopt het onder UEFI bij de schijfkeuze (test/letters.py)
-sgdisk -a 2048 -n1:2048:$((S2-1)) -t1:0700 -c1:Flashr -n2:$S2:$((S3-1)) -t2:8300 -c2:VTOYEFI -n3:$S3:$((S3+SBMB*2048-1)) -t3:8300 -c3:FLASHR-SB "$IMG" >/dev/null
+sgdisk -a 2048 -n1:2048:$((S2-1)) -t1:0700 -c1:Flashr -n2:$S2:$((S3-1)) -t2:ea00 -c2:VTOYEFI -n3:$S3:$((S3+SBMB*2048-1)) -t3:ea00 -c3:FLASHR-SB "$IMG" >/dev/null
 # Deel 2: de motor met ons menu
 P=$W/p2; cp "$H/motor/vtoyefi.img" "$P"
 cat "$H/motor/motor.cfg" "$H/eigen/menu.cfg" > "$W/grub.cfg"

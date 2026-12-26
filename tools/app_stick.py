@@ -17,6 +17,7 @@ def fetch(url, to, sha=''):
         h = hashlib.file_digest(open(to, 'rb'), 'sha256').hexdigest()
         if h != sha.lower(): raise SystemExit(f'checksum of {to}: {h}, expected {sha}')
 
+STOCK = ID.startswith('stock+'); ID = ID.removeprefix('stock+')  # to compare: a stick made by Ventoy itself
 size = 0
 for one in ID.split('+'):
     item = next(i for i in CAT['items'] + CAT.get('moreItems', []) if i['id'] == one.replace('-answer', '').replace('-bios', ''))
@@ -43,6 +44,10 @@ engine = CAT['engine']['windows' if os.name == 'nt' else 'linux']; arch = engine
 fetch(engine['url'], arch, engine['sha256'])
 
 if os.name != 'nt':
+    if STOCK:
+        subprocess.run(f'''set -e; tar xf {arch}; truncate -s {gb}G stick.img; L=$(sudo losetup -fP --show stick.img); d=$PWD
+            cd ventoy-*/; yes | sudo bash Ventoy2Disk.sh -i $L; cd "$d"; sudo partprobe $L; mkdir m; sudo mount ${{L}}p1 m; sudo cp -r files/* m/; sudo umount m; sudo losetup -d $L; rm -rf files''', shell=True, check=True)
+        print('"ready": []'); sys.exit()
     os.chmod(APP, 0o755)
     subprocess.run(['sudo', HERE + '/tools/make_stick.sh', 'stick.img', str(gb), arch, APP, 'files', 'start'], check=True)
     subprocess.run(f'sudo chown $USER stick.img; rm -rf files; df -h / | tail -1', shell=True, check=True); sys.exit()

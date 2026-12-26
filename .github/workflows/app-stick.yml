@@ -97,7 +97,7 @@ jobs:
             [ "$SKIP" != 1 ] || [ "${m#*-}" != sb ] || continue
             export INSTALL=; case $m in install-*) export INSTALL=1; esac
             w="$WANT"; t=300; [ -z "$INSTALL" ] || { w="Getting ready|Getting devices|Just a moment|country or region|Hi there"; t=420; }
-            k=ret; [ "${m#*-}" = sb ] || k="ret 4s down ret 8s ret"
+            k=ret; [ "${m#*-}" = sb ] || k="ret 4s down ret 8s ret"; case $ID in stock+*) k="ret 8s ret";; esac
             while [ $n -gt 0 ]; do k="down $k"; n=$((n-1)); done
             python3 -u boot-engine/test/vmtest.py stick.img ${m#*-} "$k" "$w" $t "$KEYS" || bad=1
           done

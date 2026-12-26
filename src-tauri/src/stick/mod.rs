@@ -28,9 +28,10 @@ const PART2_ATTR: u64 = 0x8000_0000_0000_0000;
 pub const START_NAME: &str = "FLASHR-SB";
 /// Type "gewone data" (Windows weigert schrijven naar een echte EFI-partitie op een stick).
 const BASIC_DATA: [u8; 16] = [0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7];
-/// Met Secure Boot staan er twee startdelen op, met het type van een Linux-deel: zo'n deel krijgt in Windows nooit een letter.
+/// Met Secure Boot staan er twee startdelen op, met het type van een los startdeel (Extended Boot Loader): dat krijgt in
+/// Windows nooit een letter, en ook Linux laat het niet als schijf zien.
 /// Verbergen met bit 62 en 63 lukt ook, maar dan stopt Windows Setup met fout 0x80070001 (getest met boot-engine/test/letters.py).
-const LINUX_DATA: [u8; 16] = [0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4];
+const BOOT_DATA: [u8; 16] = [0xff, 0xc2, 0x13, 0xbc, 0xe6, 0x59, 0x62, 0x42, 0xa3, 0x52, 0xb2, 0x75, 0xfd, 0x6f, 0x71, 0x72];
 /// Sectoren vlak voor 1 MB waar Ventoy eigen gegevens bewaart; die blijven bij bijwerken staan.
 const KEPT_AT: u64 = 2040 * SECTOR;
 const KEPT_LEN: usize = 8 * 512;
@@ -229,7 +230,7 @@ fn mbr_entry(disk: u64, active: bool, kind: u8, start: u64, count: u64) -> [u8; 
 }
 
 /// Type en kenmerken van de startdelen, zonder of met Secure Boot.
-fn second(start: bool) -> (&'static [u8; 16], u64) { if start { (&LINUX_DATA, 0) } else { (&BASIC_DATA, PART2_ATTR) } }
+fn second(start: bool) -> (&'static [u8; 16], u64) { if start { (&BOOT_DATA, 0) } else { (&BASIC_DATA, PART2_ATTR) } }
 
 fn gpt_entry(kind: &[u8; 16], start: u64, last: u64, attr: u64, name: &str) -> [u8; 128] {
     let mut e = [0u8; 128];

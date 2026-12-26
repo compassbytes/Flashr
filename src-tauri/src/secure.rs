@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 const VERSION: u32 = 3;
 const STATE: &str = "flashr.json";
 static HELPER: &[u8] = include_bytes!("../secureboot/flashrwin.exe");
-use crate::stick::esp::{GRUB as DEBIAN_GRUB, SHIM as DEBIAN_SHIM};
+use crate::stick::esp::SHIM as DEBIAN_SHIM;
 /// Ongewijzigd uit Ubuntu 24.04; start alles waarvan de kernel door Canonical is ondertekend.
 static UBUNTU: [(&str, &[u8]); 2] = [("shimx64.efi", include_bytes!("../secureboot/ubuntu/shimx64.efi")), ("grubx64.efi", include_bytes!("../secureboot/ubuntu/grubx64.efi"))];
 static FIND_ISO: &[u8] = include_bytes!("../secureboot/find-iso.sh");
@@ -341,13 +341,10 @@ fn ubuntu_shim(p: &Path) -> Result<String, Fail> {
 /// De shim en GRUB van de ISO zelf. Systemen van dezelfde makers delen ze.
 fn own_shim(p: &Path, file: &str, ix: &IsoIdx, kernel: &[Vec<u8>]) -> Result<String, Fail> {
     let get = |n: &str| ix.read_small(file, &format!("EFI/BOOT/{n}"));
-    let (Some(mut shim), Some(mut grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
+    let (Some(mut shim), Some(grub)) = (get("bootx64.efi"), get("grubx64.efi")) else { return Err(Fail::Not(UNSIGNED)) };
     if !has(&shim, b"Microsoft Corporation UEFI CA") && !has(&shim, b"Microsoft UEFI CA") { return Err(Fail::Not(UNSIGNED)); }
     // Een oude shim van Debian kent alleen de sleutel van 2011. De GRUB van Debian start net zo goed met een nieuwere.
-    if has(&grub, b"Debian Secure Boot Signer") {
-        if shim_version(&shim).is_none_or(|v| v < 16) { shim = DEBIAN_SHIM.to_vec(); }
-        if revoked(&grub) { grub = DEBIAN_GRUB.to_vec(); }
-    }
+    if shim_version(&shim).is_none_or(|v| v < 16) && has(&grub, b"Debian Secure Boot Signer") { shim = DEBIAN_SHIM.to_vec(); }
     let loader = signatures(|at, len| grub.get(at as usize..at as usize + len).map(<[u8]>::to_vec)).unwrap_or_default();
     if revoked(&grub) || !trusts(&shim, &loader) || !trusts(&shim, kernel) { return Err(Fail::Not(UNSIGNED)); }
     let name = { use sha2::{Digest, Sha256}; let mut h = Sha256::new(); h.update(&shim); h.update(&grub); hex::encode(&h.finalize()[..6]) };
@@ -413,6 +410,8 @@ fn menu(p: &Path, ready: &[(&Item, String, &Made)]) -> std::io::Result<()> {
     let find = "search --no-floppy --set=root --file /sb.cfg\n";
     let mut main = format!("# Made by Flashr\n{find}set timeout=-1\nloadfont unicode\nset gfxmode=1920x1080,1280x800,1024x768,auto\nterminal_output gfxterm\nset theme=/flashr/theme.txt\n");
     let mut all = format!("{find}set timeout=-1\n");
+    // Scherm leeg voor het volgende programma start: dat tekent anders een zwart vak over het menu heen
+    let clean = " terminal_output console\n clear\n";
     for (n, (i, k, m)) in ready.iter().enumerate() {
         let name = quoted(&i.name);
         let choose = format!(" set pick={k}\n save_env -f /v/grubenv pick\n");
@@ -422,11 +421,11 @@ fn menu(p: &Path, ready: &[(&Item, String, &Made)]) -> std::io::Result<()> {
                 let run = format!(" linux /v/{k}/vmlinuz {args}\n initrd{list}{}\n", if *find { " /v/find-iso.img" } else { "" });
                 put(&p.join("v").join(format!("{k}.cfg")), format!("set timeout=0\nmenuentry \"{name}\" {{\n{run}}}\n").as_bytes())?;
                 all += &format!("menuentry \"{name}\" {{\n{run}}}\n");
-                format!("{choose} chainloader /s/{shim}/shimx64.efi\n")
+                format!("{choose}{clean} chainloader /s/{shim}/shimx64.efi\n")
             }
             Start::Windows { .. } => {
                 put(&p.join("v").join(format!("{k}.win")), format!("{}\r\n{}\r\n{}\r\n", i.name, i.image.replace('/', "\\"), i.answer.clone().unwrap_or_default().replace('/', "\\")).as_bytes())?;
-                format!("{choose} chainloader /efi/microsoft/boot/bootmgfw.efi\n")
+                format!("{choose}{clean} chainloader /efi/microsoft/boot/bootmgfw.efi\n")
             }
         };
         main += &format!("menuentry \"{name}\" --class=r{n} {{\n{body}}}\n");
@@ -533,16 +532,12 @@ mod tests {
 
     #[test]
     fn knows_who_is_trusted() {
+        use crate::stick::esp::GRUB as DEBIAN_GRUB;
         let sigs = |b: &[u8]| signatures(|at, len| b.get(at as usize..at as usize + len).map(<[u8]>::to_vec)).unwrap();
         assert!(trusts(DEBIAN_SHIM, &sigs(DEBIAN_GRUB)) && trusts(UBUNTU[0].1, &sigs(UBUNTU[1].1)));
         assert!(!trusts(UBUNTU[0].1, &sigs(DEBIAN_GRUB)) && !trusts(DEBIAN_SHIM, &sigs(UBUNTU[1].1)));
         assert!(!revoked(DEBIAN_GRUB) && !revoked(UBUNTU[1].1));
         assert!(revoked(b"x\ngrub,1,Free Software") && revoked(b"nothing"));
-        if let Ok(d) = std::env::var("FLASHR_SB") {
-            let f = |n: &str| std::fs::read(format!("{d}/{n}")).unwrap();
-            println!("nobara grub {} kernel {} / {}", trusts(&f("nobara-bootx64.efi"), &sigs(&f("nobara-grubx64.efi"))), trusts(&f("nobara-bootx64.efi"), &sigs(&f("nobara-vmlinuz"))), revoked(&f("nobara-grubx64.efi")));
-            println!("rescatux grub {} / {}", trusts(DEBIAN_SHIM, &sigs(&f("rescatux-grubx64.efi"))), revoked(&f("rescatux-grubx64.efi")));
-        }
     }
 
     #[test]
