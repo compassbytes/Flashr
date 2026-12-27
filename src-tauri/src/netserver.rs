@@ -7,7 +7,7 @@ pub const FILE: &str = "flashr-netserver_VTGRUB2.iso";
 /// Uitgezet maar nog op de stick: het bootmenu ziet deze naam niet, aanzetten is alleen hernoemen.
 pub const OFF_FILE: &str = "flashr-netserver_VTGRUB2.iso.off";
 pub const ALIAS: &str = "FlashrNet";
-pub const TIP: &str = "Share this stick with other PCs on the network (they start with F12)";
+pub const TIP: &str = "Share this stick with other PCs on the network (they start from the network, PXE)";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

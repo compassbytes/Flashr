@@ -95,6 +95,7 @@ start_services() {
       done
     else
       echo "dhcp-range=10.42.0.100,10.42.0.200,255.255.255.0,2h"
+      echo "dhcp-no-override" # de ondertekende shim leest de bestandsnaam alleen op de vaste plek, niet in optie 67
       echo "dhcp-option=3"; echo "dhcp-option=6"
       echo "dhcp-boot=tag:efi64,tag:!sb,snponly.efi"; echo "dhcp-boot=tag:efi64,tag:sb,sb/snponly-shim.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
     fi

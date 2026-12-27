@@ -1,32 +1,26 @@
 {
   "en": [
-    "New FlashrNet page: see your network at a glance, make groups, let new PCs in first, and set opening hours and a speed limit.",
-    "Flashr-Deployer: take over the programs of this PC, keep your own setups, or get an earlier stick back with a .flashr file.",
-    "OSDCloud and other Windows PE sticks also start with Secure Boot on, on the newest laptops too. Finding sticks is faster and a new stick has more room."
+    "FlashrNet from a stick (1.11) also starts the newest laptops with Secure Boot on, OSDCloud included. Update your stick to get it.",
+    "FlashrNet explains better how to start a PC from the network: the boot key is not F12 on every PC."
   ],
   "nl": [
-    "Nieuwe FlashrNet-pagina: zie je netwerk in één oogopslag, maak groepen, laat nieuwe pc's eerst toe en stel openingstijden en een snelheidslimiet in.",
-    "Flashr-Deployer: neem de programma's van deze pc over, bewaar je eigen opstellingen of haal een vorige stick terug met een .flashr-bestand.",
-    "OSDCloud en andere Windows PE-sticks starten ook met Secure Boot aan, ook op de nieuwste laptops. Sticks zoeken gaat sneller en er past meer op."
+    "FlashrNet vanaf een stick (1.11) start ook de nieuwste laptops met Secure Boot aan, ook met OSDCloud. Werk je stick bij om dit te krijgen.",
+    "FlashrNet legt beter uit hoe je een pc via het netwerk start: de opstarttoets is niet op elke pc F12."
   ],
   "de": [
-    "Neue FlashrNet-Seite: dein Netzwerk auf einen Blick, Gruppen, neue PCs erst zulassen, Öffnungszeiten und ein Tempolimit.",
-    "Flashr-Deployer: Programme dieses PCs übernehmen, eigene Setups speichern oder einen früheren Stick mit einer .flashr-Datei zurückholen.",
-    "OSDCloud und andere Windows-PE-Sticks starten auch mit Secure Boot, auch auf neuesten Laptops. Sticks werden schneller gefunden und fassen mehr."
+    "FlashrNet vom Stick (1.11) startet auch neueste Laptops mit Secure Boot, auch mit OSDCloud. Aktualisiere dafür deinen Stick.",
+    "FlashrNet erklärt besser, wie ein PC über das Netzwerk startet: Die Boottaste ist nicht auf jedem PC F12."
   ],
   "fr": [
-    "Nouvelle page FlashrNet : votre réseau d'un coup d'œil, des groupes, l'accord pour les nouveaux PC, des horaires et une limite de vitesse.",
-    "Flashr-Deployer : reprenez les programmes de ce PC, gardez vos configurations ou retrouvez une ancienne clé avec un fichier .flashr.",
-    "OSDCloud et les autres clés Windows PE démarrent aussi avec Secure Boot, même sur les PC les plus récents. Clés trouvées plus vite, avec plus de place."
+    "FlashrNet sur clé (1.11) démarre aussi les PC portables les plus récents avec Secure Boot, OSDCloud compris. Mettez votre clé à jour.",
+    "FlashrNet explique mieux le démarrage par le réseau : la touche de démarrage n'est pas F12 sur tous les PC."
   ],
   "es": [
-    "Nueva página FlashrNet: tu red de un vistazo, grupos, permiso para PC nuevos, horario y límite de velocidad.",
-    "Flashr-Deployer: toma los programas de este PC, guarda tus configuraciones o recupera un USB anterior con un archivo .flashr.",
-    "OSDCloud y otros USB con Windows PE arrancan también con Secure Boot, incluso en los portátiles más nuevos. Los USB se detectan antes y caben más cosas."
+    "FlashrNet desde un USB (1.11) también arranca los portátiles más nuevos con Secure Boot, OSDCloud incluido. Actualiza tu USB.",
+    "FlashrNet explica mejor cómo arrancar un PC por la red: la tecla de arranque no es F12 en todos los PC."
   ],
   "it": [
-    "Nuova pagina FlashrNet: la tua rete a colpo d'occhio, gruppi, permesso per i nuovi PC, orari e limite di velocità.",
-    "Flashr-Deployer: riprendi i programmi di questo PC, conserva le tue configurazioni o recupera una chiavetta precedente con un file .flashr.",
-    "OSDCloud e altre chiavette Windows PE si avviano anche con Secure Boot, pure sui portatili più nuovi. Chiavette trovate prima e con più spazio."
+    "FlashrNet da chiavetta (1.11) avvia anche i portatili più nuovi con Secure Boot, OSDCloud compreso. Aggiorna la tua chiavetta.",
+    "FlashrNet spiega meglio come avviare un PC dalla rete: il tasto di avvio non è F12 su tutti i PC."
   ]
 }
