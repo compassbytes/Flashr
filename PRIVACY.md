@@ -6,18 +6,21 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 
 | When | Where | Why |
 |---|---|---|
-| Every start, unless you turn this off | GitHub (`github.com`, `raw.githubusercontent.com`) | Download `version.json` (with its signature if there is a new version) and `catalog.json` to check for a new version or catalog |
+| At every start and about every two hours while Flashr is open, unless you turn this off | GitHub (`github.com`, `raw.githubusercontent.com`) | Download `version.json` (with its signature if there is a new version) and `catalog.json` to check for a new version or catalog |
 | You install an update | `github.com` | Download the new version |
 | You make or update a stick | `github.com` | Download the official Ventoy release |
 | You choose a system, tool or driver | The official source of that item | Download it and its checksum |
 | You choose Windows 10 or 11 | Microsoft | Request the download link and download Windows |
-| You turn on the FlashrNet server for a stick | `flashr.compassbytes.com` | Download the server image |
+| You choose programs in Windows Applications | Microsoft (the public winget list) and the maker of each program | Look up the latest version and checksum and download the program |
+| You let Flashr take over the programs of this PC | Microsoft (winget), if it is on your PC | Recognise your programs; the resulting list stays on your PC |
+| You turn on the FlashrNet server for a stick | `github.com` | Download the server image |
+| A PC chooses netboot.xyz in the FlashrNet menu | `netboot.xyz` | That PC loads the start menu directly from the internet |
 | WebView2 is missing (Windows) | Microsoft | Install the component that shows Flashr's window; Flashr tells you first |
-| You ask to install QEMU, or FlashrNet on Linux needs Samba | Your system's package manager | Install that package |
+| You ask to install QEMU | Your system's package manager | Install that package |
 
 As with any website, these servers see your IP address and technical details of the request, such as the program name and version. Flashr adds no identifier of its own to these requests; for Windows downloads it creates a random session number that Microsoft's download service requires. The privacy policy of each source applies to its downloads.
 
-You can turn off the check at start in About Flashr, and check by hand there instead. Flashr always asks before it installs an update.
+You can turn off the automatic update check in About Flashr, and check by hand there instead. Flashr always asks before it installs an update.
 
 ## FlashrNet
 
@@ -26,3 +29,9 @@ The FlashrNet server works on your local network. It shows the network addresses
 ## What stays on your computer
 
 Settings, history, health results, statistics and downloads you chose to keep are stored in your user folder, or in the `flashr-data` folder next to the portable version. Delete those folders to remove them.
+
+## What is on your stick
+
+If you set up Windows in advance, your choices are stored on the stick unencrypted, including the account name and PC name if you enter them. A password is never included. The programs you choose are also on the stick. An installation log may remain on the new PC.
+
+If you share a stick with a `.flashr` file or QR code, it contains the names of systems and programs and your Windows choices, without the account name and PC name. When you open the QR link, that content is not sent to the website.
