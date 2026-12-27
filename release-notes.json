@@ -2,31 +2,31 @@
   "en": [
     "New FlashrNet page: see your network at a glance, make groups, let new PCs in first, and set opening hours and a speed limit.",
     "Flashr-Deployer: take over the programs of this PC, keep your own setups, or get an earlier stick back with a .flashr file.",
-    "More room on a new stick: Flashr Core reserves less space. Also more explanation per program and Windows choice, and the look of the network menu works."
+    "OSDCloud and other Windows PE sticks also start with Secure Boot on, on the newest laptops too. Finding sticks is faster and a new stick has more room."
   ],
   "nl": [
     "Nieuwe FlashrNet-pagina: zie je netwerk in één oogopslag, maak groepen, laat nieuwe pc's eerst toe en stel openingstijden en een snelheidslimiet in.",
     "Flashr-Deployer: neem de programma's van deze pc over, bewaar je eigen opstellingen of haal een vorige stick terug met een .flashr-bestand.",
-    "Meer ruimte op een nieuwe stick: Flashr Core houdt minder vrij. Ook meer uitleg per programma en Windows-keuze, en het uiterlijk van het netwerkmenu werkt."
+    "OSDCloud en andere Windows PE-sticks starten ook met Secure Boot aan, ook op de nieuwste laptops. Sticks zoeken gaat sneller en er past meer op."
   ],
   "de": [
     "Neue FlashrNet-Seite: dein Netzwerk auf einen Blick, Gruppen, neue PCs erst zulassen, Öffnungszeiten und ein Tempolimit.",
     "Flashr-Deployer: Programme dieses PCs übernehmen, eigene Setups speichern oder einen früheren Stick mit einer .flashr-Datei zurückholen.",
-    "Mehr Platz auf einem neuen Stick: Flashr Core belegt weniger. Dazu mehr Erklärung zu Programmen und Windows, und das Design des Netzwerkmenüs klappt."
+    "OSDCloud und andere Windows-PE-Sticks starten auch mit Secure Boot, auch auf neuesten Laptops. Sticks werden schneller gefunden und fassen mehr."
   ],
   "fr": [
     "Nouvelle page FlashrNet : votre réseau d'un coup d'œil, des groupes, l'accord pour les nouveaux PC, des horaires et une limite de vitesse.",
     "Flashr-Deployer : reprenez les programmes de ce PC, gardez vos configurations ou retrouvez une ancienne clé avec un fichier .flashr.",
-    "Plus de place sur une nouvelle clé : Flashr Core en réserve moins. Plus d'explications (programmes, Windows) et le style du menu réseau fonctionne."
+    "OSDCloud et les autres clés Windows PE démarrent aussi avec Secure Boot, même sur les PC les plus récents. Clés trouvées plus vite, avec plus de place."
   ],
   "es": [
     "Nueva página FlashrNet: tu red de un vistazo, grupos, permiso para PC nuevos, horario y límite de velocidad.",
     "Flashr-Deployer: toma los programas de este PC, guarda tus configuraciones o recupera un USB anterior con un archivo .flashr.",
-    "Más espacio en un USB nuevo: Flashr Core reserva menos. También más explicaciones de programas y Windows, y el aspecto del menú de red funciona."
+    "OSDCloud y otros USB con Windows PE arrancan también con Secure Boot, incluso en los portátiles más nuevos. Los USB se detectan antes y caben más cosas."
   ],
   "it": [
     "Nuova pagina FlashrNet: la tua rete a colpo d'occhio, gruppi, permesso per i nuovi PC, orari e limite di velocità.",
     "Flashr-Deployer: riprendi i programmi di questo PC, conserva le tue configurazioni o recupera una chiavetta precedente con un file .flashr.",
-    "Più spazio su una nuova chiavetta: Flashr Core ne riserva meno. Più spiegazioni su programmi e Windows, e l'aspetto del menu di rete funziona."
+    "OSDCloud e altre chiavette Windows PE si avviano anche con Secure Boot, pure sui portatili più nuovi. Chiavette trovate prima e con più spazio."
   ]
 }

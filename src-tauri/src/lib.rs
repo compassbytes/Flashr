@@ -34,7 +34,7 @@ mod netpanel;
 pub fn netserver_main() -> i32 { netd::main() }
 pub fn stick_main() -> i32 { stick::main() }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_catalog() -> catalog::Catalog {
     catalog::load()
 }
@@ -69,7 +69,7 @@ async fn prefetch(app: tauri::AppHandle, ids: Vec<String>, windows: Vec<builder:
     job::run(&job, builder::prefetch(app, ids, windows, keep)).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn prefetch_clean(app: tauri::AppHandle) -> Result<(), String> {
     builder::prefetch_clean(&app)
 }
@@ -170,7 +170,7 @@ async fn wipe_disk(app: tauri::AppHandle, disk_id: String, filesystem: String, l
 }
 
 /// Wisrapport opslaan in Documenten/Flashr en het pad teruggeven.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_report(app: tauri::AppHandle, name: String, content: String) -> Result<String, String> {
     use tauri::Manager;
     let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
@@ -181,12 +181,12 @@ fn save_report(app: tauri::AppHandle, name: String, content: String) -> Result<S
     Ok(p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn library_list(app: tauri::AppHandle) -> Result<Vec<builder::LibraryFile>, String> {
     builder::library(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn library_remove(app: tauri::AppHandle, file: String) -> Result<(), String> {
     builder::library_remove(&app, &file)
 }
@@ -205,9 +205,9 @@ async fn disk_contents(disk_id: String) -> Result<Vec<tools::Entry>, String> {
 async fn stick_junk(disk_id: String) -> Result<Vec<clean::Junk>, String> { clean::stick_junk(&disk_id).await }
 #[tauri::command]
 async fn stick_clean(disk_id: String, names: Vec<String>) -> Result<u64, String> { clean::stick_clean(&disk_id, names).await }
-#[tauri::command]
+#[tauri::command(async)]
 fn pc_usage(app: tauri::AppHandle) -> Result<clean::PcUsage, String> { clean::pc_usage(&app) }
-#[tauri::command]
+#[tauri::command(async)]
 fn pc_clean(app: tauri::AppHandle, what: String) -> Result<(), String> { clean::pc_clean(&app, &what) }
 
 #[tauri::command]
@@ -303,12 +303,12 @@ async fn test_boot(disk_id: String) -> Result<(), String> {
     tools::test_boot(&disk_id).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn library_location(app: tauri::AppHandle) -> Result<String, String> {
     builder::library_location(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_library_location(app: tauri::AppHandle, dir: Option<String>) -> Result<String, String> {
     builder::set_library_location(&app, dir)
 }

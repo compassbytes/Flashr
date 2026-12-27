@@ -57,6 +57,15 @@ pub async fn stick_clean(disk_id: &str, names: Vec<String>) -> Result<u64, Strin
 #[serde(rename_all = "camelCase")]
 pub struct PcUsage { pub cache: u64, pub library: u64, pub partial: u64 }
 
+/// Wat Flashr zelf in de cache zet. Op Windows bewaart het venster in dezelfde map zijn instellingen en logboek
+/// (EBWebView): die horen niet bij de cache en blijven dus altijd staan.
+const CACHE: [&str; 8] = ["engine", "windows", "stage", "multi", "netserver", "netboot", "updates", "view"];
+
+fn empty(cache: &Path) -> std::io::Result<()> {
+    for d in CACHE.iter().map(|d| cache.join(d)).filter(|d| d.exists()) { std::fs::remove_dir_all(d)?; }
+    Ok(())
+}
+
 fn library_files(app: &AppHandle) -> Vec<(std::path::PathBuf, bool)> {
     let cat = catalog::load();
     let Ok(dir) = builder::library_dir(app) else { return vec![] };
@@ -69,7 +78,7 @@ fn library_files(app: &AppHandle) -> Vec<(std::path::PathBuf, bool)> {
 }
 
 pub fn pc_usage(app: &AppHandle) -> Result<PcUsage, String> {
-    let cache = builder::cache_dir(app).map(|d| size_of(&d)).unwrap_or(0);
+    let cache = builder::cache_dir(app).map(|d| CACHE.iter().map(|c| size_of(&d.join(c))).sum()).unwrap_or(0);
     let files = library_files(app);
     Ok(PcUsage {
         cache,
@@ -83,7 +92,7 @@ pub fn pc_clean(app: &AppHandle, what: &str) -> Result<(), String> {
     match what {
         "cache" => {
             let d = builder::cache_dir(app)?;
-            if d.exists() { std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?; }
+            empty(&d).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&d).map_err(|e| e.to_string())
         }
         "library" | "partial" => {
@@ -93,5 +102,23 @@ pub fn pc_clean(app: &AppHandle, what: &str) -> Result<(), String> {
             Ok(())
         }
         _ => Err("Unknown choice.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn keeps_the_settings_of_the_window() {
+        let d = std::env::temp_dir().join(format!("flashr-cache-{}", std::process::id()));
+        for f in ["EBWebView/Default/settings", "engine/ventoy.tar.gz", "netboot/a/b"] {
+            let p = d.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        super::empty(&d).unwrap();
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, ["EBWebView"]);
+        assert!(d.join("EBWebView/Default/settings").exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

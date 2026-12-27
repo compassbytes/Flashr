@@ -93,6 +93,20 @@ pub fn start_of(root: &std::path::Path) -> Option<std::path::PathBuf> {
     ours.then(|| format!(r"\\?\GLOBALROOT\Device\Harddisk{n}\Partition3\").into())
 }
 
+/// Het startdeel leeg en opnieuw geformatteerd. Er staan alleen kopieën op, dus er gaat niets verloren.
+/// Nodig als de stick er tijdens het schrijven uit is getrokken en de mappen daardoor kapot zijn.
+pub fn renew_start(root: &std::path::Path) -> Result<(), String> {
+    let part = start_of(root).ok_or("no start partition")?;
+    let n: u32 = part.to_str().and_then(|p| p.split("Harddisk").nth(1)).and_then(|p| p.split('\\').next()).and_then(|p| p.parse().ok()).ok_or("Unknown disk.")?;
+    let d = Dev::disk(n)?;
+    let from = d.parts().iter().find(|p| p.number == 3).map(|p| p.start).ok_or("no start partition")?;
+    let mut vol = lock(n, 3, 0)?;
+    let mut l = [0u8; 8];
+    control(&vol.f, LENGTH, &[], &mut l).map_err(|e| e.to_string())?;
+    vol.size = u64::from_le_bytes(l);
+    super::empty_start(vol, from / SECTOR)
+}
+
 fn letter(p: &std::path::Path) -> std::io::Result<char> {
     p.to_str().map(|s| s.strip_prefix(r"\\?\").unwrap_or(s)).and_then(|s| s.chars().next()).filter(char::is_ascii_alphabetic)
         .ok_or_else(|| std::io::Error::other("no drive letter"))
@@ -205,8 +219,8 @@ pub async fn run(o: Order, mut on: impl FnMut(f64)) -> Result<(), String> {
     let payload = tokio::task::spawn_blocking(move || Payload::open(std::path::Path::new(&archive), &sha)).await.map_err(|e| e.to_string())??;
 
     // De letter die de stick nu heeft, houdt hij straks
-    let letter = crate::util::powershell_for(&format!("(Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Where-Object {{ [int]$_.DriveLetter }} | Select-Object -First 1).DriveLetter"), 60)
-        .await.ok().and_then(|s| s.trim().chars().next()).filter(|c| c.is_ascii_alphabetic());
+    let letter = tokio::task::spawn_blocking(usb_sticks).await.map_err(|e| e.to_string())?.ok()
+        .and_then(|l| l.into_iter().find(|d| d.id == n.to_string())).and_then(|d| d.mount).and_then(|m| m.chars().next());
     if o.op == "keep" {
         let shrink = tokio::task::spawn_blocking(move || room(&mut Dev::disk(n)?)).await.map_err(|e| e.to_string())??;
         if !shrink.free { shrink_part1(n).await?; }
@@ -263,6 +277,81 @@ Resize-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber -Size ($p.S
         "full" => Err("There is less than 64 MB free on the stick. Remove a file and try again.".into()),
         _ => Err(format!("The first partition could not be made smaller.\n{}", out.trim())),
     }
+}
+
+fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
+
+/// Vrije ruimte bij deze map: (voor deze gebruiker, in totaal).
+pub fn free(dir: &str) -> Option<(u64, u64)> {
+    let (mut mine, mut all, mut free) = (0u64, 0u64, 0u64);
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide(dir).as_ptr(), &mut mine, &mut all, &mut free) };
+    (ok != 0).then_some((mine, free))
+}
+
+/// Een deel van een schijf zoals Windows het ziet.
+struct Volume { label: String, fs: String, letter: Option<char> }
+
+/// Alle USB-sticks, rechtstreeks aan Windows gevraagd. Dat duurt milliseconden; dezelfde vraag via PowerShell een seconde of meer.
+pub fn usb_sticks() -> std::io::Result<Vec<crate::disks::UsbDisk>> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+    const DEVICE_NUMBER: u32 = 0x002D_1080;
+    const PREDICT_FAILURE: u32 = 0x002D_1100;
+    let narrow = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
+    let found = unsafe { GetLogicalDrives() };
+    if found == 0 { return Err(std::io::Error::last_os_error()); }
+    // Welke letter hoort bij welk deel van welke schijf
+    let letters: Vec<(char, u32, u32)> = ('A'..='Z').enumerate().filter(|(i, _)| found >> i & 1 == 1).filter_map(|(_, c)| {
+        // Alleen gewone schijven en sticks, geen netwerk of dvd
+        if !matches!(unsafe { GetDriveTypeW(wide(&format!("{c}:\\")).as_ptr()) }, 2 | 3) { return None; }
+        let f = File::options().access_mode(0).share_mode(3).open(format!(r"\\.\{c}:")).ok()?;
+        let mut b = [0u8; 12];
+        control(&f, DEVICE_NUMBER, &[], &mut b).ok()?;
+        Some((c, super::u32_at(&b, 4), super::u32_at(&b, 8)))
+    }).collect();
+    let mut out = vec![];
+    for n in 0..64u32 {
+        let Ok(f) = File::options().access_mode(0).share_mode(3).open(format!(r"\\.\PhysicalDrive{n}")) else { continue };
+        let mut b = [0u8; 1024];
+        if control(&f, QUERY, &[0u8; 12], &mut b).is_err() || super::u32_at(&b, 28) != BUS_USB { continue; }
+        let text = |at: usize| {
+            let from = super::u32_at(&b, at) as usize;
+            if from == 0 || from >= b.len() { return String::new(); }
+            String::from_utf8_lossy(b[from..].split(|c| *c == 0).next().unwrap_or_default()).trim().to_string()
+        };
+        let (vendor, model, serial) = (text(12), text(16), text(24));
+        // Kaartlezer zonder kaart: geen grootte
+        let Ok(d) = File::options().read(true).share_mode(3).open(format!(r"\\.\PhysicalDrive{n}")) else { continue };
+        let mut l = [0u8; 8];
+        if control(&d, LENGTH, &[], &mut l).is_err() { continue; }
+        let size = u64::from_le_bytes(l);
+        if size == 0 { continue; }
+        let mut parts = Dev { f: d, size }.parts();
+        parts.sort_by_key(|p| p.start);
+        let vols: Vec<(u32, Volume)> = parts.iter().map(|p| {
+            let letter = letters.iter().find(|x| x.1 == n && x.2 == p.number).map(|x| x.0);
+            let path = letter.map_or(format!(r"\\?\GLOBALROOT\Device\Harddisk{n}\Partition{}\", p.number), |c| format!("{c}:\\"));
+            let (mut label, mut fs) = ([0u16; 64], [0u16; 64]);
+            let none = std::ptr::null_mut();
+            let ok = unsafe { GetVolumeInformationW(wide(&path).as_ptr(), label.as_mut_ptr(), 64, none, none, none, fs.as_mut_ptr(), 64) };
+            let (label, fs) = if ok == 0 { Default::default() } else { (narrow(&label), narrow(&fs)) };
+            (p.number, Volume { label, fs, letter })
+        }).collect();
+        // Flashr-stick: het deel met de bestanden heet "Flashr" (of "Ventoy" bij oudere sticks), of er is een deel VTOYEFI
+        let ours = vols.iter().find(|v| ["Flashr", "Ventoy"].iter().any(|x| v.1.label.eq_ignore_ascii_case(x)))
+            .or_else(|| vols.iter().any(|v| v.1.label.eq_ignore_ascii_case("VTOYEFI")).then(|| vols.iter().find(|v| v.0 == 1)).flatten());
+        let data = ours.or_else(|| vols.iter().find(|v| v.1.letter.is_some())).map(|v| &v.1);
+        let mount = data.and_then(|v| v.letter).map(|c| format!("{c}:\\"));
+        let free_bytes = mount.as_ref().and_then(|m| free(m)).map(|f| f.1);
+        let mut fail = [0u8; 516];
+        let warned = control(&f, PREDICT_FAILURE, &[], &mut fail).is_ok() && super::u32_at(&fail, 0) != 0;
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        out.push(crate::disks::UsbDisk {
+            id: n.to_string(), name: some(format!("{vendor} {model}").trim()).unwrap_or_else(|| "USB-stick".into()), size_bytes: size, has_engine: ours.is_some(), mount,
+            vendor: some(&vendor), model: some(&model), serial: some(&serial), free_bytes, health: Some(if warned { "Warning" } else { "Healthy" }.into()),
+            filesystem: data.and_then(|v| some(&v.fs)), usb_mbps: None,
+        });
+    }
+    Ok(out)
 }
 
 /// Alleen voor de tests in GitHub Actions: zelfde opdracht als op Linux, uitkomst in een bestand.

@@ -40,9 +40,7 @@ pub async fn free_bytes(dir: &Path) -> Option<u64> {
     while !d.exists() { d = d.parent()?.to_path_buf(); }
     #[cfg(windows)]
     {
-        let p = d.to_string_lossy().replace('\'', "''");
-        let out = powershell(&format!("([System.IO.DriveInfo]::new('{p}')).AvailableFreeSpace")).await.ok()?;
-        return out.trim().parse().ok();
+        return tokio::task::spawn_blocking(move || crate::stick::windows::free(&d.to_string_lossy()).map(|f| f.0)).await.ok()?;
     }
     #[cfg(not(windows))]
     {

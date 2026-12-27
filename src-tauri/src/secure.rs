@@ -39,6 +39,9 @@ enum Start {
     /// `direct`: alleen de kernel is gekopieerd, GRUB leest de initrd uit de ISO op deel 1
     Linux { initrds: usize, args: String, find: bool, shim: String, #[serde(default, skip_serializing_if = "Option::is_none")] direct: Option<Direct> },
     Windows { build: u32 },
+    /// Een eigen WinPE, zoals OSDCloud: heeft een eigen boot.wim en start met wimboot, ondertekend door Microsoft.
+    /// `first`: staat vooraan op het startdeel. Elke volgende staat in een eigen map en start via iPXE
+    Pe { first: bool },
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -63,6 +66,11 @@ pub fn step(why: &str) -> &'static str { match why { FULL => "sbfull", NAME | DA
 pub fn sync(root: &Path, items: &[Item], look: &crate::builder::Look) -> Result<Option<Report>, String> {
     let Some(p) = place::Mount::open(root) else { return Ok(None) };
     let r = fill(root, &p.path, items, look);
+    // Kapot, bijvoorbeeld omdat de stick er tijdens het schrijven uit is getrokken: leegmaken en nog één keer vullen
+    let (p, r) = match r {
+        Err(e) => match p.renew(root) { Some(p) => { let r = fill(root, &p.path, items, look); (p, r) } None => return Err(e) },
+        r => (p, r),
+    };
     p.close();
     r.map(Some)
 }
@@ -123,25 +131,37 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
         if n.len() >= 12 && n.as_bytes()[..12].iter().all(u8::is_ascii_hexdigit) && !st.items.contains_key(&n[..12]) { clear(p, &n[..12]); }
     }
     if windows_gone { drop_windows(p); }
+    if !st.items.values().any(|m| m.start == Start::Pe { first: true }) { drop_pe(p); }
 
     // 2. Nieuwe systemen klaarzetten
     if freed { st.full.clear(); }
     let mut index: BTreeMap<String, (String, IsoIdx)> = BTreeMap::new();
     // Eerst Windows: dat neemt in één keer de meeste plek in, en Linux past daarna nog wel ergens
-    let (first, rest): (Vec<_>, Vec<_>) = todo.into_iter().partition(|t| t.0.image.to_lowercase().contains("win"));
+    let (first, mut rest): (Vec<_>, Vec<_>) = todo.into_iter().partition(|t| t.0.image.to_lowercase().ends_with(".iso") && wim_index(&root.join(t.0.image.trim_start_matches('/')).to_string_lossy()).is_some());
+    // Stond er al Linux met een gekopieerde initrd? Die kan ook uit de ISO zelf komen, dus die wijkt als Windows er niet bij past
+    let large: u64 = first.iter().filter_map(|t| wim_index(&root.join(t.0.image.trim_start_matches('/')).to_string_lossy())?.ext(WIM).map(|e| e.iter().map(|x| x.1).sum::<u64>())).sum();
+    if large > 0 && space(p).is_some_and(|s| s < large + SPARE) {
+        for i in items {
+            let k = id(&i.image);
+            if !st.items.get(&k).is_some_and(|m| matches!(m.start, Start::Linux { direct: None, .. })) { continue; }
+            if let Some((size, time)) = info(i) { st.items.remove(&k); clear(p, &k); rest.push((i, size, time)); }
+        }
+        save(p, &mut st)?;
+    }
     for list in [first, rest] {
         for (i, size, time) in list {
             let file = root.join(i.image.trim_start_matches('/')).to_string_lossy().to_string();
             let k = id(&i.image);
             if st.full.contains(&k) { not.push((i.name.clone(), FULL)); continue; }
-            match prepare(p, &k, &file, &i.image, st.windows.is_some()) {
+            let pe_first = !st.items.values().any(|m| m.start == Start::Pe { first: true });
+            match prepare(p, &k, &file, &i.image, st.windows.is_some(), pe_first) {
                 Ok((start, ix)) => {
                     if matches!(start, Start::Windows { .. }) { index.insert(k.clone(), (file, ix)); }
                     st.items.insert(k, Made { size, time, start });
                     save(p, &mut st)?;
                 }
-                Err(Fail::Not(why)) => { clear(p, &k); not.push((i.name.clone(), why)); }
-                Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => { clear(p, &k); st.full.push(k); not.push((i.name.clone(), FULL)); }
+                Err(Fail::Not(why)) => { clear(p, &k); if pe_first { drop_pe(p); } not.push((i.name.clone(), why)); }
+                Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => { clear(p, &k); if pe_first { drop_pe(p); } st.full.push(k); not.push((i.name.clone(), FULL)); }
                 Err(Fail::Io(e)) => return Err(text(e)),
             }
         }
@@ -220,21 +240,66 @@ impl From<std::io::Error> for Fail { fn from(e: std::io::Error) -> Self { Fail::
 
 // ---------------------------------------------------------------- een systeem klaarzetten
 
-fn prepare(p: &Path, k: &str, file: &str, image: &str, windows: bool) -> Result<(Start, IsoIdx), Fail> {
+fn prepare(p: &Path, k: &str, file: &str, image: &str, windows: bool, pe_first: bool) -> Result<(Start, IsoIdx), Fail> {
     if !image.to_lowercase().ends_with(".iso") { return Err(Fail::Not(UNKNOWN)); }
-    if let Some(ix) = crate::udf::index(file).filter(|ix| ix.has("sources/boot.wim")) {
+    if let Some(ix) = wim_index(file) {
         let setup = ["sources/install.wim", "sources/install.esd", "sources/install.swm"].iter().any(|f| ix.has(f));
-        if !setup || !ix.has("setup.exe") || !ix.has("efi/microsoft/boot/bcd") || !ix.has("boot/boot.sdi") || !ix.has("efi/boot/bootx64.efi") { return Err(Fail::Not(UNKNOWN)); }
+        if ![BCD, SDI, "efi/boot/bootx64.efi"].iter().all(|f| ix.has(f)) { return Err(Fail::Not(UNKNOWN)); }
         let mut w = File::open(file).ok().and_then(|f| crate::wim::Wim::open(f, ix.ext("sources/boot.wim")?.clone())).ok_or(Fail::Not(DAMAGED))?;
         let build = crate::wimedit::build(&mut w).ok_or(Fail::Not(DAMAGED))?;
         // Windows 7 kent geen Secure Boot
         if build < 9200 { return Err(Fail::Not(UNSIGNED)); }
+        if !setup || !ix.has("setup.exe") { return pe(p, k, file, image, &ix, &mut w, pe_first).map(|_| (Start::Pe { first: pe_first }, ix)); }
         return Ok((Start::Windows { build }, ix));
     }
     let ix = iso_index(file).ok_or(Fail::Not(DAMAGED))?;
     let s = linux(p, k, file, image, &ix, windows)?;
     Ok((s, ix))
 }
+
+/// De inhoud van een ISO met een boot.wim, dus van Windows.
+fn wim_index(file: &str) -> Option<IsoIdx> {
+    crate::udf::index(file).filter(|ix| ix.has(WIM)).or_else(|| iso_index(file).filter(|ix| ix.has(WIM)))
+}
+
+const WIM: &str = "sources/boot.wim";
+const BCD: &str = "efi/microsoft/boot/bcd";
+const SDI: &str = "boot/boot.sdi";
+/// iPXE leest de hele boot.wim eerst in het geheugen, en het startdeel moet niet vol raken met één systeem.
+const PE_MAX: u64 = 1200 << 20;
+/// Wat er van een WinPE vooraan op het startdeel staat.
+const PE_FILES: [&str; 7] = ["bcd", "boot.sdi", "boot.wim", "winpeshl.ini", "flashr.cmd", "flashrwin.exe", "flashr.pe"];
+
+/// WinPE met een eigen boot.wim. Windows kent maar één plek voor zijn startbestanden, en die is voor Windows Setup. Daarom
+/// start GRUB hier wimboot. Die neemt alle losse bestanden vooraan op het startdeel mee en leest de boot.wim terwijl Windows
+/// start. De boot.wim blijft zoals hij is: wimboot legt er een paar bestanden naast, waarmee eerst de ISO als dvd-station
+/// verschijnt. Vooraan past er maar één. Een tweede krijgt een eigen map, en daar geeft de ondertekende iPXE ze door.
+fn pe(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx, w: &mut crate::wim::Wim, first: bool) -> Result<(), Fail> {
+    use crate::netd::{SB_IPXE, SB_SHIM, WIMBOOT};
+    let need: u64 = [BCD, SDI, WIM].iter().filter_map(|x| ix.ext(x)).flatten().map(|x| x.1).sum();
+    if need > PE_MAX || crate::wim::old32(w) { return Err(Fail::Not(UNKNOWN)); }
+    let own = w.file("Windows/System32/winpeshl.ini").map_err(|_| Fail::Not(DAMAGED))?;
+    let dir = if first { p.to_path_buf() } else { p.join("v").join(k) };
+    if first { drop_pe(p); } else { let _ = std::fs::remove_dir_all(&dir); }
+    if space(p).is_some_and(|s| s < need + SPARE) { return Err(Fail::Io(std::io::ErrorKind::StorageFull.into())); }
+    std::fs::create_dir_all(&dir)?;
+    let shell = crate::wim::shell_with(own.as_deref(), "flashr.cmd");
+    let place = format!("{}\r\n{}\r\n", image.rsplit('/').next().unwrap_or_default(), image.replace('/', "\\"));
+    let files: [(&str, &[u8]); 4] = [("winpeshl.ini", shell.as_bytes()), ("flashr.cmd", b"@\"%SYSTEMROOT%\\System32\\flashrwin.exe\"\r\n"), ("flashrwin.exe", HELPER), ("flashr.pe", place.as_bytes())];
+    for (n, d) in files { put(&dir.join(n), d)?; }
+    if first { put(&p.join("v/wimboot"), WIMBOOT)?; } else {
+        let at = format!("file:/v/{k}");
+        let mut run = format!("#!ipxe\necho Starting Windows PE from the stick...\nkernel {at}/wimboot gui || goto failed\n");
+        for n in PE_FILES { run += &format!("initrd --name {n} {at}/{n} {n} || goto failed\n"); }
+        run += "boot ||\n:failed\necho This system could not be started.\nprompt Press a key to restart.\nreboot\n";
+        // Vanaf een schijf start deze shim altijd ipxe.efi uit dezelfde map
+        for (n, d) in [("shimx64.efi", SB_SHIM), ("ipxe.efi", SB_IPXE), ("wimboot", WIMBOOT), ("autoexec.ipxe", run.as_bytes())] { put(&dir.join(n), d)?; }
+    }
+    for (from, to) in [(BCD, "bcd"), (SDI, "boot.sdi"), (WIM, "boot.wim")] { copy(file, ix, from, &dir.join(to))?; }
+    Ok(())
+}
+
+fn drop_pe(p: &Path) { for f in PE_FILES { let _ = std::fs::remove_file(p.join(f)); } }
 
 fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx, windows: bool) -> Result<Start, Fail> {
     let own = own_start(ix, file);
@@ -410,11 +475,12 @@ fn own_shim(p: &Path, file: &str, ix: &IsoIdx, kernel: &[Vec<u8>]) -> Result<Str
 /// Eén bestand uit de ISO naar het startdeel.
 fn copy(file: &str, ix: &IsoIdx, from: &str, to: &Path) -> Result<(), Fail> {
     let parts = ix.ext(from).ok_or(Fail::Not(DAMAGED))?;
-    let mut f = File::open(file)?;
+    // Alleen fouten van het startdeel tellen als schrijffout: daarna maakt sync het opnieuw
+    let mut f = File::open(file).map_err(|_| Fail::Not(DAMAGED))?;
     let mut o = File::create(to)?;
     let mut buf = vec![0u8; 4 << 20];
     for (at, len) in parts {
-        f.seek(SeekFrom::Start(*at))?;
+        f.seek(SeekFrom::Start(*at)).map_err(|_| Fail::Not(DAMAGED))?;
         let mut left = *len;
         while left > 0 {
             let n = left.min(buf.len() as u64) as usize;
@@ -444,7 +510,7 @@ fn windows(p: &Path, file: &str, ix: &IsoIdx) -> Result<(), Fail> {
     copy(file, ix, "boot/boot.sdi", &p.join("boot/boot.sdi"))?;
     let to = p.join("sources/boot.wim");
     copy(file, ix, "sources/boot.wim", &to)?;
-    let mut w = crate::wim::Wim::open(File::open(file)?, ix.ext("sources/boot.wim").ok_or(Fail::Not(DAMAGED))?.clone()).ok_or(Fail::Not(DAMAGED))?;
+    let mut w = crate::wim::Wim::open(File::open(file).map_err(|_| Fail::Not(DAMAGED))?, ix.ext("sources/boot.wim").ok_or(Fail::Not(DAMAGED))?.clone()).ok_or(Fail::Not(DAMAGED))?;
     let mut out = File::options().read(true).write(true).open(&to)?;
     let shell: &[u8] = b"[LaunchApps]\r\n%SYSTEMDRIVE%\\flashrwin.exe\r\n";
     crate::wimedit::add(&mut w, &mut out, &[("flashrwin.exe", HELPER), ("Windows/System32/winpeshl.ini", shell)]).map_err(|_| Fail::Not(DAMAGED))?;
@@ -512,6 +578,8 @@ fn menu(p: &Path, ready: &[(&Item, String, Made)]) -> std::io::Result<()> {
                 put(&p.join("v").join(format!("{k}.win")), format!("{}\r\n{}\r\n{}\r\n", i.name, i.image.replace('/', "\\"), i.answer.clone().unwrap_or_default().replace('/', "\\")).as_bytes())?;
                 format!("{choose}{clean} chainloader /efi/microsoft/boot/bootmgfw.efi\n")
             }
+            Start::Pe { first: true } => format!("{choose}{clean} chainloader /v/wimboot gui\n"),
+            Start::Pe { .. } => format!("{choose}{clean} chainloader /v/{k}/shimx64.efi\n"),
         };
         main += &format!("menuentry \"{name}\" --class=r{n} {{\n{body}}}\n");
     }
@@ -563,6 +631,7 @@ mod place {
     #[cfg(windows)]
     impl Mount {
         pub fn open(root: &Path) -> Option<Mount> { crate::stick::windows::start_of(root).map(|path| Mount { path }) }
+        pub fn renew(self, root: &Path) -> Option<Mount> { crate::stick::windows::renew_start(root).ok().map(|_| self) }
         pub fn close(self) {}
     }
 
@@ -584,14 +653,45 @@ mod place {
             if String::from_utf8_lossy(&o.stdout).trim() != START_NAME { return None; }
             let at = || mounts().into_iter().find(|m| m.0 == dev).map(|m| PathBuf::from(m.1));
             if let Some(path) = at() { return Some(Mount { path, dev, own: false }); }
+            if let Some(m) = Self::mount(&dev) { return Some(m); }
+            // Niet eens een bestandssysteem meer
+            let o = Command::new("lsblk").args(["-dno", "FSTYPE", &dev]).output().ok()?;
+            if o.status.success() && String::from_utf8_lossy(&o.stdout).trim().is_empty() { Mount { path: PathBuf::new(), dev, own: false }.renew(root) } else { None }
+        }
+        fn mount(dev: &str) -> Option<Mount> {
+            use std::process::Command;
             for ask in [false, true] {
                 let mut c = Command::new("udisksctl");
                 c.arg("mount");
                 if !ask { c.arg("--no-user-interaction"); }
-                let _ = c.args(["-b", &dev]).output();
-                if let Some(path) = at() { return Some(Mount { path, dev, own: true }); }
+                let _ = c.args(["-b", dev]).output();
+                let txt = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+                let at = txt.lines().map(|l| l.split(' ').collect::<Vec<_>>()).find(|w| w.len() > 1 && w[0] == dev);
+                if let Some(w) = at { return Some(Mount { path: w[1].replace("\\040", " ").into(), dev: dev.into(), own: true }); }
             }
             None
+        }
+        /// Formatteren kan alleen als beheerder, dus dan vraagt Linux om het wachtwoord.
+        pub fn renew(self, _: &Path) -> Option<Mount> {
+            use std::process::{Command, Stdio};
+            #[cfg(test)]
+            if let Ok(dev) = std::env::var("FLASHR_TEST_RENEW") {
+                crate::stick::linux::renew(&dev, 4096).unwrap();
+                println!("start partition made again");
+                assert!(Command::new("mount").args(["-t", "vfat", &dev]).arg(&self.path).status().unwrap().success());
+                return Some(self);
+            }
+            // Stick er al uit: dan niet om een wachtwoord vragen
+            let size = std::fs::read_to_string(format!("/sys/class/block/{}/size", self.dev.strip_prefix("/dev/")?)).ok()?;
+            if size.trim() == "0" { return None; }
+            let disk = self.dev.strip_suffix('3')?;
+            let disk = disk.strip_suffix('p').filter(|d| d.ends_with(|c: char| c.is_ascii_digit())).unwrap_or(disk).to_string();
+            let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok())?;
+            let mut c = Command::new("pkexec").arg(exe).arg("--stick").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+            let o = serde_json::json!({ "disk": disk, "op": "start", "archive": "", "sha": "", "gpt": true, "secure_boot": true, "fs": "", "reserve_mb": 0, "label": "" });
+            { use std::io::Write; writeln!(c.stdin.take()?, "{o}").ok()?; }
+            if !c.wait().ok()?.success() { return None; }
+            Self::mount(&self.dev)
         }
         pub fn close(self) {
             if self.own { let _ = std::process::Command::new("udisksctl").args(["unmount", "--no-user-interaction", "-b", &self.dev]).output(); }
@@ -601,7 +701,7 @@ mod place {
     #[cfg(not(any(windows, target_os = "linux")))]
     pub struct Mount { pub path: PathBuf }
     #[cfg(not(any(windows, target_os = "linux")))]
-    impl Mount { pub fn open(_: &Path) -> Option<Mount> { None } pub fn close(self) {} }
+    impl Mount { pub fn open(_: &Path) -> Option<Mount> { None } pub fn renew(self, _: &Path) -> Option<Mount> { None } pub fn close(self) {} }
 }
 
 #[cfg(test)]

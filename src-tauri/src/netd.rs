@@ -16,9 +16,9 @@ static UNDI: &[u8] = include_bytes!("../netboot/undionly.kpxe");
 static IPXE_EFI: &[u8] = include_bytes!("../netboot/ipxe.efi");
 static SNP_EFI: &[u8] = include_bytes!("../netboot/snponly.efi");
 /// Officiële, door Microsoft ondertekende shim + ondertekende iPXE (github.com/ipxe/ipxe, ipxeboot.tar.gz), voor Secure Boot.
-static SB_SHIM: &[u8] = include_bytes!("../netboot/sb/shimx64.efi");
-static SB_IPXE: &[u8] = include_bytes!("../netboot/sb/snponly.efi");
-static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
+pub(crate) static SB_SHIM: &[u8] = include_bytes!("../netboot/sb/shimx64.efi");
+pub(crate) static SB_IPXE: &[u8] = include_bytes!("../netboot/sb/snponly.efi");
+pub(crate) static WIMBOOT: &[u8] = include_bytes!("../netboot/wimboot");
 static BG: &[u8] = include_bytes!("../netboot/bg.png");
 /// GRUB voor UEFI zonder netwerkdeel, met ruimte voor het hele menu (netboot-image/grub/build.sh).
 static GRUB_MENU: &[u8] = include_bytes!("../netboot/grubmenu.efi.gz");

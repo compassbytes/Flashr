@@ -22,6 +22,8 @@ STOCK = ID.startswith('stock+'); ID = ID.removeprefix('stock+')  # to compare: a
 if ID.startswith('direct+'): ID = ID.removeprefix('direct+'); os.environ['FLASHR_TEST_DIRECT'] = '1'
 size = 0
 for one in ID.split('+'):
+    if one in ('own', 'own2'):  # an own ISO from the working folder; own2 = the same again
+        os.makedirs('files/Own', exist_ok=True); shutil.copy('own.iso', f'files/Own/{one}.iso'); size += os.path.getsize('own.iso'); continue
     item = next(i for i in CAT['items'] + CAT.get('moreItems', []) if i['id'] == one.replace('-answer', '').replace('-bios', ''))
     folder = 'files/' + FOLDERS[item['group']]; os.makedirs(folder, exist_ok=True)
     iso = folder + '/' + item['file']

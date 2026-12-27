@@ -28,7 +28,7 @@ export type BuildRequest = {
 /** Grootte van het verborgen deel met startbestanden in MB, precies zoals start_mb in stick/mod.rs. */
 export const startMb = (bytes: number, os: string) => {
   const mb = Math.floor(bytes / 1024 ** 2);
-  const n = os === "linux" ? Math.max(Math.floor(mb / 16), Math.min(Math.floor(mb / 8), 2048)) : 800 + Math.floor(mb / 160);
+  const n = os === "linux" ? Math.max(Math.floor(mb / 16), Math.min(Math.floor(mb / 8), 2048)) : 1300 + Math.floor(mb / 160);
   return Math.min(4096, Math.max(1024, Math.ceil(n / 256) * 256));
 };
 export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files" | "backup";
@@ -70,7 +70,7 @@ export async function removeItem(diskId: string, itemId: string): Promise<void> 
 }
 
 export type PersistInfo = { id: string; name: string; gb: number };
-const demoPersist: PersistInfo[] = [{ id: "ubuntu-desktop", name: "Ubuntu 26.04.1", gb: 0 }, { id: "mint-cinnamon", name: "Linux Mint 22.3", gb: 4 }];
+const demoPersist: PersistInfo[] = [{ id: "ubuntu-desktop", name: "Ubuntu 26.04.1", gb: 0 }, { id: "mint-cinnamon", name: "Linux Mint 27", gb: 4 }];
 export async function persistList(diskId: string): Promise<PersistInfo[]> {
   if (isDemo) { await sleep(150); return demoPersist.map((p) => ({ ...p })); }
   return invoke("persist_list", { diskId });

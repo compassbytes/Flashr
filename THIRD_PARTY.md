@@ -8,7 +8,7 @@ These files are included in the repository:
 |---|---|---|---|
 | iPXE | `src-tauri/netboot/ipxe.efi`, `snponly.efi`, `undionly.kpxe`, `ipxe.lkrn` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe (commit `48684`), start script `src-tauri/netboot/embed.ipxe`, settings `netboot-image/ipxe-config/` |
 | iPXE signed for Secure Boot v2.0.0 | `src-tauri/netboot/sb/snponly.efi` | GPL-2.0-or-later, parts also under UBDL | https://github.com/ipxe/ipxe/releases, unchanged from `ipxeboot.tar.gz` |
-| shim (signed by Microsoft for iPXE) | `src-tauri/netboot/sb/shimx64.efi` | BSD-2-Clause | https://github.com/ipxe/shim, unchanged from `ipxeboot.tar.gz` |
+| shim 16.1 (signed by Microsoft for iPXE, with the keys of 2011 and 2023) | `src-tauri/netboot/sb/shimx64.efi` | BSD-2-Clause | https://github.com/ipxe/shim, unchanged from https://boot.ipxe.org/ipxeboot.tar.gz (21 December 2026) |
 | shim 15.8 and GNU GRUB 2.12 of Ubuntu, signed for Secure Boot by Microsoft and Canonical | `src-tauri/secureboot/ubuntu/` | BSD-2-Clause (shim), GPL-3.0-or-later (GRUB) | Unchanged from the Ubuntu 24.04 packages shim-signed 1.58+15.8-0ubuntu1 and grub-efi-amd64-signed 1.202.5+2.12-1ubuntu7.3; source packages `shim` and `grub2-unsigned` on https://launchpad.net/ubuntu |
 | shim 16.1 and GNU GRUB 2.12 of Debian, signed for Secure Boot by Microsoft and Debian | `src-tauri/secureboot/debian/` | BSD-2-Clause (shim), GPL-3.0-or-later (GRUB) | Unchanged from the Debian 13 packages shim-signed, shim-helpers-amd64-signed 1+16.1+2~deb13u1 and grub-efi-amd64-signed 1+2.12+9+deb13u4; source packages `shim` and `grub2` on https://tracker.debian.org |
 | flashrwin | `src-tauri/secureboot/flashrwin.exe` | GPL-3.0, like Flashr | `tools/pe/flashrwin.c` in this repository |

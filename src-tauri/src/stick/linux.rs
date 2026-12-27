@@ -122,8 +122,25 @@ fn shrink(disk: &str, sectors: u64) -> Result<u64, String> {
     Ok(PART1_START + mb * 2048)
 }
 
+/// Het startdeel leeg en opnieuw geformatteerd, als de mappen erop kapot zijn (stick eruit getrokken tijdens het schrijven).
+fn empty_start(disk: &str) -> Result<(), String> {
+    let mut d = Dev::open(disk, false)?;
+    let h = super::read_at(&mut d, 0, 34 * 512)?;
+    if !super::has_start(&h) { return Err("no start partition".into()); }
+    let dev = part(disk, 3);
+    renew(&dev, super::u64_at(&h, 1024 + 2 * 128 + 32))
+}
+
+pub(crate) fn renew(dev: &str, start: u64) -> Result<(), String> {
+    let _ = Command::new("umount").arg(dev).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    super::empty_start(Dev::open(dev, true)?, start)?;
+    let _ = Command::new("udevadm").args(["settle", "-t", "10"]).status();
+    Ok(())
+}
+
 pub fn run(o: &Order, on: &mut dyn FnMut(f64)) -> Result<(), String> {
     check(&o.disk)?;
+    if o.op == "start" { return empty_start(&o.disk); }
     let p = Payload::open(std::path::Path::new(&o.archive), &o.sha)?;
     on(0.05);
     let d = match o.op.as_str() {

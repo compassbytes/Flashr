@@ -1,5 +1,6 @@
 /* Runs first in the Windows start files on a Flashr stick with Secure Boot. Reads which Windows was chosen in the menu,
    connects its ISO from the stick as a DVD drive and starts the setup on it. The ISO itself stays as it is.
+   With a file flashr.pe next to it (name, place of the ISO) it runs in a WinPE of its own, such as OSDCloud: then it only connects the ISO.
    Build: x86_64-w64-mingw32-gcc -municode -Os -s -o flashrwin.exe flashrwin.c -ladvapi32 -luser32 */
 #define _WIN32_WINNT 0x0602
 #include <windows.h>
@@ -175,8 +176,26 @@ static void tail(const WCHAR *path, int lines) {
   wprintf(L"\n%ls:\n%ls\n", path, *p == L'\n' ? p + 1 : p);
 }
 
+/* A WinPE with its own program: that starts after this one, also when the ISO could not be connected. */
+static int pe(char *text) {
+  static Choice c; WCHAR path[900]; DWORD before, e;
+  line(&text, c.name, 200); line(&text, c.iso, 600); want = &c;
+  SetConsoleTitleW(L"Flashr");
+  wprintf(L"\n  FLASHR\n\nConnecting %ls...\n", c.name);
+  for (int i = 0; i < 40 && !volumes(find_iso); i++) Sleep(1000);
+  if (!drive[0]) { wprintf(L"This file was not found on the stick: %ls\n", c.iso); Sleep(8000); return 1; }
+  swprintf(path, 900, L"%ls%ls", drive, c.iso + 1);
+  before = dvds();
+  if ((e = link_iso(path))) { wprintf(L"The ISO could not be opened (error %lu): %ls\n", e, path); Sleep(8000); return 1; }
+  for (int i = 0; i < 60 && !(dvds() & ~before); i++) Sleep(500);
+  return 0;
+}
+
 int wmain(void) {
   WCHAR cmd[900], path[900], l = 0; DWORD e, before; int code;
+  static char text[4096]; WCHAR self[MAX_PATH], *end;
+  GetModuleFileNameW(NULL, self, MAX_PATH - 10); if ((end = wcsrchr(self, L'\\'))) wcscpy(end + 1, L"flashr.pe");
+  if (end && read_all(self, text, sizeof text)) return pe(text);
   show(0);
   SetConsoleTitleW(L"Flashr");
   wprintf(L"\n  FLASHR\n\nStarting Windows Setup from the stick...\n");

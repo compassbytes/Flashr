@@ -90,7 +90,8 @@ pub struct Order {
     pub disk: String,
     pub archive: String,
     pub sha: String,
-    /// "fresh" (alles wissen), "keep" (bestanden laten staan) of "update" (alleen de opstartbestanden)
+    /// "fresh" (alles wissen), "keep" (bestanden laten staan), "update" (alleen de opstartbestanden)
+    /// of op Linux "start" (alleen het startdeel leegmaken)
     pub op: String,
     pub gpt: bool,
     pub secure_boot: bool,
@@ -286,13 +287,13 @@ pub enum Fs {
 pub struct Fresh<'a> { pub gpt: bool, pub secure_boot: bool, pub start: bool, pub fs: Fs, pub reserve_mb: u32, pub label: &'a str, pub serial: u32 }
 
 /// Grootte van het startdeel voor Secure Boot in MB: kernels, initrds en de boot.wim van Windows moeten erin passen.
-/// Ongeveer 1 GB: genoeg voor Windows, en van elk ander systeem de kernel. Een initrd die er niet meer bij past, leest GRUB
-/// uit de ISO (extents.rs). Op een grote stick passen meer systemen, dus daar iets meer: 2,25 GB bij 256 GB.
+/// Ongeveer 1,5 GB: genoeg voor Windows en een eigen WinPE zoals OSDCloud samen, en van elk ander systeem de kernel. Een initrd die er niet meer bij past, leest GRUB
+/// uit de ISO (extents.rs). Op een grote stick passen meer systemen, dus daar iets meer: 3 GB bij 256 GB.
 /// Op Linux is niet altijd op te vragen waar een bestand staat. Daar moet alles op het startdeel passen: een zestiende van
 /// de stick, en kleine sticks naar verhouding meer. De app rekent met dezelfde getallen (startMb in api.ts).
 pub fn start_mb(disk: u64) -> u32 {
     let mb = disk / MB;
-    if cfg!(any(windows, test)) { return ((800 + mb / 160) as u32).next_multiple_of(256).clamp(1024, 4096); }
+    if cfg!(any(windows, test)) { return ((1300 + mb / 160) as u32).next_multiple_of(256).clamp(1024, 4096); }
     ((mb / 16).max((mb / 8).min(2048)) as u32).next_multiple_of(256).clamp(1024, 4096)
 }
 
@@ -426,6 +427,35 @@ fn write_boot<D: Disk>(d: &mut D, p: &Payload, mut vol2: Option<&mut D>, p2: u64
     }
     if read_at(d, from, gap.len())? != gap { return Err(bad()); }
     Ok(())
+}
+
+// ---------------------------------------------------------------- startdeel opnieuw
+
+/// Een partitie, maar met de plekken geteld vanaf het begin van de schijf.
+struct Shifted<D> { vol: D, from: u64 }
+impl<D: Disk> Read for Shifted<D> { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.vol.read(b) } }
+impl<D: Disk> Write for Shifted<D> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.vol.write(b) }
+    fn flush(&mut self) -> std::io::Result<()> { self.vol.flush() }
+}
+impl<D: Disk> Seek for Shifted<D> {
+    fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> {
+        let SeekFrom::Start(at) = p else { return Err(std::io::Error::other("only from the start")) };
+        let at = at.checked_sub(self.from).filter(|a| *a < self.vol.size()).ok_or_else(|| std::io::Error::other("outside the partition"))?;
+        self.vol.seek(SeekFrom::Start(at)).map(|a| a + self.from)
+    }
+}
+impl<D: Disk> Disk for Shifted<D> {
+    fn size(&self) -> u64 { self.vol.size() }
+    fn settle(&mut self) -> std::io::Result<()> { self.vol.settle() }
+}
+
+/// Het startdeel (`vol`, begint op sector `start` van de stick) leeg formatteren. Er staan alleen kopieën op.
+pub fn empty_start(vol: impl Disk, start: u64) -> Result<(), String> {
+    let (disk, sectors) = (vol.size(), vol.size() / SECTOR);
+    let mut d = Shifted { vol, from: start * SECTOR };
+    format::fat32(&mut d, disk, start, sectors, START_NAME, u32::from_le_bytes(random()))?;
+    d.settle().map_err(io)
 }
 
 // ---------------------------------------------------------------- bijwerken

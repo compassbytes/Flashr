@@ -4,7 +4,7 @@ name: Cable
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/cable.yml, tools/try_cable.ps1, tools/try_osdcloud.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/flashriso.exe]
+    paths: [.github/workflows/cable.yml, tools/try_net_sb.py, tools/try_cable.ps1, tools/try_osdcloud.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/flashriso.exe]
 
 concurrency:
   group: cable-${{ github.ref }}
@@ -56,3 +56,64 @@ jobs:
       - shell: pwsh
         timeout-minutes: 30
         run: ./tools/try_osdcloud.ps1 "$PWD\src-tauri\target\debug\flashr-app.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: osdcloud-iso
+          path: own.iso
+          retention-days: 1
+
+  # The same ISO from a stick
+  osdcloud-stick:
+    needs: osdcloud
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two of them: the second one starts in another way. With Windows: both have to fit
+        include:
+          - { id: own+own2, modes: "sb@0 nieuw23:sb@0 sb@1 nieuw23:sb@1 uefi bios" }
+          - { id: own+win11, modes: "sb@1 nieuw23:sb@1 setup-sb@0" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: osdcloud-iso
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf swtpm ntfs-3g mtools imagemagick tesseract-ocr libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
+          rustup toolchain install 1.100.1 --profile minimal; rustup default 1.100.1; mkdir -p dist app
+          (cd src-tauri; cargo test --lib --no-run --locked --message-format=json > /tmp/b.json); cp "$(jq -r 'select(.executable != null) | .executable' /tmp/b.json | tail -1)" app/flashr-test
+          pip install -q --break-system-packages virt-firmware
+          python3 boot-engine/test/keys2023.py src-tauri/secureboot/debian/shimx64.efi new.fd; export VARS23=$PWD/new.fd
+          python3 tools/app_stick.py app/flashr-test ${{ matrix.id }}
+          bad=0
+          for m in ${{ matrix.modes }}; do
+            echo "=== $m"; export PC= FILM=1 BAD="Failed to (open|load)|could not be started"; w="OSDCLOUD FO.{0,9}ND 1"; k=ret; n=0
+            case $m in *:*) PC=${m%%:*}; m=${m#*:};; esac; case $m in *@*) n=${m#*@}; m=${m%@*};; esac
+            case $m in setup-*) m=${m#*-}; w="Language to install";; sb) ;; *) k="ret 4s down ret 8s ret";; esac
+            while [ $n -gt 0 ]; do k="down $k"; n=$((n-1)); done
+            python3 -u boot-engine/test/vmtest.py stick.img $m "$k" "$w" 420 "" || bad=1
+          done; exit $bad
+
+  # Over the network with Secure Boot on, also with only the keys of 2023
+  osdcloud-secure:
+    needs: osdcloud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: osdcloud-iso
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 ovmf ipxe-qemu imagemagick tesseract-ocr libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
+          rustup toolchain install 1.100.1 --profile minimal; rustup default 1.100.1; mkdir -p dist
+          (cd src-tauri; cargo build --locked 2>&1 | tail -2); pip install -q --break-system-packages virt-firmware
+          python3 boot-engine/test/keys2023.py src-tauri/secureboot/debian/shimx64.efi new.fd; cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd ms.fd
+          bad=0; for v in ms.fd new.fd; do sudo python3 -u tools/try_net_sb.py src-tauri/target/debug/flashr-app own.iso $v "OSDCLOUD FOUND 1" || bad=1; done; exit $bad

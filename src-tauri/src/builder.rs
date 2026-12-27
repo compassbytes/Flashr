@@ -1291,6 +1291,7 @@ pub struct FileCheck {
 
 /// Controleert alle catalogusbestanden op de stick opnieuw met hun SHA-256.
 pub async fn verify(app: AppHandle, disk_id: &str) -> Result<Vec<FileCheck>, String> {
+    CHECK_CANCEL.store(false, Ordering::Relaxed);
     let root = stick_root(disk_id).await?;
     let cat = catalog::load();
     let mut owned: Vec<catalog::Item> = cat.items.iter().filter(|i| i.manual.is_none() && i.path_on(&root).exists()).cloned().collect();
@@ -1304,7 +1305,6 @@ pub async fn verify(app: AppHandle, disk_id: &str) -> Result<Vec<FileCheck>, Str
     let mut out = vec![];
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
-    CHECK_CANCEL.store(false, Ordering::Relaxed);
     let own = catalog::own_files(&root, &cat);
     let total: u64 = items.iter().map(|i| i.path_on(&root)).chain(own.iter().cloned()).map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>().max(1);
     let mut done: u64 = 0;
@@ -1364,6 +1364,8 @@ pub struct SpeedResult { pub write_mbps: f64, pub read_mbps: f64, pub data_ok: b
 pub async fn speed_test(app: AppHandle, disk_id: &str) -> Result<SpeedResult, String> {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncWriteExt;
+    // Meteen aan het begin: wie tijdens het openen van de stick al annuleert, wordt ook gehoord
+    CHECK_CANCEL.store(false, Ordering::Relaxed);
     let root = stick_root(disk_id).await?;
     let path = root.join("flashr-speedtest.tmp");
     const MB: usize = 1 << 20;
@@ -1375,7 +1377,6 @@ pub async fn speed_test(app: AppHandle, disk_id: &str) -> Result<SpeedResult, St
     let t = std::time::Instant::now();
     {
         let mut f = tokio::fs::File::create(&path).await.map_err(|e| e.to_string())?;
-        CHECK_CANCEL.store(false, Ordering::Relaxed);
         for i in 0..TOTAL / 4 {
             if CHECK_CANCEL.load(Ordering::Relaxed) { drop(f); let _ = tokio::fs::remove_file(&path).await; return Err("cancelled".into()); }
             if i % 4 == 0 { let _ = app.emit("check-progress", serde_json::json!({ "step": "speed", "progress": i as f64 / (TOTAL / 2) as f64 })); }

@@ -14,6 +14,8 @@ foreach ($c in "WMI", "NetFx", "Scripting", "PowerShell") { "adding $c"; Add-Win
 @'
 $f = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -ne 'C' } | ForEach-Object { Get-ChildItem "$($_.Root)OSDCloud\Automate" -Include "Start-OSDCloudGUI.json" -File -Force -Recurse -ErrorAction Ignore })
 $e = if ($f) { (Get-Content $f[0].FullName -Raw | ConvertFrom-Json).OSEdition } else { "none" }
+# Also on the screen, for the start from a stick
+"OSDCLOUD FOUND $($f.Count) EDITION $e"
 Start-Sleep 60
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
@@ -27,6 +29,7 @@ $r = [byte[]]::new(40MB); [Random]::new(1).NextBytes($r); [IO.File]::WriteAllByt
 $os = "$adk\Deployment Tools\amd64\Oscdimg"
 function iso($name) { & "$os\oscdimg.exe" -m -o -u2 -udfver102 "-bootdata:2#p0,e,b$os\etfsboot.com#pEF,e,b$os\efisys.bin" $m "$w\$name.iso" 2>&1 | Select-Object -Last 1 }
 iso pe
+Copy-Item "$w\pe.iso" own.iso
 # The same with a setup.exe, like a Windows ISO
 'class P { static void Main() { for (int i = 0; i < 30; i++) try { new System.Net.WebClient().DownloadString("http://10.42.0.1:8098/setup from " + System.Reflection.Assembly.GetEntryAssembly().Location.Substring(0, 1) + " " + new System.IO.DriveInfo(System.Reflection.Assembly.GetEntryAssembly().Location.Substring(0, 1)).DriveType); return; } catch { System.Threading.Thread.Sleep(2000); } } }' | Set-Content "$w\s.cs"
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$m\setup.exe" "$w\s.cs"

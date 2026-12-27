@@ -76,6 +76,7 @@ pub struct CapResult {
 }
 
 pub async fn capacity_test(app: AppHandle, disk_id: &str) -> Result<CapResult, String> {
+    CHECK_CANCEL.store(false, Ordering::Relaxed);
     let root = crate::builder::stick_root(disk_id).await?;
     let free = crate::disks::list().await.ok()
         .and_then(|l| l.into_iter().find(|d| d.id == disk_id)).and_then(|d| d.free_bytes)
@@ -83,7 +84,6 @@ pub async fn capacity_test(app: AppHandle, disk_id: &str) -> Result<CapResult, S
     let blocks = free.saturating_sub(64 * MB as u64) / BLOCK as u64;
     if blocks < 4 { return Err("Not enough free space on the stick for this test.".into()); }
     let dir = root.join("flashr-captest");
-    CHECK_CANCEL.store(false, Ordering::Relaxed);
     let res = tauri::async_runtime::spawn_blocking(move || run(app, dir, blocks)).await.map_err(|e| e.to_string())?;
     res
 }

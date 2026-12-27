@@ -234,7 +234,7 @@ fn dir_size(d: &Path) -> u64 {
 }
 
 /// Tijdelijke downloads die geen pc nu gebruikt meteen weghalen.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn nb_clean(app: AppHandle) -> Result<(), String> {
     let dir = builder::cache_dir(&app)?.join("netboot");
     let mut g = P.lock().unwrap();
@@ -550,17 +550,17 @@ fn watch(app: AppHandle) {
 #[tauri::command]
 pub fn nb_set_notify(n: Notify) { *NOTIFY.lock().unwrap() = n; }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn nb_stats(app: AppHandle) -> Vec<Session> { let mut v = stats_load(&app); v.reverse(); v }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn nb_stats_clear(app: AppHandle) -> Result<(), String> {
     if let Some(p) = stats_path(&app) { let _ = std::fs::remove_file(p); }
     Ok(())
 }
 
 /// Lijst als CSV in Documenten/Flashr; geeft het pad terug.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn nb_stats_export(app: AppHandle) -> Result<String, String> {
     use tauri::Manager;
     let mut out = String::from("start;pc;system;load_seconds;megabytes;result\n");

@@ -12,7 +12,7 @@ fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_read(path: PathBuf) -> Result<String, String> { read(&path) }
 
 /// Inhoud van het .flashr-bestand waarmee Flashr is gestart; maar één keer.
@@ -24,7 +24,7 @@ pub fn set_started() -> Option<String> {
 }
 
 /// Opslaan in Documenten/Flashr, nooit over een bestaand bestand heen. Geeft het pad terug.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_save(app: tauri::AppHandle, name: String, ext: String, data: Vec<u8>) -> Result<String, String> {
     let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
     save(&dir, &name, &ext, &data).map(|p| p.to_string_lossy().to_string())

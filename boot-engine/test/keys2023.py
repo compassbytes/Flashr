@@ -11,4 +11,6 @@ while at < end:
     at += (n + 7) & ~7
 open("ca2023.pem", "w").write(found + "\n")
 subprocess.run("openssl req -x509 -newkey rsa:2048 -nodes -keyout pk.key -out pk.pem -days 3650 -subj /CN=test".split(), check=True, capture_output=True); pk = "pk.pem"; me = "77fa9abd-0359-4d32-bd60-28f4e78f784b"
-subprocess.run(["virt-fw-vars", "-i", "/usr/share/OVMF/OVMF_VARS_4M.fd", "-o", sys.argv[2], "--set-pk", me, pk, "--add-kek", me, pk, "--add-db", me, "ca2023.pem", "--sb"], check=True)
+# Windows zelf heeft een eigen sleutel van 2023
+import virt.firmware; WINDOWS = virt.firmware.__path__[0] + "/certs/microsoft.com/windows-2023.pem"
+subprocess.run(["virt-fw-vars", "-i", "/usr/share/OVMF/OVMF_VARS_4M.fd", "-o", sys.argv[2], "--set-pk", me, pk, "--add-kek", me, pk, "--add-db", me, "ca2023.pem", "--add-db", me, WINDOWS, "--sb"], check=True)

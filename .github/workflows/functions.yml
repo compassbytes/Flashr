@@ -1,0 +1,45 @@
+name: Functions
+
+# Uses every function of the real app on Windows, with two virtual sticks.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: functions-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 22 }
+      # A virtual disk is not a USB stick: only this test build accepts one
+      - shell: bash
+        run: |
+          sed -i "s/\$_.BusType -eq 'USB'/\$_.BusType -in @('USB','File Backed Virtual')/" src-tauri/src/disks.rs
+          sed -i "s/\$d.BusType -ne 'USB'/\$d.BusType -notin @('USB','File Backed Virtual')/" src-tauri/src/tools.rs
+          sed -i 's/super::u32_at(&b, 28) != BUS_USB/![BUS_USB, 14, 15].contains(\&super::u32_at(\&b, 28))/' src-tauri/src/stick/windows.rs; git diff --stat
+          npm ci && npm run build
+          node -e 'const fs = require("fs"), f = "src-tauri/tauri.conf.json", c = JSON.parse(fs.readFileSync(f)); for (const w of c.app.windows) w.additionalBrowserArgs = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222"; fs.writeFileSync(f, JSON.stringify(c, null, 2));'
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 npx tauri build --ci --no-bundle -- --locked
+          npm install --no-save playwright-core
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\try | Out-Null; Invoke-WebRequest https://www.7-zip.org/a/7z2501-x64.msi -OutFile C:\try\7z.msi
+          function stick($name, $gb) {
+            "create vdisk file=C:\$name.vhd maximum=$($gb * 1024) type=expandable`nselect vdisk file=C:\$name.vhd`nattach vdisk" | Set-Content dp.txt -Encoding ascii; diskpart /s dp.txt | Out-Null
+            for ($i = 0; $i -lt 40; $i++) { $d = Get-Disk | Where-Object Location -eq "C:\$name.vhd"; if ($d) { break }; Start-Sleep -Milliseconds 250 }
+            "select disk $($d.Number)`nclean`nconvert mbr`ncreate partition primary`nformat fs=exfat quick label=PLAIN`nassign" | Set-Content dp.txt -Encoding ascii; diskpart /s dp.txt | Out-Null; $d.Number
+          }
+          $a = stick one 12; $b = stick two 5; Get-Disk | Format-Table Number, FriendlyName, BusType, Size, Location
+          $app = Start-Process src-tauri/target/release/flashr-app.exe -PassThru
+          node tools/try_functions.mjs $a $b C:\try; $code = $LASTEXITCODE
+          if ($app.HasExited) { "FAIL app closed: $($app.ExitCode)"; $code = 1 }
+          exit $code

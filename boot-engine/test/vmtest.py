@@ -33,7 +33,7 @@ if PC:
     else:
         setv("-m", "8192"); setv("-smp", "4"); swap("ide-hd,drive=t,bus=ide.0", "nvme,drive=t,serial=nvme1")
         i = cmd.index("-vga"); cmd[i:i + 2] = ["-vga", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=2560,yres=1440"]
-        cmd += ["-chardev", f"socket,id=tpm,path={d}/tpm.sock", "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", "tpm-crb,tpmdev=tpm0"]
+        if not os.environ.get("NOTPM"): cmd += ["-chardev", f"socket,id=tpm,path={d}/tpm.sock", "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", "tpm-crb,tpmdev=tpm0"]
         if PC == "nieuw23": shutil.copy(os.environ["VARS23"], f"{d}/v.fd")
 def start(c):
     if "tpm-crb,tpmdev=tpm0" in c:
@@ -98,7 +98,12 @@ if os.environ.get("INSTALL"):
 # want = "kijk": geen vaste tekst, maar tot het scherm stil blijft; het laatste beeld wordt met het oog bekeken
 last, same = "", 0
 while time.time() - t0 < limit:
-    time.sleep(6); text = screen()
+    if os.environ.get("FILM"):
+        time.sleep(1); t2 = screen()
+        if t2 != text: print(int(time.time() - t0), "s:", t2[:600]); show("film"); sys.stdout.flush()
+        text = t2
+        if os.environ.get("BAD") and re.search(os.environ["BAD"], text): out(False, text)
+    else: time.sleep(6); text = screen()
     if re.search(r"keys to select|enter: boot|\[Tab\]|to boot the selected|Automatic boot|automatically in|ENTER to boot|enter: select|Boot in normal mode|Graphical install", text, re.I): say("sendkey ret"); continue
     if want == "kijk":
         same = same + 1 if text == last and len(text) > 15 else 0; last = text

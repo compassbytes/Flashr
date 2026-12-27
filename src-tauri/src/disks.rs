@@ -37,6 +37,14 @@ pub struct UsbDisk {
 
 #[cfg(windows)]
 pub async fn list() -> Result<Vec<UsbDisk>, String> {
+    // Reageert een stick niet, dan niet blijven wachten en het via PowerShell proberen
+    let ask = tokio::time::timeout(std::time::Duration::from_secs(20), tokio::task::spawn_blocking(crate::stick::windows::usb_sticks)).await;
+    if let Ok(Ok(Ok(l))) = ask { return Ok(l); }
+    by_powershell().await
+}
+
+#[cfg(windows)]
+async fn by_powershell() -> Result<Vec<UsbDisk>, String> {
     const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 $d = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' } | ForEach-Object {
