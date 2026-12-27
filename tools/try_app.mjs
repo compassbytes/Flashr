@@ -20,8 +20,8 @@ const deployer = async () => { await nav.nth(2).click(); await p.waitForTimeout(
 await step("Deployer finds the programs of this PC", async () => { await deployer(); await p.locator(".wa-find .btn").first().click(); await p.waitForSelector(".wh-found, .wh-dialog .warn", { timeout: 60000 }); const found = await p.locator(".wh-found b").allInnerTexts(), all = (await p.locator(".wh-dialog").innerText()).replace(/\n/g, " ").slice(0, 900); if (found.length < 3) throw new Error(all); await p.locator(".wh-dialog .btn.primary").click(); return all; });
 await step("Deployer keeps a setup after a restart", async () => {
   await p.locator(".wh-mine").click(); await p.locator(".wh-keep input").fill("Proef"); await p.locator(".wh-keep button").click(); await p.waitForTimeout(800);
-  await p.reload(); await p.waitForTimeout(12000); await deployer(); await p.locator(".wh-mine").click(); const kept = (await p.locator(".wh-kept").innerText()).replace(/\n/g, " ");
-  if (!kept.includes("Proef")) throw new Error(kept); await p.locator(".wh-kept .x").first().click(); await p.locator(".wh-dialog .dialog-actions .btn").first().click(); return kept; });
+  await p.reload(); await p.waitForTimeout(12000); await deployer(); const tabs = (await p.locator(".wh-tabs").innerText()).replace(/\n/g, " "); if (!/^\D*[1-9]/.test(tabs)) throw new Error("choice lost: " + tabs); await p.locator(".wh-mine").click(); const kept = (await p.locator(".wh-kept").innerText()).replace(/\n/g, " ");
+  if (!kept.includes("Proef")) throw new Error(kept); await p.locator(".wh-kept .x").first().click(); await p.locator(".wh-dialog .dialog-actions .btn").first().click(); return tabs + " | " + kept; });
 await step("dark look", async () => { await p.evaluate(() => document.documentElement.dataset.theme); });
 await p.screenshot({ path: "screen.png" }).catch(() => {});
 console.log("errors", errors.length, errors.slice(0, 5)); process.exit(bad ? 1 : 0);

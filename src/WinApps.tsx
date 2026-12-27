@@ -20,7 +20,12 @@ let state: State = api.isDemo ? { ...api.DEPLOY_EMPTY, list: [ready("Google.Chro
 /** Kant-en-klaar programma uit de lijst van Microsoft; de bestanden komen pas als het naar een stick gaat. */
 function ready(id: string): Prog { const a = READY.find((x) => x.id === id)!; return { id, name: a.name, version: "", file: "", kind: "winget", args: "", found: "", bytes: 0, restart: false, off: false }; }
 const subs = new Set<() => void>();
-const put = (p: Partial<State>) => { state = { ...state, ...p }; void api.deploySave(state); subs.forEach((f) => f()); };
+const tell = () => subs.forEach((f) => f());
+let loading = !api.isDemo;
+const put = (p: Partial<State>) => { state = { ...state, ...p }; if (!loading) void api.deploySave(state); else early = { ...early, ...p }; tell(); };
+let early: Partial<State> = {};
+// Keuze en opstellingen van de vorige keer. Pas daarna opslaan, anders wist een lege lijst de eigen installers.
+if (loading) void api.deployLoad().then((d) => { state = { ...api.DEPLOY_EMPTY, ...d, ...early }; }).catch(() => {}).finally(() => { loading = false; if (Object.keys(early).length) void api.deploySave(state); tell(); });
 const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => state);
 const size = (b: number, loc: string) => { const mb = Math.max(1, Math.round(b / 1048576)); return mb >= 1000 ? `${(mb / 1000).toLocaleString(loc, { maximumFractionDigits: 1 })} GB` : `${mb} MB`; };
 export const winAppsLine = () => state.list.filter((p) => !p.off).map((p) => p.name).join(", ");
@@ -50,7 +55,7 @@ export function ProgramsPage() {
 function Store({ add }: { add: () => void }) {
   const w = useW(); const loc = useT().locale; const nl = loc.startsWith("nl"); const s = useStore();
   const [cat, setCat] = useState("all"); const [q, setQ] = useState("");
-  const h = useH(); const [about, setAbout] = useState<(typeof READY)[number] | null>(null); const [pc, setPc] = useState(false); const [win, setWin] = useState(false); useEffect(() => { void api.platform().then((x) => setWin(x === "windows")).catch(() => {}); }, []); const ids = s.list.map((p) => p.id);
+  const h = useH(); const [about, setAbout] = useState<(typeof READY)[number] | null>(null); const [pc, setPc] = useState(false); const [win, setWin] = useState(navigator.userAgent.includes("Windows")); useEffect(() => { void api.platform().then((x) => setWin(x === "windows")).catch(() => {}); }, []); const ids = s.list.map((p) => p.id);
   const more = (l: string[]) => put({ list: [...s.list, ...l.filter((id) => !ids.includes(id)).map(ready)] });
   const n = q.trim().toLowerCase();
   const hits = READY.filter((a) => (n || cat === "all" || (cat === "mine" ? ids.includes(a.id) : a.cat === cat)) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
