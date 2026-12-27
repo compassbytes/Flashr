@@ -30,7 +30,7 @@ export const useSetup = useStore;
 export const setupFromSet = (apps: string[], win: Partial<api.WinSettings>) => put({ useWin: true, list: apps.filter((id) => READY.some((a) => a.id === id)).map(ready), win: { ...api.WIN_EMPTY, ...win, user: state.win.user, pc: state.win.pc } });
 
 /** Opstelling van een vorige stick: alles vervangen of erbij zetten. */
-const takeSet = (d: SetDeploy, all: boolean) => { const l = d.apps.filter((id) => all || !state.list.some((p) => p.id === id)).map(ready); put({ useWin: true, list: all ? l : [...state.list, ...l], win: { ...(all ? { ...api.WIN_EMPTY, user: state.win.user, pc: state.win.pc } : state.win), ...d.set } }); };
+const takeSet = (d: SetDeploy, all: boolean) => { const l = d.apps.filter((id) => all || !state.list.some((p) => p.id === id)).map(ready); put({ useWin: true, list: [...(all ? state.list.filter((p) => p.kind !== "winget") : state.list), ...l], win: { ...(all ? { ...api.WIN_EMPTY, user: state.win.user, pc: state.win.pc } : state.win), ...d.set } }); };
 
 /** Eerst programma's kiezen, dan Windows, dan op een stick; een tab in de Catalogus. */
 export function ProgramsPage() {
@@ -41,8 +41,8 @@ export function ProgramsPage() {
     <div className="wa-topbar"><div className="wh-tabs">{[w.t2, w.t1, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} aria-pressed={tab === i} onClick={() => setTab(i)}><i>{(i === 0 && n) || (i === 1 && set) ? <Icon name="check" /> : i + 1}</i><span><b>{x}</b><small>{sub[i]}</small></span></button>)}</div>
       <button className="btn wh-mine" onClick={() => setMine(true)}><Icon name="folder" /> {h.mine}</button><span className="wa-brand"><img className="on-light" src={logo} alt={NAME} /><img className="on-dark" src={logoDark} alt={NAME} /></span></div>
     {tab === 0 ? <Programs next={() => setTab(1)} onSet={setGot} /> : tab === 1 ? <WindowsTab next={() => setTab(2)} /> : <StickTab />}
-    {mine && <Mine now={{ list: s.list, win: s.win }} use={(k) => { put({ list: k.list, win: { ...api.WIN_EMPTY, ...k.win } }); setMine(false); }} onSet={(x) => { setMine(false); setGot(x); }} onClose={() => setMine(false)} />}
-    {got && <TakeSet set={got} labels={winLabel(t)} have={s.list.length} Tile={Tile} use={(d, all) => { takeSet(d, all); setGot(null); }} onClose={() => setGot(null)} />}
+    {mine && <Mine now={{ list: s.list, win: s.win }} all={s.setups} save={(setups) => put({ setups })} use={(k) => { put({ list: k.list, win: { ...api.WIN_EMPTY, ...k.win } }); setMine(false); }} onSet={(x) => { setMine(false); setGot(x); }} onClose={() => setMine(false)} />}
+    {got && <TakeSet set={got} labels={winLabel(t)} have={s.list.length} keeps={s.list.some((p) => p.kind !== "winget")} Tile={Tile} use={(d, all) => { takeSet(d, all); setGot(null); }} onClose={() => setGot(null)} />}
   </div>;
 }
 
@@ -50,7 +50,7 @@ export function ProgramsPage() {
 function Store({ add }: { add: () => void }) {
   const w = useW(); const loc = useT().locale; const nl = loc.startsWith("nl"); const s = useStore();
   const [cat, setCat] = useState("all"); const [q, setQ] = useState("");
-  const h = useH(); const [about, setAbout] = useState<(typeof READY)[number] | null>(null); const [pc, setPc] = useState(false); const ids = s.list.map((p) => p.id);
+  const h = useH(); const [about, setAbout] = useState<(typeof READY)[number] | null>(null); const [pc, setPc] = useState(false); const [win, setWin] = useState(false); useEffect(() => { void api.platform().then((x) => setWin(x === "windows")).catch(() => {}); }, []); const ids = s.list.map((p) => p.id);
   const more = (l: string[]) => put({ list: [...s.list, ...l.filter((id) => !ids.includes(id)).map(ready)] });
   const n = q.trim().toLowerCase();
   const hits = READY.filter((a) => (n || cat === "all" || (cat === "mine" ? ids.includes(a.id) : a.cat === cat)) && (!n || `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n)));
@@ -61,7 +61,7 @@ function Store({ add }: { add: () => void }) {
     <Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button><button className="wh-i" aria-label={h.info.replace("{n}", a.name)} title={h.info.replace("{n}", a.name)} onClick={() => setAbout(a)}><Icon name="info" /></button></div>; };
   return <section className="wa-store">
     {pc && <FromPc have={ids} add={more} Tile={Tile} onClose={() => setPc(false)} />}{about && <About app={about} on={ids.includes(about.id)} flip={() => flip(about.id)} show={setAbout} Tile={Tile} onClose={() => setAbout(null)} />}
-    <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label><button className="btn" title={h.fromPcB} onClick={() => setPc(true)}><Icon name="monitor" /> {h.fromPc}</button><button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
+    <div className="wa-find"><label className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.find.replace("{n}", String(READY.length))} /></label>{win && <button className="btn" title={h.fromPcB} onClick={() => setPc(true)}><Icon name="monitor" /> {h.fromPc}</button>}<button className="btn" onClick={add}><Icon name="plus" /> {w.own}</button></div>
     <div className="wa-cats">{[{ id: "all", nl: w.everything, en: w.everything }, ...(ids.length || cat === "mine" ? [{ id: "mine", nl: "", en: "" }] : []), ...READY_CATS].map((c) => <button key={c.id} className={"chip-btn" + (!n && cat === c.id ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{c.id === "all" ? c.en : c.id === "mine" ? `${h.chosen} (${ids.filter((id) => READY.some((a) => a.id === id)).length})` : catName(loc, c)}</button>)}</div>
     {!hits.length && <p className="muted">{cat === "mine" && !n ? w.choice0 : w.noHit}</p>}
     {!n && cat === "all" ? READY_CATS.map((c) => { const l = READY.filter((a) => a.cat === c.id); return <section key={c.id} className="wa-group"><h3>{catName(loc, c)}<button onClick={() => setCat(c.id)}>{w.allN.replace("{n}", String(l.length))} <Icon name="chevR" /></button></h3><div className="wa-apps">{l.slice(0, 8).map(card)}</div></section>; }) : <div className="wa-apps">{hits.map(card)}</div>}

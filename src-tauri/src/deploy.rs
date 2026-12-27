@@ -40,9 +40,14 @@ pub const READY: &str = "winget";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Deploy { pub win: crate::unattend::Settings, pub use_win: bool, pub list: Vec<Pack>, pub copy: bool, pub reboot: bool }
+pub struct Deploy { pub win: crate::unattend::Settings, pub use_win: bool, pub list: Vec<Pack>, pub copy: bool, pub reboot: bool, pub setups: Vec<Setup> }
+
+/// Bewaarde keuze voor een volgende pc.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Setup { pub name: String, pub list: Vec<Pack>, pub win: crate::unattend::Settings }
 impl Default for Deploy {
-    fn default() -> Self { Deploy { win: Default::default(), use_win: true, list: vec![], copy: true, reboot: true } }
+    fn default() -> Self { Deploy { win: Default::default(), use_win: true, list: vec![], copy: true, reboot: true, setups: vec![] } }
 }
 
 fn home(app: &AppHandle) -> Result<PathBuf, String> { Ok(crate::builder::data_dir(app)?.join("deploy")) }
@@ -61,20 +66,22 @@ fn check(p: &Pack) -> Result<(), String> {
 
 fn read(dir: &Path) -> Deploy {
     let mut d: Deploy = std::fs::read_to_string(dir.join("deploy.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    d.list.retain(|p| check(p).is_ok() && (p.kind == READY || dir.join("packages").join(&p.id).join(&p.file).is_file()));
+    let here = |p: &Pack| check(p).is_ok() && (p.kind == READY || dir.join("packages").join(&p.id).join(&p.file).is_file());
+    d.list.retain(here);
+    for s in &mut d.setups { s.list.retain(here); }
     d
 }
 
 fn write(dir: &Path, d: &Deploy) -> Result<(), String> {
-    for p in &d.list { check(p)?; }
+    for p in d.list.iter().chain(d.setups.iter().flat_map(|s| &s.list)) { check(p)?; }
     std::fs::create_dir_all(dir).map_err(err)?;
     let tmp = dir.join("deploy.json.new");
     std::fs::write(&tmp, serde_json::to_string_pretty(d).map_err(err)?).map_err(err)?;
     std::fs::rename(&tmp, dir.join("deploy.json")).map_err(err)?;
-    // Pakketten die niet meer in de lijst staan
+    // Pakketten die niet meer in de lijst of in een bewaarde opstelling staan
     for e in std::fs::read_dir(dir.join("packages")).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
-        if !d.list.iter().any(|p| p.id == n) { let _ = std::fs::remove_dir_all(e.path()); }
+        if !d.list.iter().chain(d.setups.iter().flat_map(|s| &s.list)).any(|p| p.id == n) { let _ = std::fs::remove_dir_all(e.path()); }
     }
     Ok(())
 }
@@ -415,6 +422,33 @@ foreach($e in 'LOCALAPPDATA','APPDATA','USERPROFILE'){ $r=[Environment]::GetEnvi
     }
 }
 
+/// Welke programma's staan er op deze pc? Namen uit de lijst van Windows, en de namen die winget er zelf bij kent.
+#[derive(Serialize, Default)]
+pub struct Installed { names: Vec<String>, ids: Vec<String> }
+
+#[tauri::command]
+pub async fn deploy_installed() -> Result<Installed, String> {
+    #[cfg(not(windows))]
+    { Err("ONLY_WINDOWS".into()) }
+    #[cfg(windows)]
+    {
+        const NAMES: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'
+'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | ForEach-Object { Get-ItemProperty $_ } |
+ Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName } | ForEach-Object { "$($_.DisplayName)".Trim() } | Sort-Object -Unique
+exit 0"#;
+        // Winget is er niet altijd; dan blijven de namen over
+        const IDS: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'
+if (-not (Get-Command winget)) { exit 0 }
+$f=Join-Path $env:TEMP "flashr-installed-$PID.json"
+winget export -o $f --source winget --accept-source-agreements --disable-interactivity | Out-Null
+if (Test-Path $f) { (Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json).Sources.Packages.PackageIdentifier; Remove-Item $f }
+exit 0"#;
+        let (names, ids) = tokio::join!(crate::util::powershell_for(NAMES, 60), crate::util::powershell_for(IDS, 25));
+        let lines = |s: String| s.lines().map(tidy).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+        Ok(Installed { names: lines(names?), ids: ids.map(lines).unwrap_or_default() })
+    }
+}
+
 /// Wat staat er op deze stick? "" = niets, "same" = zoals op deze pc, "old" = iets anders.
 #[tauri::command]
 pub async fn deploy_status(app: AppHandle, disk_id: String, texts: HashMap<String, String>) -> Result<String, String> {
@@ -475,6 +509,11 @@ mod tests {
         assert!(on_stick(&stick) && stick.join(DIR).join("packages/git-1/Files/a.bin").metadata().unwrap().len() == 9_000_000);
         let c = config(&d, &d.list.iter().collect::<Vec<_>>(), &t);
         assert!(c.contains("args=|/S \"x\"\r\n") && c.contains("busy=|Even geduld") && std::fs::read(stick.join(DIR).join(CONFIG)).unwrap() == utf16(&c));
+        // Een bewaarde opstelling houdt zijn eigen installer
+        let kept = Deploy { list: vec![], setups: vec![Setup { name: "Familie".into(), list: d.list.clone(), ..Default::default() }], ..Default::default() };
+        write(&pc, &kept).unwrap();
+        assert!(pc.join("packages/git-1/git.exe").exists() && read(&pc).setups == kept.setups);
+        write(&pc, &d).unwrap();
         d.list[0].off = true;
         put(&pc, &stick, &d, &t, |_, _| {}).await.unwrap();
         assert!(!stick.join(DIR).exists());

@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Overlay, useT } from "./App";
 import { READY, type Ready } from "./ready";
 import { handyTexts } from "./handyTexts";
 import { deployOf, readFile, saveAs, toFile, type SetDeploy, type StickSet } from "./stickset";
+import { matchInstalled } from "./installed";
 import * as api from "./api";
 import "./handy.css";
 
@@ -27,11 +28,15 @@ export function About({ app, on, flip, show, onClose, Tile }: { app: Ready; on: 
 
 /** Programma's die op deze pc staan. */
 export function FromPc({ have, add, onClose, Tile }: { have: string[]; add: (ids: string[]) => void; onClose: () => void; Tile: Face }) {
-  const h = useH(); const found = api.DEMO_INSTALLED; const l = found.ids.map(byId);
+  const h = useH(); const [got, setGot] = useState<ReturnType<typeof matchInstalled> | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { let live = true; api.deployInstalled().then((x) => live && setGot(matchInstalled(x))).catch((e) => live && setErr(String(e))); return () => { live = false; }; }, []);
+  const l = got?.found ?? [], other = got?.other ?? [];
   const [off, setOff] = useState<string[]>([]); const go = l.filter((a) => !have.includes(a.id) && !off.includes(a.id));
-  return <Dialog label={h.fromPc} onClose={onClose}><h2>{h.fromPc}</h2><p className="muted">{h.fpFound.replace("{n}", String(l.length)).replace("{t}", String(l.length + found.other.length))}</p>
-    <div className="wh-found">{l.map((a) => { const has = have.includes(a.id); return <label key={a.id} className="check">{Tile(a)}<span><b>{a.name}</b>{has && <small className="muted">{h.fpHave}</small>}</span><input type="checkbox" checked={has || !off.includes(a.id)} disabled={has} onChange={() => setOff(off.includes(a.id) ? off.filter((x) => x !== a.id) : [...off, a.id])} /></label>; })}</div>
-    <p className="muted small">{h.fpNot} {found.other.join(", ")}</p>
+  return <Dialog label={h.fromPc} onClose={onClose}><h2>{h.fromPc}</h2>
+    {err ? <p className="warn" role="alert">{err}</p> : <p className="muted" role="status">{got ? h.fpFound.replace("{n}", String(l.length)).replace("{t}", String(l.length + other.length)) : h.fpBusy}</p>}
+    {!got && !err && <div className="wa-bar run"><u /></div>}
+    {l.length > 0 && <div className="wh-found">{l.map((a) => { const has = have.includes(a.id); return <label key={a.id} className="check">{Tile(a)}<span><b>{a.name}</b>{has && <small className="muted">{h.fpHave}</small>}</span><input type="checkbox" checked={has || !off.includes(a.id)} disabled={has} onChange={() => setOff(off.includes(a.id) ? off.filter((x) => x !== a.id) : [...off, a.id])} /></label>; })}</div>}
+    {other.length > 0 && <p className="muted small">{h.fpNot} {other.slice(0, 12).join(", ")}{other.length > 12 && ` +${other.length - 12}`}</p>}
     <div className="dialog-actions"><button className="btn" onClick={onClose}>{h.close}</button><button className="btn primary" disabled={!go.length} onClick={() => { add(go.map((a) => a.id)); onClose(); }}><Icon name="plus" /> {h.fpAdd.replace("{n}", String(go.length))}</button></div></Dialog>;
 }
 
@@ -47,29 +52,28 @@ export function OpenFile({ onSet }: { onSet: (s: StickSet) => void }) {
 }
 
 /** Eerst laten zien wat erin staat, dan pas overnemen. */
-export function TakeSet({ set, labels, have, use, onClose, Tile }: { set: StickSet; labels: Record<string, string>; have: number; use: (d: SetDeploy, all: boolean) => void; onClose: () => void; Tile: Face }) {
+export function TakeSet({ set, labels, have, keeps, use, onClose, Tile }: { set: StickSet; labels: Record<string, string>; have: number; keeps: boolean; use: (d: SetDeploy, all: boolean) => void; onClose: () => void; Tile: Face }) {
   const h = useH(); const d = set.deploy!; const win = [d.set.region, d.set.edition && (d.set.edition === "pro" ? "Pro" : "Home"), ...Object.keys(labels).filter((k) => d.set[k as keyof api.WinSettings] === true).map((k) => labels[k])].filter(Boolean);
   return <Dialog label={set.name} onClose={onClose}><div><span className="muted small">{h.tsT}</span><h2>{set.name}</h2></div>
     {d.apps.length > 0 && <><b className="small">{h.setN.replace("{n}", String(d.apps.length))}</b><div className="wh-found">{d.apps.map(byId).map((a) => <label key={a.id}>{Tile(a)}<span><b>{a.name}</b></span></label>)}</div></>}
     {win.length > 0 && <p className="muted small"><b>Windows:</b> {win.join(" · ")}</p>}
     {d.own > 0 && <p className="muted small">{h.tsOwn.replace("{n}", String(d.own))}</p>}
-    <p className="muted small">{h.tsNote}</p>
+    {keeps && <p className="muted small">{h.tsKeep}</p>}<p className="muted small">{h.tsNote}</p>
     <div className="dialog-actions"><button className="btn" onClick={onClose}>{h.close}</button>{have > 0 && <button className="btn" onClick={() => use(d, false)}><Icon name="plus" /> {h.tsAdd}</button>}<button className="btn primary" onClick={() => use(d, true)}><Icon name="check" /> {have > 0 ? h.tsAll : h.use}</button></div></Dialog>;
 }
 
-type Kept = { name: string; list: api.Pack[]; win: api.WinSettings };
-const KEY = "flashr-setups";
-const read = (): Kept[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? "[]"); } catch { return []; } };
 /** Bewaarde keuzes, voor wie vaker een pc klaarmaakt. */
-export function Mine({ now, use, onSet, onClose }: { now: Omit<Kept, "name">; use: (k: Kept) => void; onSet: (s: StickSet) => void; onClose: () => void }) {
-  const h = useH(); const [all, setAll] = useState(read); const [name, setName] = useState("");
-  const save = (l: Kept[]) => { setAll(l); try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* alleen voor nu */ } };
-  const key = (k: Omit<Kept, "name">) => JSON.stringify([k.list.map((p) => p.id), k.win]); const n = name.trim();
+export function Mine({ now, all, save, use, onSet, onClose }: { now: Omit<api.Setup, "name">; all: api.Setup[]; save: (l: api.Setup[]) => void; use: (k: api.Setup) => void; onSet: (s: StickSet) => void; onClose: () => void }) {
+  const h = useH(); const [sure, setSure] = useState(""); const [name, setName] = useState("");
+  const key = (k: Omit<api.Setup, "name">) => JSON.stringify([k.list.map((p) => p.id), k.win]); const n = name.trim();
   const keep = () => { if (!n) return; save([{ name: n, ...now }, ...all.filter((k) => k.name.toLowerCase() !== n.toLowerCase())]); setName(""); };
+  // Eigen installers die nergens bewaard zijn, verdwijnen bij het wisselen
+  const lost = now.list.filter((p) => p.kind !== "winget" && !all.some((k) => k.list.some((q) => q.id === p.id)));
   return <Dialog label={h.mine} onClose={onClose}><h2>{h.mine}</h2><p className="muted">{h.mineB}</p>
     <form className="wh-keep" onSubmit={(e) => { e.preventDefault(); keep(); }}><input className="text-in" value={name} maxLength={40} placeholder={h.mineName} aria-label={h.mineName} onChange={(e) => setName(e.target.value)} /><button className="btn primary" disabled={!n}>{h.keep}</button></form>
     {!all.length ? <p className="muted small">{h.mineNone}</p> : <ul className="wh-kept">{all.map((k) => { const same = key(k) === key(now); return <li key={k.name}><div><b>{k.name}</b><span className="muted small">{[h.setN.replace("{n}", String(k.list.length)), k.list.slice(0, 3).map((p) => p.name).join(", ")].filter(Boolean).join(" · ")}</span></div>
-      <button className="wa-b dl" aria-label={`${h.file}: ${k.name}`} title={h.file} disabled={!deployOf(k)} onClick={() => void saveAs(k.name, "flashr", toFile({ name: k.name, look: "light", items: [], win: [], own: 0, deploy: deployOf(k) }, { items: [] } as unknown as api.Catalog))}><Icon name="download" /></button><button className="btn small" disabled={same} onClick={() => use(k)}>{same ? h.using : h.use}</button><button className="wa-b x" aria-label={`${h.del}: ${k.name}`} title={h.del} onClick={() => save(all.filter((x) => x !== k))}><Icon name="close" /></button></li>; })}</ul>}
+      <button className="wa-b dl" aria-label={`${h.file}: ${k.name}`} title={h.file} disabled={!deployOf(k)} onClick={() => void saveAs(k.name, "flashr", toFile({ name: k.name, look: "light", items: [], win: [], own: 0, deploy: deployOf(k) }, { items: [] } as unknown as api.Catalog))}><Icon name="download" /></button><button className="btn small" disabled={same} onClick={() => lost.length && sure !== k.name ? setSure(k.name) : use(k)}>{same ? h.using : sure === k.name ? h.sure : h.use}</button><button className="wa-b x" aria-label={`${h.del}: ${k.name}`} title={h.del} onClick={() => save(all.filter((x) => x !== k))}><Icon name="close" /></button></li>; })}</ul>}
+    {sure && <p className="warn" role="alert">{h.lost.replace("{n}", lost.map((p) => p.name).join(", "))}</p>}
     <OpenFile onSet={onSet} />
     <div className="dialog-actions"><button className="btn" onClick={onClose}>{h.close}</button></div></Dialog>;
 }

@@ -97,7 +97,9 @@ export function winCheck(raw: WinSettings): string | null {
 }
 /** Flashr-Deployer: programma's die na Windows vanzelf installeren. */
 export type Pack = { id: string; name: string; version: string; file: string; kind: string; args: string; found: string; bytes: number; restart: boolean; off: boolean };
-export type Deploy = { win: WinSettings; useWin: boolean; list: Pack[]; copy: boolean; reboot: boolean };
+export type Deploy = { win: WinSettings; useWin: boolean; list: Pack[]; copy: boolean; reboot: boolean; setups: Setup[] };
+/** Bewaarde keuze voor een volgende pc. */
+export type Setup = { name: string; list: Pack[]; win: WinSettings };
 export type Tried = { ok: boolean; code: number; found: string; version: string; restart: boolean; already: boolean };
 export type DeployTexts = Record<string, string>;
 const PF = "C:\\Program Files\\", mb = 1 << 20;
@@ -109,11 +111,15 @@ export const DEMO_PACKS = [
   pack("book", "Boekhouding", "4.2", "boekhouding-setup.exe", "", "", PF + "Boekhouding\\app.exe", 210, true),
   pack("office", "Microsoft 365 Apps", "16.0", "Microsoft-365-Apps", "PSADT", "", "", 3200, true),
 ];
-let demoDeploy: Deploy = { win: WIN_EMPTY, useWin: true, list: [DEMO_PACKS[0], DEMO_PACKS[2]], copy: true, reboot: true };
+let demoDeploy: Deploy = { win: WIN_EMPTY, useWin: true, list: [DEMO_PACKS[0], DEMO_PACKS[2]], copy: true, reboot: true, setups: [] };
 const demoOn: Record<string, string> = {};
-/** Voorbeeld van wat er op een pc staat, voor de demo. */
-export const DEMO_INSTALLED = { ids: ["Google.Chrome", "Mozilla.Firefox", "7zip.7zip", "VideoLAN.VLC", "Spotify.Spotify", "Notepad++.Notepad++", "Microsoft.Teams", "Valve.Steam", "Bitwarden.Bitwarden"], other: ["Boekhouding 4.2", "Printer Software"] };
-export const DEPLOY_EMPTY: Deploy = { win: WIN_EMPTY, useWin: true, list: [], copy: true, reboot: true };
+/** Namen van programma's op deze pc, en de namen in de lijst van Microsoft die winget zelf herkent. */
+export type Installed = { names: string[]; ids: string[] };
+export async function deployInstalled(): Promise<Installed> {
+  if (isDemo) { await sleep(900); return { ids: [], names: ["Google Chrome", "Mozilla Firefox (x64 en-US)", "7-Zip 25.01 (x64)", "VLC media player", "Spotify", "Notepad++ (64-bit x64)", "Microsoft Teams", "Steam", "Bitwarden", "Boekhouding 4.2", "Printer Software"] }; }
+  return invoke("deploy_installed");
+}
+export const DEPLOY_EMPTY: Deploy = { win: WIN_EMPTY, useWin: true, list: [], copy: true, reboot: true, setups: [] };
 export async function deployLoad(): Promise<Deploy> { return isDemo ? demoDeploy : invoke("deploy_load"); }
 export async function deploySave(state: Deploy): Promise<void> { if (isDemo) { demoDeploy = state; return; } return invoke("deploy_save", { state }); }
 export async function deployLook(path: string): Promise<Pack> {
@@ -131,11 +137,11 @@ export async function deployTry(path: string, p: Pack): Promise<Tried> {
   return invoke("deploy_try", { path, pack: p });
 }
 export async function deployStatus(diskId: string, texts: DeployTexts): Promise<"" | "same" | "old"> {
-  if (isDemo) { await sleep(100); const d = demoOn[diskId]; return !d ? "" : d === JSON.stringify(demoDeploy) ? "same" : "old"; }
+  if (isDemo) { await sleep(100); const d = demoOn[diskId]; return !d ? "" : d === JSON.stringify({ ...demoDeploy, setups: [] }) ? "same" : "old"; }
   return invoke("deploy_status", { diskId, texts });
 }
 export async function deployPut(diskId: string, on: boolean, texts: DeployTexts, onP: (p: number, name: string) => void): Promise<{ name: string; why: string }[]> {
-  if (isDemo) { const l = demoDeploy.list.filter((p) => !p.off); if (on) for (let i = 0; i <= 10; i++) { await sleep(120); onP(i / 10, l[Math.min(l.length - 1, Math.floor(i / 10 * l.length))]?.name ?? ""); } else await sleep(400); if (on) demoOn[diskId] = JSON.stringify(demoDeploy); else delete demoOn[diskId]; return []; }
+  if (isDemo) { const l = demoDeploy.list.filter((p) => !p.off); if (on) for (let i = 0; i <= 10; i++) { await sleep(120); onP(i / 10, l[Math.min(l.length - 1, Math.floor(i / 10 * l.length))]?.name ?? ""); } else await sleep(400); if (on) demoOn[diskId] = JSON.stringify({ ...demoDeploy, setups: [] }); else delete demoOn[diskId]; return []; }
   const un = await stepsOf(onP); try { return await invoke("deploy_put", { diskId, on, texts }); } finally { un(); }
 }
 /** Een installer of de map van een PSADT-pakket kiezen. */
