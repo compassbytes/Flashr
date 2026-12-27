@@ -2,31 +2,31 @@
   "en": [
     "New FlashrNet page: see your network at a glance, make groups, let new PCs in first, and set opening hours and a speed limit.",
     "Flashr-Deployer: take over the programs of this PC, keep your own setups, or get an earlier stick back with a .flashr file.",
-    "More explanation: what each program and Windows choice does, and what Windows still asks. The chosen look of the network menu now works."
+    "More room on a new stick: Flashr Core reserves less space. Also more explanation per program and Windows choice, and the look of the network menu works."
   ],
   "nl": [
     "Nieuwe FlashrNet-pagina: zie je netwerk in één oogopslag, maak groepen, laat nieuwe pc's eerst toe en stel openingstijden en een snelheidslimiet in.",
     "Flashr-Deployer: neem de programma's van deze pc over, bewaar je eigen opstellingen of haal een vorige stick terug met een .flashr-bestand.",
-    "Meer uitleg: wat elk programma en elke Windows-keuze doet en wat Windows nog vraagt. Het gekozen uiterlijk van het netwerkmenu werkt nu."
+    "Meer ruimte op een nieuwe stick: Flashr Core houdt minder vrij. Ook meer uitleg per programma en Windows-keuze, en het uiterlijk van het netwerkmenu werkt."
   ],
   "de": [
     "Neue FlashrNet-Seite: dein Netzwerk auf einen Blick, Gruppen, neue PCs erst zulassen, Öffnungszeiten und ein Tempolimit.",
     "Flashr-Deployer: Programme dieses PCs übernehmen, eigene Setups speichern oder einen früheren Stick mit einer .flashr-Datei zurückholen.",
-    "Mehr Erklärung: was jedes Programm und jede Windows-Auswahl macht und was Windows noch fragt. Das Aussehen des Netzwerkmenüs klappt jetzt."
+    "Mehr Platz auf einem neuen Stick: Flashr Core belegt weniger. Dazu mehr Erklärung zu Programmen und Windows, und das Design des Netzwerkmenüs klappt."
   ],
   "fr": [
     "Nouvelle page FlashrNet : votre réseau d'un coup d'œil, des groupes, l'accord pour les nouveaux PC, des horaires et une limite de vitesse.",
     "Flashr-Deployer : reprenez les programmes de ce PC, gardez vos configurations ou retrouvez une ancienne clé avec un fichier .flashr.",
-    "Plus d'explications : ce que fait chaque programme et chaque choix Windows. Le style choisi pour le menu réseau fonctionne maintenant."
+    "Plus de place sur une nouvelle clé : Flashr Core en réserve moins. Plus d'explications (programmes, Windows) et le style du menu réseau fonctionne."
   ],
   "es": [
     "Nueva página FlashrNet: tu red de un vistazo, grupos, permiso para PC nuevos, horario y límite de velocidad.",
     "Flashr-Deployer: toma los programas de este PC, guarda tus configuraciones o recupera un USB anterior con un archivo .flashr.",
-    "Más explicación: qué hace cada programa y cada opción de Windows. El aspecto elegido del menú de red ahora funciona."
+    "Más espacio en un USB nuevo: Flashr Core reserva menos. También más explicaciones de programas y Windows, y el aspecto del menú de red funciona."
   ],
   "it": [
     "Nuova pagina FlashrNet: la tua rete a colpo d'occhio, gruppi, permesso per i nuovi PC, orari e limite di velocità.",
     "Flashr-Deployer: riprendi i programmi di questo PC, conserva le tue configurazioni o recupera una chiavetta precedente con un file .flashr.",
-    "Più spiegazioni: cosa fa ogni programma e ogni scelta di Windows. L'aspetto scelto per il menu di rete ora funziona."
+    "Più spazio su una nuova chiavetta: Flashr Core ne riserva meno. Più spiegazioni su programmi e Windows, e l'aspetto del menu di rete funziona."
   ]
 }
