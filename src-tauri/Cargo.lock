@@ -1296,6 +1296,7 @@ dependencies = [
  "hex",
  "image",
  "include_dir",
+ "libc",
  "lzma-rust2",
  "md-5",
  "miniz_oxide 0.8.9",

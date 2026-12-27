@@ -18,6 +18,8 @@ def fetch(url, to, sha=''):
         if h != sha.lower(): raise SystemExit(f'checksum of {to}: {h}, expected {sha}')
 
 STOCK = ID.startswith('stock+'); ID = ID.removeprefix('stock+')  # to compare: a stick made by Ventoy itself
+# As if the start partition is full: everything starts from the ISO itself
+if ID.startswith('direct+'): ID = ID.removeprefix('direct+'); os.environ['FLASHR_TEST_DIRECT'] = '1'
 size = 0
 for one in ID.split('+'):
     item = next(i for i in CAT['items'] + CAT.get('moreItems', []) if i['id'] == one.replace('-answer', '').replace('-bios', ''))
@@ -49,7 +51,7 @@ if os.name != 'nt':
             cd ventoy-*/; yes | sudo bash Ventoy2Disk.sh -i $L; cd "$d"; sudo partprobe $L; mkdir m; sudo mount ${{L}}p1 m; sudo cp -r files/* m/; sudo umount m; sudo losetup -d $L; rm -rf files''', shell=True, check=True)
         print('"ready": []'); sys.exit()
     os.chmod(APP, 0o755)
-    subprocess.run(['sudo', HERE + '/tools/make_stick.sh', 'stick.img', str(gb), arch, APP, 'files', 'start'], check=True)
+    subprocess.run(['sudo', '--preserve-env=FLASHR_TEST_DIRECT', HERE + '/tools/make_stick.sh', 'stick.img', str(gb), arch, APP, 'files', 'start'], check=True)
     subprocess.run(f'sudo chown $USER stick.img; rm -rf files; df -h / | tail -1', shell=True, check=True); sys.exit()
 
 def ps(s):

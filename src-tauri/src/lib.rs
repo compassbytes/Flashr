@@ -6,6 +6,7 @@ mod catalog;
 mod deploy;
 mod winget;
 mod disks;
+mod extents;
 mod engine;
 mod stick;
 mod portable;

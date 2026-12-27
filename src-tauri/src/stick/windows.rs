@@ -93,6 +93,51 @@ pub fn start_of(root: &std::path::Path) -> Option<std::path::PathBuf> {
     ours.then(|| format!(r"\\?\GLOBALROOT\Device\Harddisk{n}\Partition3\").into())
 }
 
+fn letter(p: &std::path::Path) -> std::io::Result<char> {
+    p.to_str().map(|s| s.strip_prefix(r"\\?\").unwrap_or(s)).and_then(|s| s.chars().next()).filter(char::is_ascii_alphabetic)
+        .ok_or_else(|| std::io::Error::other("no drive letter"))
+}
+
+/// De hele partitie waar dit bestand op staat, om uit te lezen.
+pub fn volume(file: &std::path::Path) -> std::io::Result<File> {
+    File::options().read(true).share_mode(3).open(format!(r"\\.\{}:", letter(file)?))
+}
+
+/// Stukken van een bestand: (plek in het bestand, plek op de partitie, lengte), in bytes.
+pub fn clusters(file: &std::path::Path) -> Option<Vec<(u64, u64, u64)>> {
+    const POINTERS: u32 = 0x0009_0073;
+    const NTFS: u32 = 0x0009_0064;
+    let v = volume(file).ok()?;
+    let mut b = [0u8; 96];
+    // Alleen NTFS: daar telt Windows vanaf het begin van de partitie
+    control(&v, NTFS, &[], &mut b).ok()?;
+    let size = super::u32_at(&b, 44) as u64;
+    if size == 0 { return None; }
+    let f = File::open(file).ok()?;
+    let mut out = vec![];
+    let mut from = 0u64;
+    loop {
+        let mut b = vec![0u8; 16 + 16 * 512];
+        let more = match control(&f, POINTERS, &from.to_le_bytes(), &mut b) {
+            Ok(_) => false,
+            Err(e) if e.raw_os_error() == Some(234) => true,
+            Err(_) => return None,
+        };
+        let mut at = super::u64_at(&b, 8);
+        if at != from { return None; }
+        for i in 0..(super::u32_at(&b, 0) as usize).min(512) {
+            let (next, lcn) = (super::u64_at(&b, 16 + i * 16), super::u64_at(&b, 24 + i * 16));
+            // Alles 1 = gat of ingepakt
+            if lcn >> 63 != 0 || next <= at { return None; }
+            out.push((at * size, lcn * size, (next - at) * size));
+            at = next;
+        }
+        if !more { return Some(out); }
+        if at == from { return None; }
+        from = at;
+    }
+}
+
 /// Een partitie voor Flashr alleen. Lukt het slot niet (er staat nog iets open), dan koppelt Windows hem
 /// toch los; open vensters op de stick verliezen dan hun toegang.
 fn lock(disk: u32, part: u32, size: u64) -> Result<Dev, String> {

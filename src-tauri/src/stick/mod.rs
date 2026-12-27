@@ -286,8 +286,11 @@ pub enum Fs {
 pub struct Fresh<'a> { pub gpt: bool, pub secure_boot: bool, pub start: bool, pub fs: Fs, pub reserve_mb: u32, pub label: &'a str, pub serial: u32 }
 
 /// Grootte van het startdeel voor Secure Boot in MB: kernels, initrds en de boot.wim van Windows moeten erin passen.
-/// Een zestiende van de stick; kleine sticks krijgen naar verhouding meer (16 en 32 GB: ongeveer 2 GB).
+/// 1 GB is genoeg voor Windows en een paar systemen; wat er niet meer bij past, start rechtstreeks uit de ISO (extents.rs).
+/// Op Linux is niet altijd op te vragen waar een bestand staat. Daar moet alles op het startdeel passen: een zestiende van
+/// de stick, en kleine sticks naar verhouding meer. De app rekent met dezelfde getallen (startMb in api.ts).
 pub fn start_mb(disk: u64) -> u32 {
+    if cfg!(any(windows, test)) { return 1024; }
     let mb = disk / MB;
     ((mb / 16).max((mb / 8).min(2048)) as u32).next_multiple_of(256).clamp(1024, 4096)
 }

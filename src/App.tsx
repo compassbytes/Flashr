@@ -574,6 +574,8 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
     else api.pickIsos().then((r) => { if (r.length) setCustom((c) => [...new Set([...c, ...r])]); });
   };
   const chosen = catalog.items.filter((i) => selected.has(i.id));
+  const [os, setOs] = useState("windows");
+  useEffect(() => { api.platform().then(setOs).catch(() => {}); }, []);
   // Windows op maat: alleen als er een Windows 10 of 11 bij zit
   const { win: winSet, useWin, list: winApps } = useSetup(); const wText = useW();
   const hasWin = Object.keys(winPicks).length > 0 || custom.some((c) => api.winIso(baseName(c)));
@@ -583,7 +585,9 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;
   const smallest = targets.length ? targets.reduce((m, d) => (d.sizeBytes < m.sizeBytes ? d : m)) : disk;
-  const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes * 0.97 - (reserve + (signed ? api.startMb(smallest.sizeBytes) : 0)) * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
+  // Voor de indeling, de motor en het menu; met eigen programma's erbij iets ruimer, want die tellen hierboven niet mee
+  const spare = !smallest ? 0 : Math.max(256 * 1024 ** 2, winApps.some((p) => !p.off) && hasWin && useWin ? smallest.sizeBytes * 0.03 : 0);
+  const wizRoom = !smallest ? 0 : mode === "fresh" ? Math.max(0, smallest.sizeBytes - spare - (reserve + (signed ? api.startMb(smallest.sizeBytes, os) : 0)) * 1024 * 1024) : smallest.freeBytes ?? smallest.sizeBytes;
   const fits = !smallest || totalBytes <= wizRoom;
   // FAT32 kan geen bestanden van 4 GB of groter bevatten
   const stickFs = mode === "update" ? (disk?.filesystem ?? "").toLowerCase() : fs;

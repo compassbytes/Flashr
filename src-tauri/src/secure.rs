@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 /// Verhoog dit als de startbestanden anders worden; sticks met een ander getal worden dan helemaal opnieuw gevuld.
 const VERSION: u32 = 3;
+/// Dit getal krijgt een stick met een systeem dat rechtstreeks uit de ISO start: Flashr 0.2.24 kent dat niet en vult hem dan opnieuw.
+const DIRECT: u32 = 4;
 const STATE: &str = "flashr.json";
 static HELPER: &[u8] = include_bytes!("../secureboot/flashrwin.exe");
 use crate::stick::esp::SHIM as DEBIAN_SHIM;
@@ -34,9 +36,13 @@ struct Made { size: u64, time: u64, start: Start }
 #[serde(rename_all = "camelCase")]
 enum Start {
     /// `shim`: map met de shim en GRUB van de distributie
-    Linux { initrds: usize, args: String, find: bool, shim: String },
+    /// `direct`: niets gekopieerd, GRUB leest de kernel uit de ISO op deel 1
+    Linux { initrds: usize, args: String, find: bool, shim: String, #[serde(default, skip_serializing_if = "Option::is_none")] direct: Option<Direct> },
     Windows { build: u32 },
 }
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+struct Direct { parts: crate::extents::Parts, kernel: String, initrds: Vec<String> }
 
 #[derive(Serialize, Deserialize, Default)]
 struct State { version: u32, items: BTreeMap<String, Made>, windows: Option<String>, look: String,
@@ -71,12 +77,12 @@ fn id(image: &str) -> String {
 
 pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder::Look) -> Result<Report, String> {
     let mut st: State = std::fs::read(p.join(STATE)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
-    if st.version != VERSION {
+    if st.version != VERSION && st.version != DIRECT {
         for e in std::fs::read_dir(p).map_err(text)?.flatten() {
             let _ = if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
         }
         st = State { version: VERSION, ..Default::default() };
-        save(p, &st)?;
+        save(p, &mut st)?;
     }
     for d in ["v", "s", "flashr/icons"] { std::fs::create_dir_all(p.join(d)).map_err(text)?; }
     let mut not = vec![];
@@ -93,7 +99,14 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
         // Sommige bestandssystemen bewaren de tijd per twee seconden, en bij FAT schuift hij met de zomertijd een uur op
         let same = |m: &Made| m.size == size && { let d = m.time.abs_diff(time) % 3600; d <= 2 || d >= 3598 };
         match st.items.get(&id(&i.image)) {
-            Some(m) if same(m) => { keep.insert(id(&i.image), m.clone()); }
+            Some(m) if same(m) => {
+                let mut m = m.clone();
+                // Staat de ISO nog op dezelfde plek op de stick?
+                if let Start::Linux { direct: Some(d), .. } = &mut m.start {
+                    match crate::extents::of(&root.join(i.image.trim_start_matches('/'))) { Some(p) => d.parts = p, None => { todo.push((i, size, time)); continue } }
+                }
+                keep.insert(id(&i.image), m);
+            }
             _ => todo.push((i, size, time)),
         }
     }
@@ -102,7 +115,7 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
     let windows_gone = st.windows.as_ref().is_some_and(|w| !keep.contains_key(w));
     st.items = keep;
     if windows_gone { st.windows = None; }
-    save(p, &st)?;
+    save(p, &mut st)?;
     for k in gone { clear(p, &k); }
     // Resten van een keer dat halverwege is gestopt
     for e in std::fs::read_dir(p.join("v")).map_err(text)?.flatten() {
@@ -121,11 +134,11 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
             let file = root.join(i.image.trim_start_matches('/')).to_string_lossy().to_string();
             let k = id(&i.image);
             if st.full.contains(&k) { not.push((i.name.clone(), FULL)); continue; }
-            match prepare(p, &k, &file, &i.image) {
+            match prepare(p, &k, &file, &i.image, st.windows.is_some()) {
                 Ok((start, ix)) => {
                     if matches!(start, Start::Windows { .. }) { index.insert(k.clone(), (file, ix)); }
                     st.items.insert(k, Made { size, time, start });
-                    save(p, &st)?;
+                    save(p, &mut st)?;
                 }
                 Err(Fail::Not(why)) => { clear(p, &k); not.push((i.name.clone(), why)); }
                 Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => { clear(p, &k); st.full.push(k); not.push((i.name.clone(), FULL)); }
@@ -140,7 +153,7 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
             let file = root.join(item.image.trim_start_matches('/')).to_string_lossy().to_string();
             let ix = match index.remove(&k) { Some(x) => Some(x.1), None => crate::udf::index(&file) };
             st.windows = None;
-            save(p, &st)?;
+            save(p, &mut st)?;
             drop_windows(p);
             match ix.ok_or(Fail::Not(DAMAGED)).and_then(|ix| windows(p, &file, &ix)) {
                 Ok(()) => st.windows = Some(k),
@@ -150,7 +163,7 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
                     for i in items { if st.items.get(&id(&i.image)).is_some_and(|m| matches!(m.start, Start::Windows { .. })) { not.push((i.name.clone(), why)); st.items.remove(&id(&i.image)); } }
                 }
             }
-            save(p, &st)?;
+            save(p, &mut st)?;
         }
     }
 
@@ -161,7 +174,7 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
     }
 
     // 5. Het menu
-    let ready: Vec<(&Item, String, &Made)> = items.iter().filter_map(|i| { let k = id(&i.image); st.items.get(&k).map(|m| (i, k.clone(), m)) }).collect();
+    let ready: Vec<(&Item, String, Made)> = items.iter().filter_map(|i| { let k = id(&i.image); st.items.get(&k).map(|m| (i, k.clone(), m.clone())) }).collect();
     menu(p, &ready).map_err(text)?;
     let mut rows: Vec<(String, String)> = ready.iter().map(|(i, ..)| (i.class.clone(), i.name.clone())).collect();
     if rows.is_empty() { rows.push(("flashr-own".into(), "No system for Secure Boot on this stick yet".into())); }
@@ -172,11 +185,14 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
         crate::securetheme::write(look, &p.join("flashr"), &rows)?;
         st.look = sig;
     }
-    save(p, &st)?;
+    save(p, &mut st)?;
     Ok(Report { ready: ready.iter().map(|r| r.0.name.clone()).collect(), not })
 }
 
-fn save(p: &Path, st: &State) -> Result<(), String> { put(&p.join(STATE), &serde_json::to_vec(st).unwrap_or_default()).map_err(text) }
+fn save(p: &Path, st: &mut State) -> Result<(), String> {
+    let direct = st.items.values().any(|m| matches!(&m.start, Start::Linux { direct: Some(_), .. }));
+    st.version = if direct { DIRECT } else { VERSION };
+    put(&p.join(STATE), &serde_json::to_vec(st).unwrap_or_default()).map_err(text) }
 
 /// Eerst ernaast schrijven, dan omwisselen: de stick mag er op elk moment uit.
 fn put(to: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -204,7 +220,7 @@ impl From<std::io::Error> for Fail { fn from(e: std::io::Error) -> Self { Fail::
 
 // ---------------------------------------------------------------- een systeem klaarzetten
 
-fn prepare(p: &Path, k: &str, file: &str, image: &str) -> Result<(Start, IsoIdx), Fail> {
+fn prepare(p: &Path, k: &str, file: &str, image: &str, windows: bool) -> Result<(Start, IsoIdx), Fail> {
     if !image.to_lowercase().ends_with(".iso") { return Err(Fail::Not(UNKNOWN)); }
     if let Some(ix) = crate::udf::index(file).filter(|ix| ix.has("sources/boot.wim")) {
         let setup = ["sources/install.wim", "sources/install.esd", "sources/install.swm"].iter().any(|f| ix.has(f));
@@ -216,11 +232,11 @@ fn prepare(p: &Path, k: &str, file: &str, image: &str) -> Result<(Start, IsoIdx)
         return Ok((Start::Windows { build }, ix));
     }
     let ix = iso_index(file).ok_or(Fail::Not(DAMAGED))?;
-    let s = linux(p, k, file, image, &ix)?;
+    let s = linux(p, k, file, image, &ix, windows)?;
     Ok((s, ix))
 }
 
-fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx) -> Result<Start, Fail> {
+fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx, windows: bool) -> Result<Start, Fail> {
     let own = own_start(ix, file);
     let first = |v: &[&str]| v.iter().find(|x| ix.has(x)).map(|x| x.to_string());
     // Deze plek staat straks op de opdrachtregel van de kernel, en die kent geen aanhalingstekens
@@ -246,11 +262,51 @@ fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx) -> Result<Star
     let shim = if signed.iter().any(|s| has(s, b"Canonical Ltd. Secure Boot")) { ubuntu_shim(p)? } else { own_shim(p, file, ix, &signed)? };
     let dir = p.join("v").join(k);
     let _ = std::fs::remove_dir_all(&dir);
+    let direct = || {
+        let name = |x: &String| format!("/{}", x.trim_start_matches('/'));
+        let all: Vec<String> = list.iter().map(name).collect();
+        // Een naam met rare tekens leest GRUB anders dan wij
+        if !all.iter().chain([&name(&kernel)]).all(|x| x.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))) { return None; }
+        Some(Direct { parts: crate::extents::of(Path::new(file))?, kernel: name(&kernel), initrds: all })
+    };
+    let made = |direct| Start::Linux { initrds: list.len(), args: args.clone(), find, shim: shim.clone(), direct };
+    // Ruimte openhouden voor Windows (boot.wim), ook als dat er later pas bij komt
+    let need: u64 = list.iter().chain([&kernel]).filter_map(|x| ix.ext(x)).flatten().map(|x| x.1).sum();
+    let spare = if windows { SPARE } else { SPARE + WINDOWS };
+    let tight = space(p).is_none_or(|s| s < need + spare) || cfg!(test) && std::env::var_os("FLASHR_TEST_DIRECT").is_some();
+    if tight { if let Some(d) = direct() { return Ok(made(Some(d))); } }
     std::fs::create_dir_all(&dir)?;
-    copy(file, ix, &kernel, &dir.join("vmlinuz"))?;
-    for (n, i) in list.iter().enumerate() { copy(file, ix, i, &dir.join(format!("initrd{n}")))?; }
-    Ok(Start::Linux { initrds: list.len(), args, find, shim })
+    let copied = copy(file, ix, &kernel, &dir.join("vmlinuz")).and_then(|_| list.iter().enumerate().try_for_each(|(n, i)| copy(file, ix, i, &dir.join(format!("initrd{n}")))));
+    match copied {
+        Ok(()) => Ok(made(None)),
+        Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => {
+            let _ = std::fs::remove_dir_all(&dir);
+            direct().map(|d| made(Some(d))).ok_or(Fail::Io(e))
+        }
+        Err(e) => Err(e),
+    }
 }
+
+const SPARE: u64 = 60 << 20;
+const WINDOWS: u64 = 750 << 20;
+
+/// Vrije ruimte op het startdeel.
+#[cfg(windows)]
+fn space(p: &Path) -> Option<u64> {
+    unsafe extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, all: *mut u64) -> i32; }
+    let w: Vec<u16> = p.to_str()?.encode_utf16().chain([0]).collect();
+    let mut n = 0u64;
+    (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut n, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then_some(n)
+}
+#[cfg(target_os = "linux")]
+fn space(p: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn space(_: &Path) -> Option<u64> { Some(u64::MAX) }
 
 /// Naam van de ISO als schijf, zoals Linux hem in /dev/disk/by-label zet.
 fn label(file: &str) -> Option<String> {
@@ -406,7 +462,18 @@ fn windows(p: &Path, file: &str, ix: &IsoIdx) -> Result<(), Fail> {
 /// GRUB kent binnen aanhalingstekens alleen \ " en $ als bijzonder.
 fn quoted(s: &str) -> String { s.chars().filter(|c| !c.is_control()).flat_map(|c| if "\\\"$".contains(c) { vec!['\\', c] } else { vec![c] }).collect() }
 
-fn menu(p: &Path, ready: &[(&Item, String, &Made)]) -> std::io::Result<()> {
+/// Start uit de ISO op deel 1. GRUB mag NTFS niet lezen, maar een lijst met sectoren openen wel. Deel 1 staat op dezelfde
+/// stick als dit menu ($root). Is de ISO buiten Flashr om verplaatst, dan komt er een uitleg in plaats van een rare fout.
+fn from_iso(d: &Direct, args: &str, find: bool) -> String {
+    let list: Vec<String> = d.parts.iter().map(|(a, n)| format!("{a}+{n}")).collect();
+    let initrds: String = d.initrds.iter().map(|x| format!(" (iso){x}")).collect();
+    let disks: String = (0..32).map(|n| format!(" hd{n}")).collect();
+    format!(" set one=\n for d in{disks}; do if [ \"$root\" = \"$d,gpt3\" ]; then set one=\"$d,gpt1\"; fi; done\n loopback iso \"($one){}\"\n \
+if [ -f \"(iso){k}\" ]; then\n linux (iso){k} {args}\n initrd{initrds}{}\n else\n echo \"This file was moved on the stick. Open the stick in Flashr once and it works again.\"\n sleep 15\n fi\n",
+        list.join(","), if find { " /v/find-iso.img" } else { "" }, k = d.kernel)
+}
+
+fn menu(p: &Path, ready: &[(&Item, String, Made)]) -> std::io::Result<()> {
     let find = "search --no-floppy --set=root --file /sb.cfg\n";
     let mut main = format!("# Made by Flashr\n{find}set timeout=-1\nloadfont unicode\nset gfxmode=1920x1080,1280x800,1024x768,auto\nterminal_output gfxterm\nset theme=/flashr/theme.txt\n");
     let mut all = format!("{find}set timeout=-1\n");
@@ -416,7 +483,13 @@ fn menu(p: &Path, ready: &[(&Item, String, &Made)]) -> std::io::Result<()> {
         let name = quoted(&i.name);
         let choose = format!(" set pick={k}\n save_env -f /v/grubenv pick\n");
         let body = match &m.start {
-            Start::Linux { initrds, args, find, shim } => {
+            Start::Linux { args, find, shim, direct: Some(d), .. } => {
+                let run = from_iso(d, args, *find);
+                put(&p.join("v").join(format!("{k}.cfg")), format!("set timeout=0\nmenuentry \"{name}\" {{\n{run}}}\n").as_bytes())?;
+                all += &format!("menuentry \"{name}\" {{\n{run}}}\n");
+                format!("{choose}{clean} chainloader /s/{shim}/shimx64.efi\n")
+            }
+            Start::Linux { initrds, args, find, shim, .. } => {
                 let list: String = (0..*initrds).map(|x| format!(" /v/{k}/initrd{x}")).collect();
                 let run = format!(" linux /v/{k}/vmlinuz {args}\n initrd{list}{}\n", if *find { " /v/find-iso.img" } else { "" });
                 put(&p.join("v").join(format!("{k}.cfg")), format!("set timeout=0\nmenuentry \"{name}\" {{\n{run}}}\n").as_bytes())?;
@@ -541,6 +614,16 @@ mod tests {
     }
 
     #[test]
+    fn starts_from_the_iso_itself() {
+        let d = Direct { parts: vec![(2048, 100), (9000, 8)], kernel: "/casper/vmlinuz".into(), initrds: vec!["/casper/initrd".into()] };
+        let t = from_iso(&d, "boot=casper", false);
+        assert!(t.contains("loopback iso \"($one)2048+100,9000+8\"\n") && t.contains(" linux (iso)/casper/vmlinuz boot=casper\n initrd (iso)/casper/initrd\n"));
+        // Wat 0.2.24 heeft weggeschreven, blijft leesbaar
+        let m: Made = serde_json::from_str(r#"{"size":1,"time":2,"start":{"linux":{"initrds":1,"args":"","find":false,"shim":"ubuntu"}}}"#).unwrap();
+        assert!(matches!(m.start, Start::Linux { direct: None, .. }));
+    }
+
+    #[test]
     fn menu_text_and_archive() {
         assert_eq!(quoted("a\"b$c\\d\n"), "a\\\"b\\$c\\\\d");
         assert_eq!(id("/Linux/A.iso"), id("/linux/a.ISO"));
@@ -560,5 +643,12 @@ mod tests {
         crate::builder::write_config(&root, &crate::catalog::load()).unwrap();
         let m: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("flashr.json")).unwrap()).unwrap();
         println!("{} in {:?}", serde_json::to_string_pretty(&m["secureBoot"]).unwrap(), t.elapsed());
+        // Wat rechtstreeks uit de ISO start
+        if let Some(p) = place::Mount::open(&root) {
+            let st: State = serde_json::from_slice(&std::fs::read(p.path.join(STATE)).unwrap()).unwrap();
+            for (k, m) in &st.items { if let Start::Linux { direct, .. } = &m.start { println!("{k}: {}", direct.as_ref().map_or("copied".into(), |d| format!("direct, {} pieces", d.parts.len()))); } }
+            if std::env::var_os("FLASHR_TEST_DIRECT").is_some() { assert!(st.items.values().any(|m| matches!(m.start, Start::Linux { direct: Some(_), .. }))); }
+            p.close();
+        }
     }
 }

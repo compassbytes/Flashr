@@ -116,7 +116,7 @@ jobs:
         with:
           name: test-windows
           path: app
-      - run: python tools/app_stick.py app/flashr-test.exe gparted
+      - run: python tools/app_stick.py app/flashr-test.exe direct+gparted+ubuntu-server+rescuezilla
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-stick
@@ -139,8 +139,8 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf imagemagick tesseract-ocr >/dev/null
           qemu-img convert -f vpc -O raw -o preallocation=off stick.vhd stick.img; rm stick.vhd; bad=0
-          for m in sb uefi bios; do
-            k=ret; [ $m = sb ] || k="ret 4s down ret 8s ret"
-            python3 -u boot-engine/test/vmtest.py stick.img $m "$k" "keymap|Configuring|Which language" 260 || bad=1
+          # Secure Boot: all three systems, straight from the ISO
+          for m in "sb;ret" "sb;down ret" "sb;down down ret" "uefi;ret 4s down ret 8s ret" "bios;ret 4s down ret 8s ret"; do
+            python3 -u boot-engine/test/vmtest.py stick.img "${m%;*}" "${m#*;}" "keymap|Configuring|Which language|Select your|keyboard layout|Rescuezilla|Backup" 260 || bad=1
           done
           exit $bad
