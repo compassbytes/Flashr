@@ -36,13 +36,13 @@ struct Made { size: u64, time: u64, start: Start }
 #[serde(rename_all = "camelCase")]
 enum Start {
     /// `shim`: map met de shim en GRUB van de distributie
-    /// `direct`: niets gekopieerd, GRUB leest de kernel uit de ISO op deel 1
+    /// `direct`: alleen de kernel is gekopieerd, GRUB leest de initrd uit de ISO op deel 1
     Linux { initrds: usize, args: String, find: bool, shim: String, #[serde(default, skip_serializing_if = "Option::is_none")] direct: Option<Direct> },
     Windows { build: u32 },
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-struct Direct { parts: crate::extents::Parts, kernel: String, initrds: Vec<String> }
+struct Direct { /** Waar de ISO op deel 1 staat */ parts: crate::extents::Parts, /** Waar elke initrd in de ISO staat, in bytes */ initrds: Vec<Vec<(u64, u64)>> }
 
 #[derive(Serialize, Deserialize, Default)]
 struct State { version: u32, items: BTreeMap<String, Made>, windows: Option<String>, look: String,
@@ -262,25 +262,20 @@ fn linux(p: &Path, k: &str, file: &str, image: &str, ix: &IsoIdx, windows: bool)
     let shim = if signed.iter().any(|s| has(s, b"Canonical Ltd. Secure Boot")) { ubuntu_shim(p)? } else { own_shim(p, file, ix, &signed)? };
     let dir = p.join("v").join(k);
     let _ = std::fs::remove_dir_all(&dir);
-    let direct = || {
-        let name = |x: &String| format!("/{}", x.trim_start_matches('/'));
-        let all: Vec<String> = list.iter().map(name).collect();
-        // Een naam met rare tekens leest GRUB anders dan wij
-        if !all.iter().chain([&name(&kernel)]).all(|x| x.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))) { return None; }
-        Some(Direct { parts: crate::extents::of(Path::new(file))?, kernel: name(&kernel), initrds: all })
-    };
+    let direct = || Some(Direct { parts: crate::extents::of(Path::new(file))?, initrds: list.iter().map(|x| ix.ext(x).cloned()).collect::<Option<_>>()? });
     let made = |direct| Start::Linux { initrds: list.len(), args: args.clone(), find, shim: shim.clone(), direct };
     // Ruimte openhouden voor Windows (boot.wim), ook als dat er later pas bij komt
     let need: u64 = list.iter().chain([&kernel]).filter_map(|x| ix.ext(x)).flatten().map(|x| x.1).sum();
     let spare = if windows { SPARE } else { SPARE + WINDOWS };
     let tight = space(p).is_none_or(|s| s < need + spare) || cfg!(test) && std::env::var_os("FLASHR_TEST_DIRECT").is_some();
-    if tight { if let Some(d) = direct() { return Ok(made(Some(d))); } }
     std::fs::create_dir_all(&dir)?;
-    let copied = copy(file, ix, &kernel, &dir.join("vmlinuz")).and_then(|_| list.iter().enumerate().try_for_each(|(n, i)| copy(file, ix, i, &dir.join(format!("initrd{n}")))));
+    copy(file, ix, &kernel, &dir.join("vmlinuz"))?;
+    if tight { if let Some(d) = direct() { return Ok(made(Some(d))); } }
+    let copied = list.iter().enumerate().try_for_each(|(n, i)| copy(file, ix, i, &dir.join(format!("initrd{n}"))));
     match copied {
         Ok(()) => Ok(made(None)),
         Err(Fail::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => {
-            let _ = std::fs::remove_dir_all(&dir);
+            for n in 0..list.len() { let _ = std::fs::remove_file(dir.join(format!("initrd{n}"))); }
             direct().map(|d| made(Some(d))).ok_or(Fail::Io(e))
         }
         Err(e) => Err(e),
@@ -462,15 +457,32 @@ fn windows(p: &Path, file: &str, ix: &IsoIdx) -> Result<(), Fail> {
 /// GRUB kent binnen aanhalingstekens alleen \ " en $ als bijzonder.
 fn quoted(s: &str) -> String { s.chars().filter(|c| !c.is_control()).flat_map(|c| if "\\\"$".contains(c) { vec!['\\', c] } else { vec![c] }).collect() }
 
-/// Start uit de ISO op deel 1. GRUB mag NTFS niet lezen, maar een lijst met sectoren openen wel. Deel 1 staat op dezelfde
-/// stick als dit menu ($root). Is de ISO buiten Flashr om verplaatst, dan komt er een uitleg in plaats van een rare fout.
-fn from_iso(d: &Direct, args: &str, find: bool) -> String {
-    let list: Vec<String> = d.parts.iter().map(|(a, n)| format!("{a}+{n}")).collect();
-    let initrds: String = d.initrds.iter().map(|x| format!(" (iso){x}")).collect();
+/// De initrd uit de ISO op deel 1. GRUB mag NTFS niet lezen, maar een lijst met sectoren wel. Deel 1 staat op dezelfde stick
+/// als dit menu ($root). Niet de hele ISO openen (loopback): op een pc met TPM leest GRUB die dan eerst helemaal in.
+/// De nullen achter de initrd, tot het eind van de sector, slaat de kernel over.
+fn from_iso(k: &str, d: &Direct, args: &str, find: bool) -> String {
+    let initrds: String = d.initrds.iter().map(|x| format!(" ($one){}", sectors(&d.parts, x))).collect();
     let disks: String = (0..32).map(|n| format!(" hd{n}")).collect();
-    format!(" set one=\n for d in{disks}; do if [ \"$root\" = \"$d,gpt3\" ]; then set one=\"$d,gpt1\"; fi; done\n loopback iso \"($one){}\"\n \
-if [ -f \"(iso){k}\" ]; then\n linux (iso){k} {args}\n initrd{initrds}{}\n else\n echo \"This file was moved on the stick. Open the stick in Flashr once and it works again.\"\n sleep 15\n fi\n",
-        list.join(","), if find { " /v/find-iso.img" } else { "" }, k = d.kernel)
+    format!(" set one=\n for d in{disks}; do if [ \"$root\" = \"$d,gpt3\" ]; then set one=\"$d,gpt1\"; fi; done\n \
+linux /v/{k}/vmlinuz {args}\n initrd{initrds}{}\n", if find { " /v/find-iso.img" } else { "" })
+}
+
+/// Stukken van een bestand in de ISO, als sectoren van deel 1 in de schrijfwijze van GRUB: "2048+16,9000+8".
+fn sectors(iso: &crate::extents::Parts, file: &[(u64, u64)]) -> String {
+    let mut out = vec![];
+    for (at, len) in file {
+        let (mut from, end) = (at / 512, at / 512 + len.div_ceil(512));
+        let mut here = 0;
+        for (s, n) in iso {
+            if from < end && from < here + n {
+                let l = (here + n).min(end) - from;
+                out.push(format!("{}+{l}", s + from - here));
+                from += l;
+            }
+            here += n;
+        }
+    }
+    out.join(",")
 }
 
 fn menu(p: &Path, ready: &[(&Item, String, Made)]) -> std::io::Result<()> {
@@ -484,7 +496,7 @@ fn menu(p: &Path, ready: &[(&Item, String, Made)]) -> std::io::Result<()> {
         let choose = format!(" set pick={k}\n save_env -f /v/grubenv pick\n");
         let body = match &m.start {
             Start::Linux { args, find, shim, direct: Some(d), .. } => {
-                let run = from_iso(d, args, *find);
+                let run = from_iso(k, d, args, *find);
                 put(&p.join("v").join(format!("{k}.cfg")), format!("set timeout=0\nmenuentry \"{name}\" {{\n{run}}}\n").as_bytes())?;
                 all += &format!("menuentry \"{name}\" {{\n{run}}}\n");
                 format!("{choose}{clean} chainloader /s/{shim}/shimx64.efi\n")
@@ -615,9 +627,11 @@ mod tests {
 
     #[test]
     fn starts_from_the_iso_itself() {
-        let d = Direct { parts: vec![(2048, 100), (9000, 8)], kernel: "/casper/vmlinuz".into(), initrds: vec!["/casper/initrd".into()] };
-        let t = from_iso(&d, "boot=casper", false);
-        assert!(t.contains("loopback iso \"($one)2048+100,9000+8\"\n") && t.contains(" linux (iso)/casper/vmlinuz boot=casper\n initrd (iso)/casper/initrd\n"));
+        // De ISO staat in twee stukken; de initrd begint op sector 90 en loopt door in het tweede stuk
+        let d = Direct { parts: vec![(2048, 100), (9000, 800)], initrds: vec![vec![(90 * 512, 20 * 512 + 1)], vec![(200 * 512, 512)]] };
+        assert_eq!(sectors(&d.parts, &d.initrds[0]), "2138+10,9000+11");
+        let t = from_iso("k", &d, "boot=casper", false);
+        assert!(t.contains(" linux /v/k/vmlinuz boot=casper\n initrd ($one)2138+10,9000+11 ($one)9100+1\n"));
         // Wat 0.2.24 heeft weggeschreven, blijft leesbaar
         let m: Made = serde_json::from_str(r#"{"size":1,"time":2,"start":{"linux":{"initrds":1,"args":"","find":false,"shim":"ubuntu"}}}"#).unwrap();
         assert!(matches!(m.start, Start::Linux { direct: None, .. }));

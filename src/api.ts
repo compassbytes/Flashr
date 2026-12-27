@@ -27,8 +27,8 @@ export type BuildRequest = {
 };
 /** Grootte van het verborgen deel met startbestanden in MB, precies zoals start_mb in stick/mod.rs. */
 export const startMb = (bytes: number, os: string) => {
-  if (os !== "linux") return 1024;
-  const mb = Math.floor(bytes / 1024 ** 2), n = Math.max(Math.floor(mb / 16), Math.min(Math.floor(mb / 8), 2048));
+  const mb = Math.floor(bytes / 1024 ** 2);
+  const n = os === "linux" ? Math.max(Math.floor(mb / 16), Math.min(Math.floor(mb / 8), 2048)) : 800 + Math.floor(mb / 160);
   return Math.min(4096, Math.max(1024, Math.ceil(n / 256) * 256));
 };
 export type Job = "wizard" | "catalog" | "update" | "netboot" | "repair" | "clone" | "files" | "backup";

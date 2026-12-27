@@ -5,22 +5,22 @@ win10-bios ; install-bios ; x
 gparted+clonezilla+ubuntu-server+win11 ; sb@0 sb@1 sb@2 sb@3 ; keymap|Configuring|Language do you prefer|Which language|Select your|keyboard layout|Language to install|language settings
 fedora-workstation ; sb uefi bios ; Install Fedora|Welcome to Fedora|Not Now|Not listed
 debian-live-xfce ; sb uefi 2008:bios nieuw23:sb ; Install Debian|Trash|Home
-direct+gparted+ubuntu-server+debian-live-xfce+win11 ; sb@0 sb@1 sb@2 sb@3 ; keymap|Configuring|Language do you prefer|Which language|Select your|keyboard layout|Language to install|language settings|Install Debian|Trash|Home
-direct+fedora-kde ; sb ; kijk
+direct+gparted+ubuntu-server+debian-live-xfce+win11 ; nieuw:sb@0 nieuw:sb@1 nieuw:sb@2 nieuw:sb@3 ; keymap|Configuring|Language do you prefer|Which language|Select your|keyboard layout|Language to install|language settings|Install Debian|Trash|Home
+direct+fedora-kde ; nieuw:sb ; kijk
 direct+fedora-workstation ; sb nieuw23:sb nieuw:sb ; Install Fedora|Welcome to Fedora|Not Now|Not listed
-direct+mint-xfce ; sb ; kijk
-direct+lmde ; sb ; kijk
-direct+opensuse-tw ; sb ; kijk
-direct+kali-installer ; sb ; kijk
-direct+parrot ; sb ; kijk
-direct+tails ; sb ; kijk
-direct+zorin-core ; sb ; kijk
-direct+linuxlite ; sb ; kijk
-direct+rescuezilla ; sb ; kijk
-direct+foxclone ; sb ; kijk
-direct+bootrepair ; sb ; kijk
-direct+grml ; sb ; kijk
-direct+popos-generic ; sb ; kijk
-direct+kde-neon ; sb ; kijk
-direct+ubuntu-desktop ; sb ; kijk
+direct+mint-xfce ; nieuw:sb ; kijk
+direct+lmde ; nieuw:sb ; kijk
+direct+opensuse-leap ; nieuw:sb ; kijk
+direct+kali-installer ; nieuw:sb ; kijk
+direct+parrot ; nieuw:sb ; kijk
+direct+tails ; nieuw:sb ; kijk
+direct+zorin-core ; nieuw:sb ; kijk
+direct+linuxlite ; nieuw:sb ; kijk
+direct+rescuezilla ; nieuw:sb ; kijk
+direct+foxclone ; nieuw:sb ; kijk
+direct+bootrepair ; nieuw:sb ; kijk
+direct+grml ; nieuw:sb ; kijk
+direct+popos-generic ; nieuw:sb ; kijk
+direct+kde-neon ; nieuw:sb ; kijk
+direct+ubuntu-desktop ; nieuw:sb ; kijk
 direct+clonezilla ; nieuw23:sb ; Language do you prefer|Which language
