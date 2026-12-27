@@ -26,7 +26,7 @@ function Screen({ pc, catalog, live }: { pc?: Pc; catalog: Catalog; live: boolea
   const it = catalog.items.find((i) => i.id === id) ?? (pc?.sys ? { id: key, name: pc.sys } as Item : null);
   const s = pc?.state ?? "vacant", busy = s === "load" || s === "get";
   return <span className={"fn-scr " + s}>
-    {s === "vacant" && <b>{live ? "F12" : ""}</b>}
+    {s === "vacant" && <b>{live ? "Boot" : ""}</b>}
     {s === "wait" && <b className="q">?</b>}
     {s === "blocked" && <Icon name="lock" />}
     {s === "stuck" && <b>!</b>}
@@ -227,7 +227,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
         {api.isDemo && <DemoPcScreen st={st} pr={{ ...pr, paused, autos: { ...autos, ...once } }} catalog={catalog} />}
       </> : <div className="fn-two off">
         <div className="card fn-steps"><Flashy mood="happy" size={104} />
-          <ol><li><b>{x.s1}</b><span>{x.s1b}</span></li><li><b>{x.s2} <kbd>F12</kbd></b><span>{x.s2b}</span></li><li><b>{x.s3}</b><span>{x.s3b}</span></li></ol></div>
+          <ol><li><b>{x.s1}</b><span>{x.s1b}</span></li><li><b>{x.s2}</b><span>{x.s2b}</span></li><li><b>{x.s3}</b><span>{x.s3b}</span></li></ol></div>
         <div className="card"><div className="panel-head wide"><strong className="grow">{checks.every((c) => c[0]) ? x.allOk : x.nearOk}</strong></div>
           <div className="fn-checks">{checks.map(([ok, l, to]) => <button key={l} className={ok ? "ok" : "no"} disabled={!to} onClick={() => to && go(to)}><Icon name={ok ? "check" : "close"} /><span className="grow">{l}</span>{to && <Icon name="chevR" />}</button>)}</div></div>
         <p className="muted small fn-tip">{x.sbTip} {n.needs}{platform === "linux" ? " " + n.linuxPw : ""}</p>
