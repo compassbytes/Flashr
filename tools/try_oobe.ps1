@@ -57,10 +57,13 @@ $vs = Get-CimInstance -Namespace $ns Msvm_VirtualSystemSettingData -Filter "Virt
 Add-Type -AssemblyName System.Drawing
 function shot {
   $b = (Invoke-CimMethod $sv GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vs; WidthPixels = [uint16]1024; HeightPixels = [uint16]768 }).ImageData
-  if (-not $b) { return }
-  $m = [Drawing.Bitmap]::new(1024, 768, [Drawing.Imaging.PixelFormat]::Format16bppRgb565)
-  $d = $m.LockBits([Drawing.Rectangle]::new(0, 0, 1024, 768), "WriteOnly", $m.PixelFormat)
-  [Runtime.InteropServices.Marshal]::Copy([byte[]]$b, 0, $d.Scan0, $b.Length); $m.UnlockBits($d); $m
+  $n = 1024 * 768 * 2; if (-not $b -or $b.Count -lt $n) { "picture of $($b.Count) bytes" | Out-Host; return }
+  # The bytes are a picture of 16 bits per point: with a BMP header in front it can be read
+  $s = [IO.MemoryStream]::new(); $o = [IO.BinaryWriter]::new($s)
+  $o.Write([byte[]](0x42, 0x4D)); foreach ($v in ($n + 66), 0, 66, 40, 1024, -768) { $o.Write([int]$v) }
+  $o.Write([int16]1); $o.Write([int16]16); foreach ($v in 3, $n, 0, 0, 0, 0, 0xF800, 0x07E0, 0x001F) { $o.Write([int]$v) }
+  $o.Write([byte[]]$b, $b.Count - $n, $n); $s.Position = 0
+  [Drawing.Bitmap]::new($s)
 }
 function key($k) { $kb = Get-CimAssociatedInstance -InputObject (Get-CimInstance -Namespace $ns Msvm_ComputerSystem -Filter "ElementName='pc'") -ResultClassName Msvm_Keyboard; Invoke-CimMethod $kb TypeKey -Arguments @{ keyCode = [uint32]$k } | Out-Null }
 function sum($m) { $s = [IO.MemoryStream]::new(); $m.Save($s, [Drawing.Imaging.ImageFormat]::Bmp); [BitConverter]::ToString([Security.Cryptography.MD5]::HashData($s.ToArray())) }
