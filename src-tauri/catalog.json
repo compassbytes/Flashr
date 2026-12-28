@@ -19,7 +19,7 @@
   "netserver": {
     "version": "1.12",
     "url": "https://github.com/compassbytes/Flashr/releases/download/netserver-1.12/FlashrNet-1.12.iso",
-    "sha256": "24b4767f98066b3c664ff2b61da1d15d2af79626b064434518a9024a91e52753",
+    "sha256": "7b0b24fd657891fe8de95b9e0932dead67ba2467c3feb4febf36cb8f4a784400",
     "file": "flashr-netserver-1.12.iso"
   },
   "items": [
