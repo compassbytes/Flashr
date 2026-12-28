@@ -1605,14 +1605,13 @@ fn menu(s: &Srv, peer: &str) -> String {
     let mut o = String::from("#!ipxe\n");
     o += &format!("set srv {}\n", s.srv());
     o += &screen(s);
-    // Met Secure Boot aan alleen wat ook kan starten
+    // Met Secure Boot aan staat erbij wat dan niet kan starten; zoiets start ook nooit vanzelf
     let sb = s.sb.lock().unwrap().contains(peer);
-    let show = |x: &Item| !(sb && not_secure(x));
-    let hidden = it.iter().filter(|x| !show(x)).count();
-    if hidden > 0 { s.log_once(format!("{peer} hidden {hidden}"), || format!("{peer} does not see {hidden} systems: they only start with Secure Boot off")); }
+    let off = |x: &Item| sb && not_secure(x);
     let label = |i: usize, x: &Item| -> String {
         let n = clean(&x.c.name);
-        if is_nbxyz(&x.c) { return format!("{n}  (needs internet)"); }
+        if is_nbxyz(&x.c) { return format!("{n}  (needs internet{})", if sb { " and Secure Boot off" } else { "" }); }
+        if off(x) { return format!("{n}  (needs Secure Boot off)"); }
         match &x.st {
             St::Ready(r) => match &r.boot { Boot::San if one_efi(r) => n, Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (server is downloading it: {:.0}%)", p * 100.0),
@@ -1622,13 +1621,13 @@ fn menu(s: &Srv, peer: &str) -> String {
     };
     o += ":top\nmenu FlashrNet\n";
     if !op.banner.trim().is_empty() { o += &format!("item --gap {}\nitem --gap\n", clean(op.banner.trim())); }
-    let dt = default_for(s, peer, it.len()).filter(|d| show(&it[d.0]));
+    let dt = default_for(s, peer, it.len()).filter(|d| !off(&it[d.0]));
     let def = dt.map(|x| x.0);
     if let Some(d) = def { o += &format!("item s{d} {}\n", label(d, &it[d])); }
-    for f in op.favs.iter().filter(|f| **f < it.len() && Some(**f) != def && show(&it[**f])) { o += &format!("item s{f} * {}\n", label(*f, &it[*f])); }
-    if def.is_some() || op.favs.iter().any(|f| it.get(*f).is_some_and(show)) { o += "item --gap\n"; }
+    for f in op.favs.iter().filter(|f| **f < it.len() && Some(**f) != def) { o += &format!("item s{f} * {}\n", label(*f, &it[*f])); }
+    if def.is_some() || !op.favs.is_empty() { o += "item --gap\n"; }
     for (k, t) in FOLDERS {
-        let c = it.iter().filter(|x| x.c.folder == k && show(x)).count();
+        let c = it.iter().filter(|x| x.c.folder == k).count();
         if c > 0 { o += &format!("item dir_{k} {t}  ({c})\n"); }
     }
     o += "item --gap\nitem local Start this PC from its own disk\nitem reboot Restart this PC\n";
@@ -1638,9 +1637,9 @@ fn menu(s: &Srv, peer: &str) -> String {
     }
     o += "goto ${sel}\n:local\nexit 0\n:reboot\nreboot\n";
     for (k, t) in FOLDERS {
-        if !it.iter().any(|x| x.c.folder == k && show(x)) { continue; }
+        if !it.iter().any(|x| x.c.folder == k) { continue; }
         o += &format!(":dir_{k}\nmenu {t}\n");
-        for (i, x) in it.iter().enumerate().filter(|(_, x)| x.c.folder == k && show(x)) { o += &format!("item s{i} {}\n", label(i, x)); }
+        for (i, x) in it.iter().enumerate().filter(|(_, x)| x.c.folder == k) { o += &format!("item s{i} {}\n", label(i, x)); }
         o += "item --gap\nitem top < Back\nchoose sel || goto top\ngoto ${sel}\n";
     }
     let pin = clean(op.pin.trim());
