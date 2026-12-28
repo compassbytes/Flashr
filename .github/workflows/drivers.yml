@@ -1,0 +1,91 @@
+name: Drivers
+on:
+  push:
+    branches: ["**"]
+    paths: [.github/workflows/drivers.yml, tools/find_drivers.py, src-tauri/src/drivers.rs]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drivers-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RUST: 1.100.1
+jobs:
+  drivers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y cabextract > /dev/null && python3 tools/find_drivers.py drivers.tar | tee item.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: drivers
+          path: |
+            drivers.tar
+            item.json
+          retention-days: 1
+  build:
+    strategy:
+      matrix:
+        os: [linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q ${{ matrix.os == 'linux' && 'libwebkit2gtk-4.1-dev libgtk-3-dev' || 'gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64' }} >/dev/null
+          rustup toolchain install $RUST --profile minimal --target x86_64-pc-windows-gnu; rustup default $RUST
+          mkdir -p dist out; cd src-tauri
+          cargo test --lib --no-run --locked --message-format=json ${{ matrix.os == 'windows' && '--target x86_64-pc-windows-gnu' || '' }} > /tmp/b.json
+          cp "$(jq -r 'select(.executable != null) | .executable' /tmp/b.json | tail -1)" ../out/flashr-test${{ matrix.os == 'windows' && '.exe' || '' }}
+          strip ../out/* || true; ls -la ../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-${{ matrix.os }}
+          path: out
+          retention-days: 1
+
+  setup:
+    needs: [build, drivers]
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [win11, win10]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: test-linux
+          path: app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: drivers
+          path: found
+      - name: Prepare
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf swtpm ntfs-3g mtools cabextract imagemagick tesseract-ocr libwebkit2gtk-4.1-0 >/dev/null
+      - run: |
+          chmod +x app/flashr-test
+          # Everything the app unpacks must be the same as what cabextract gets out of it
+          mkdir cabs right; tar xf found/drivers.tar -C cabs; for c in cabs/*.cab; do cabextract -q -d "right/$(basename $c .cab)" $c; done
+          time DRIVERS_TAR=$PWD/found/drivers.tar DRIVERS_OUT=$PWD/ours app/flashr-test unpacks_for_windows_setup
+          diff -r right ours; du -sh ours; find ours -type f | wc -l; rm -rf right ours cabs
+          # On the stick as the app puts it there; the app unpacks it for Windows Setup
+          mkdir -p files/Drivers/Network; mv found/drivers.tar files/Drivers/Network/flashr-drivers-test.tar
+          python3 tools/app_stick.py app/flashr-test ${{ matrix.id }}
+          export INSTALL=1 DRIVER="mtkwl6ex|rt640x64|netwtw|qcwlan"
+          python3 -u boot-engine/test/vmtest.py stick.img sb ret "Getting ready|Getting devices|Just a moment|country or region|Hi there" 600

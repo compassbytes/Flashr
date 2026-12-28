@@ -46,7 +46,7 @@ n = cat["netserver"]
 need(https(n["url"]) and sha(n["sha256"]) and n["version"], "netserver: link, checksum or version is wrong")
 
 seen_ids, seen_files = set(), set()
-for part in ("items", "moreItems"):
+for part in ("items", "moreItems", "drivers"):
     need(cat.get(part), f"{part} is empty")
     for i in cat.get(part, []):
         name = f"{part} {i.get('id')}"

@@ -926,6 +926,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("ventoy.json"), text).map_err(|e| e.to_string())?;
+    crate::drivers::sync(root)?;
 
     // Hetzelfde menu nog eens voor pc's met Secure Boot aan (alleen als de stick daar een startdeel voor heeft)
     let place = |i: &crate::secure::Item| (MENU_FOLDERS.iter().position(|f| i.image.starts_with(&format!("/{}/", f.0))).unwrap_or(9), i.name.to_lowercase());

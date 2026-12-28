@@ -38,7 +38,7 @@ export const isDemo = !("__TAURI_INTERNALS__" in window);
 export let lastCatalog: Catalog | null = null;
 export async function getCatalog(): Promise<Catalog> {
   const c = isDemo ? (await import("../src-tauri/catalog.json")).default as unknown as Catalog : await invoke<Catalog>("get_catalog");
-  if (isDemo) c.items = [...c.items, ...((c as { moreItems?: Item[] }).moreItems ?? []).filter((p) => !c.items.some((i) => i.id === p.id))];
+  if (isDemo) c.items = [...c.items, ...[...((c as { moreItems?: Item[] }).moreItems ?? []), ...((c as { drivers?: Item[] }).drivers ?? [])].filter((p) => !c.items.some((i) => i.id === p.id))];
   lastCatalog = c;
   return c;
 }

@@ -8,6 +8,7 @@ const LOGOS: Record<string, string> = {
   "ubcd": "ubcd",
   "systemrescue": "systemrescue",
   "hirens": "hirens",
+  "drivers": "drivers",
   "shredos": "shredos",
   "supergrub2": "supergrub2",
   "bootrepair": "bootrepair",

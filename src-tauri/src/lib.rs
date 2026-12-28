@@ -3,6 +3,7 @@ mod persist;
 mod stickset;
 mod clean;
 mod catalog;
+mod drivers;
 mod deploy;
 mod winget;
 mod disks;

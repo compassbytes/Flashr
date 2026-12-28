@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Finds the newest network drivers for Windows 11 (x64) in the Microsoft Update Catalog and prints them for "drivers" in catalog.json.
+"""Finds the newest network drivers for Windows 11 (x64) in the Microsoft Update Catalog and prints the item "Drivers" for catalog.json.
 
-Needs cabextract. Usage: find_drivers.py > drivers.json
+Needs cabextract. Usage: find_drivers.py [file.tar] > item.json   (file.tar: also save the package the app makes of it)
 """
-import concurrent.futures, hashlib, json, pathlib, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import concurrent.futures, datetime, hashlib, json, pathlib, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 
 SITE = "https://www.catalog.update.microsoft.com"
 # One chip per driver package: a package covers the whole family of that chip
@@ -66,14 +66,26 @@ def look(name, chip):
                 continue
             chips = {c.upper() for s in infs.values() for c in re.findall(r"(?i)(?:PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4})", s)}
             return {"name": name, "version": text.split("(")[1].split(")")[0] if "(" in text else "", "date": f"{y}-{mo:02}-{da:02}", "url": link[0].replace("http://", "https://"),
-                    "sha256": hashlib.sha256(cab).hexdigest(), "size": len(cab), "unpacked": sum(f.stat().st_size for f in files), "inf": sorted(infs), "chips": len(chips)}, chips
-    return None, set()
+                    "sha256": hashlib.sha256(cab).hexdigest(), "size": len(cab), "unpacked": sum(f.stat().st_size for f in files), "inf": sorted(infs), "chips": len(chips)}, chips, cab
+    return None, set(), b""
+
+
+def tar(parts):
+    """The same file as src-tauri/src/drivers.rs makes: no dates and no owner, so the checksum is the same for everyone."""
+    out = b""
+    for name, data in parts:
+        h = bytearray(512)
+        for at, text in ((0, "-".join(re.findall(r"[A-Za-z0-9]+", name)) + ".cab"), (100, "0000644"), (108, "0000000"), (116, "0000000"), (124, f"{len(data):011o}"), (136, "0" * 11), (148, " " * 8), (156, "0"), (257, "ustar"), (263, "00")):
+            h[at:at + len(text)] = text.encode()
+        h[148:156] = f"{sum(h):06o}\0 ".encode()
+        out += bytes(h) + data + b"\0" * (-len(data) % 512)
+    return out + b"\0" * 1024
 
 
 def main():
-    out, seen = {}, {}
+    out, seen, cabs = {}, {}, {}
     with concurrent.futures.ThreadPoolExecutor(4) as ex:
-        for (name, chip), (d, chips) in zip(CHIPS.items(), ex.map(lambda x: look(*x), CHIPS.items())):
+        for (name, chip), (d, chips, cab) in zip(CHIPS.items(), ex.map(lambda x: look(*x), CHIPS.items())):
             if not d:
                 print(f"NOT FOUND {name} {chip}", file=sys.stderr)
             elif d["sha256"] in out:
@@ -81,9 +93,17 @@ def main():
             else:
                 out[d["sha256"]] = d
                 print(f"{d['size'] / 1e6:7.1f} MB, {d['unpacked'] / 1e6:7.1f} MB unpacked, {d['chips']:4} chips, {d['date']} {d['version']} {name} {d['inf']}", file=sys.stderr)
-                seen[name] = chips
+                seen[name], cabs[name] = chips, cab
     print(f"total {sum(d['size'] for d in out.values()) / 1e6:.0f} MB, unpacked {sum(d['unpacked'] for d in out.values()) / 1e6:.0f} MB, {len(set().union(*seen.values()))} chips", file=sys.stderr)
-    json.dump(list(out.values()), sys.stdout, indent=1)
+    data = tar([(d["name"], cabs[d["name"]]) for d in out.values()])
+    if len(sys.argv) > 1:
+        pathlib.Path(sys.argv[1]).write_bytes(data)
+    version = datetime.date.today().strftime("%Y.%m")
+    json.dump({"id": "drivers", "name": "Drivers", "version": version, "category": "tool", "group": "Tools", "sub": "drivers",
+               "summary": "Network and Wi-Fi drivers from all big brands, straight from Microsoft. Windows Setup on this stick uses them by itself (Windows 10 and 11).",
+               "sizeBytes": len(data) + sum(d["unpacked"] for d in out.values()), "url": f"{SITE}/", "sha256": hashlib.sha256(data).hexdigest(), "folder": "Drivers/Network",
+               "file": f"flashr-drivers-{version}.tar", "license": "From the makers, via Microsoft", "homepage": f"{SITE}/", "color": "#0B63E5",
+               "parts": [{k: d[k] for k in ("name", "url", "sha256", "size")} for d in out.values()]}, sys.stdout, indent=2)
 
 
 if __name__ == "__main__":

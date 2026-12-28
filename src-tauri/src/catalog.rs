@@ -40,6 +40,10 @@ pub struct Engine {
     pub linux: Download,
 }
 
+/// Eén driverpakket van Microsoft binnen het item "Drivers".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Part { pub name: String, pub url: String, pub sha256: String, pub size: u64 }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
@@ -62,6 +66,9 @@ pub struct Item {
     /// `sha256` is dan die van de uitgepakte ISO.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_sha256: Option<String>,
+    /// Meer downloads die samen één bestand worden (Drivers). `sha256` is dan die van het geheel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
     /// Geen directe download (Windows): officiële pagina, of leeg als die er niet meer is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual: Option<String>,
@@ -97,6 +104,9 @@ pub struct Catalog {
     /// en openen bij een item zonder vaste link het Windows-venster.
     #[serde(default, skip_serializing)]
     pub more_items: Vec<Item>,
+    /// Driverpakketten, voor Flashr 0.2.28 en nieuwer (oudere versies kunnen ze niet samenvoegen).
+    #[serde(default, skip_serializing)]
+    pub drivers: Vec<Item>,
     /// Probleemkeuzes voor de pagina Repareren.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problems: Option<serde_json::Value>,
@@ -110,6 +120,10 @@ static CACHE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new
 /// Zet de extra items bij de rest; wat niet klopt, telt niet mee.
 fn merged(mut c: Catalog) -> Catalog {
     let more = std::mem::take(&mut c.more_items);
+    let drivers = std::mem::take(&mut c.drivers);
+    // Alleen rechtstreeks van Microsoft
+    let from_ms = |p: &Part| is_sha(&p.sha256) && p.url.strip_prefix("https://").and_then(|u| u.split('/').next()).is_some_and(|h| h.ends_with(".windowsupdate.com"));
+    c.items.extend(drivers.into_iter().filter(|i| !i.parts.is_empty() && i.fixed_sha() && !i.bootable() && i.parts.iter().all(from_ms)));
     c.items.extend(more.into_iter().filter(|i| {
         let sum = i.fixed_sha() || (i.archive_sha256.is_none() && i.sha256_url.is_some());
         (i.manual.is_some() || sum) && i.archive_sha256.as_deref().is_none_or(is_sha)
@@ -290,7 +304,7 @@ mod tests {
         assert!(super::valid(&c));
         let raw: serde_json::Value = serde_json::from_str(super::CATALOG_JSON).unwrap();
         let all = |k: &str| raw[k].as_array().map_or(0, |a| a.len());
-        assert_eq!(c.items.len(), all("items") + all("moreItems"), "een extra item valt weg");
+        assert_eq!(c.items.len(), all("items") + all("moreItems") + all("drivers"), "een extra item valt weg");
         for i in &c.items {
             assert!(i.sha256.len() == 64 || i.sha256_url.is_some() || i.manual.is_some(), "{}", i.id);
         }

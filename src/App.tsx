@@ -2027,7 +2027,7 @@ function CatalogPage({ catalog, onNew, onOwn }: { catalog: Catalog; onNew: () =>
             </div>
             <div className="sheet-foot">
               <span className="pill ok-pill"><Icon name="shield" />{t.verified}</span>
-              <span className="pill subtle">{t.openSource}</span>
+              {open.sub !== "drivers" && <span className="pill subtle">{t.openSource}</span>}
               <span className="grow" />
               <button className="btn ghost" onClick={() => api.openLink(open.homepage)}>{t.website} ↗</button>
             </div>

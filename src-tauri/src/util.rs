@@ -116,6 +116,7 @@ pub async fn download_verified_noted(
 /// Een catalogusitem ophalen en controleren. Ingepakte downloads worden eerst als pakket gecontroleerd
 /// en daarna uitgepakt; ook de uitgepakte ISO moet kloppen met de catalogus.
 pub async fn download_item(it: &crate::catalog::Item, dest: &Path, on_progress: impl FnMut(u64, u64), mut on_note: impl FnMut(String)) -> Result<(), String> {
+    if !it.parts.is_empty() { return download_parts(it, dest, on_progress, on_note).await; }
     let Some(pack_sha) = it.archive_sha256.as_deref() else {
         return fetch(&it.url, &it.sha256, dest, true, on_progress, on_note).await;
     };
@@ -137,6 +138,31 @@ pub async fn download_item(it: &crate::catalog::Item, dest: &Path, on_progress: 
         Ok(())
     }.await;
     for f in [&pack, &part, &sidecar(&pack)] { let _ = std::fs::remove_file(f); }
+    res
+}
+
+/// Haalt alle delen op (elk met eigen controlegetal) en maakt er één bestand van, dat zelf ook moet kloppen.
+async fn download_parts(it: &crate::catalog::Item, dest: &Path, mut on_progress: impl FnMut(u64, u64), mut on_note: impl FnMut(String)) -> Result<(), String> {
+    let part = dest.with_file_name(format!("{}.part", it.file));
+    let total: u64 = it.parts.iter().map(|p| p.size).sum::<u64>().max(1);
+    let list: Vec<_> = it.parts.iter().enumerate().map(|(n, p)| (p.clone(), dest.with_file_name(format!("{}.{n}.cab", it.file)))).collect();
+    let res = async {
+        let mut before = 0;
+        for (p, to) in &list {
+            // sizeBytes telt ook de uitgepakte drivers mee, dus de voortgang naar verhouding
+            fetch(&p.url, &p.sha256, to, true, |d, _| on_progress(((before + d) as f64 / total as f64 * it.size_bytes as f64) as u64, it.size_bytes), &mut on_note).await?;
+            before += p.size;
+        }
+        on_note(format!("{} · checking (SHA-256)", it.name));
+        crate::drivers::pack(&list, &part)?;
+        if !sha256_file(&part).await?.eq_ignore_ascii_case(&it.sha256) { return Err(format!("Verification failed for {}: the file is not what the catalog expects.", it.file)); }
+        let _ = std::fs::remove_file(dest);
+        std::fs::rename(&part, dest).map_err(|e| e.to_string())
+    }.await;
+    // Weggevallen verbinding of gestopt: wat al binnen is, blijft staan voor de volgende poging
+    let keep = res.as_ref().is_err_and(|e| is_net(e));
+    let _ = std::fs::remove_file(&part);
+    if !keep { for (_, f) in &list { for x in [f, &sidecar(f), &f.with_extension("part")] { let _ = std::fs::remove_file(x); } } }
     res
 }
 

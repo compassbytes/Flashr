@@ -78,7 +78,7 @@ The exact versions are in `package-lock.json` and `src-tauri/Cargo.lock`. Each l
 | ring, sha2 and md-5 | Checksums and signatures | Apache-2.0 and ISC (ring), MIT or Apache-2.0 | https://github.com/briansmith/ring, https://github.com/RustCrypto/hashes |
 | age by Jack Grigg | Encrypts the Backup folder when you set a password | MIT or Apache-2.0 | https://github.com/str4d/rage |
 | Serde, serde_json and serde_yaml_ng | Reads the catalog and settings | MIT or Apache-2.0 (serde_yaml_ng: MIT) | https://github.com/serde-rs |
-| zip, flate2, miniz_oxide, bzip2 and lzma-rust2 | Unpacks downloads | MIT, Apache-2.0 or Zlib | https://github.com/zip-rs/zip2, https://github.com/rust-lang/flate2-rs, https://github.com/Frommi/miniz_oxide, https://github.com/trifectatechfoundation/bzip2-rs, https://github.com/hasenbanck/lzma-rust2 |
+| zip, flate2, miniz_oxide, bzip2, cab, lzxd and lzma-rust2 | Unpacks downloads | MIT, Apache-2.0 or Zlib | https://github.com/zip-rs/zip2, https://github.com/rust-lang/flate2-rs, https://github.com/Frommi/miniz_oxide, https://github.com/trifectatechfoundation/bzip2-rs, https://github.com/mdsteele/rust-cab, https://github.com/Lonami/lzxd, https://github.com/hasenbanck/lzma-rust2 |
 | image | Makes the pictures for the boot menu | MIT or Apache-2.0 | https://github.com/image-rs/image |
 | msi by Matthew D. Steele | Reads installers in Flashr-Deployer | MIT | https://github.com/mdsteele/rust-msi |
 | base64, hex, include_dir, libc and windows-sys | Small building blocks | MIT or Apache-2.0 (include_dir: MIT) | https://crates.io |
