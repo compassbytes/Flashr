@@ -1,0 +1,21 @@
+name: Zoek
+on:
+  push:
+    branches: [claude/project-thread-8vtev7]
+    paths: [.github/workflows/zoek.yml]
+permissions:
+  contents: read
+jobs:
+  osd:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          Save-Module OSD -RequiredVersion 26.11.26.1 -Path m -Force
+          $r = (Get-ChildItem m\OSD -Directory)[0].FullName
+          "== steps"; Get-Content "$r\Private\Invoke-OSDCloudCLI.ps1" | Select-String "driver|MSCatalog|Internet|WebConnection" | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }
+          "== catalogs"; Get-ChildItem $r -Recurse -File | Where-Object { $_.Name -match "lenovo.*driver|driver.*lenovo|driverpack" } | ForEach-Object { "$($_.FullName.Substring($r.Length)) $($_.Length)" }
+          "== thinkbook"; Get-ChildItem $r -Recurse -File -Include *.xml, *.json | Select-String "ThinkBook" -List | ForEach-Object { $_.Path.Substring($r.Length) + ": " + (Select-String -Path $_.Path "ThinkBook").Count }
+          "== hosts"; Get-ChildItem $r -Recurse -File -Include *.ps1, *.psm1, *.xml, *.json | Select-String 'https?://[A-Za-z0-9.-]+(:\d+)?' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 45 | ForEach-Object { "$($_.Count) $($_.Name)" }
