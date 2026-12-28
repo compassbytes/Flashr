@@ -17,9 +17,13 @@ $e = if ($f) { (Get-Content $f[0].FullName -Raw | ConvertFrom-Json).OSEdition } 
 # Also on the screen, for the start from a stick
 "OSDCLOUD FOUND $($f.Count) EDITION $e"
 Start-Sleep 60
+# Only has internet when FlashrNet passes it on over the cable
+[Net.ServicePointManager]::SecurityProtocol = "Tls12"
+$net = foreach ($u in "http://www.msftconnecttest.com/connecttest.txt", "https://www.powershellgallery.com/", "https://github.com/") { try { (Invoke-WebRequest $u -Method Head -UseBasicParsing -TimeoutSec 30).StatusCode } catch { "no" } }
+"INTERNET $net"
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
-for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h"); break } catch { Start-Sleep 2 } }
+for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,net=$($net -join ".")"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
 Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
@@ -40,13 +44,15 @@ if (-not (Get-NetAdapter -Name Cable -ErrorAction SilentlyContinue)) {
 }
 New-VM -Name osd -Generation 2 -MemoryStartupBytes 3GB -NoVHD -SwitchName cable | Out-Null
 Set-VMMemory osd -DynamicMemoryEnabled $false; Set-VMFirmware osd -EnableSecureBoot Off -FirstBootDevice (Get-VMNetworkAdapter osd)
+# The test PC of GitHub has a web server of its own on port 80
+Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue; Get-NetTCPConnection -LocalPort 80, 443 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { "still on port $($_.LocalPort): $((Get-Process -Id $_.OwningProcess).Name)" }
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $bad = 0
 function try_iso($vm, $file, $want, $slow) {
   $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
-  $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(@{ name = "PE"; folder = "Own"; path = "$w\$file.iso"; size = 1 }); opts = @{} } | ConvertTo-Json -Compress -Depth 5))
+  $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(@{ name = "PE"; folder = "Own"; path = "$w\$file.iso"; size = 1 }); opts = @{ internet = $true } } | ConvertTo-Json -Compress -Depth 5))
   Start-Sleep 20
   # As if the other PC could not connect the drive by itself: then it goes the other way
   if ($slow) { Invoke-WebRequest "http://10.42.0.1:8099/w/0/nodisc" -TimeoutSec 10 | Out-Null }
@@ -60,7 +66,7 @@ function try_iso($vm, $file, $want, $slow) {
   $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
-try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big"
-try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big" $true
+try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200"
+try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200" $true
 try_iso osd win "setup from [D-Y] CDRom"
 exit $bad

@@ -24,7 +24,7 @@ You can turn off the automatic update check in About Flashr, and check by hand t
 
 ## FlashrNet
 
-The FlashrNet server works on your local network. It shows the network addresses of PCs that start from it, and keeps names and statistics on your computer only.
+The FlashrNet server works on your local network. It shows the network addresses of PCs that start from it, and keeps names and statistics on your computer only. If you turn on "Pass on the internet of this PC" (off by default, only with a PC directly on the cable), the web traffic of that PC goes through your computer. Flashr reads only the name of the site, to connect to it, and shows it in the server log. The content is passed on unread and not kept.
 
 ## What stays on your computer
 

@@ -4,7 +4,7 @@ name: Cable
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/cable.yml, tools/try_net_sb.py, tools/try_cable.ps1, tools/try_osdcloud.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/flashriso.exe]
+    paths: [.github/workflows/cable.yml, tools/try_net_sb.py, tools/try_cable.ps1, tools/try_osdcloud.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs, src-tauri/src/relay.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/flashriso.exe]
 
 concurrency:
   group: cable-${{ github.ref }}
@@ -112,8 +112,9 @@ jobs:
         with:
           name: osdcloud-iso
       - run: |
-          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 ovmf ipxe-qemu imagemagick tesseract-ocr libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 ovmf ipxe-qemu dnsmasq-base imagemagick tesseract-ocr libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
           rustup toolchain install 1.100.1 --profile minimal; rustup default 1.100.1; mkdir -p dist
           (cd src-tauri; cargo build --locked 2>&1 | tail -2); pip install -q --break-system-packages virt-firmware
           python3 boot-engine/test/keys2023.py src-tauri/secureboot/debian/shimx64.efi new.fd; cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd ms.fd
-          bad=0; for v in ms.fd new.fd; do sudo python3 -u tools/try_net_sb.py src-tauri/target/debug/flashr-app own.iso $v "OSDCLOUD FOUND 1" || bad=1; done; exit $bad
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd off.fd
+          bad=0; for r in "" 1; do for v in ms.fd new.fd off.fd; do echo "=== router=$r $v"; sudo TRIES=0 ROUTER=$r python3 -u tools/try_net_sb.py src-tauri/target/debug/flashr-app own.iso $v "O ?SDCLOUD (FOUND|\| \S+) 1" || bad=1; done; done; exit $bad

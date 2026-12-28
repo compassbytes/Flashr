@@ -29,7 +29,7 @@ for i, r in enumerate(rows):
     im.save(out / "icons" / f"r{i}.png")
 
 bg = Image.open(src / "background.png").convert("RGB"); W, H = bg.size; d = ImageDraw.Draw(bg)
-d.text((W * .83, H * .08 + 15), "Secure Boot", font=font("Regular", 18), fill=GREEN, anchor="lm")
+d.text((W * .83, H * .08 + 15), "Flashr", font=font("Regular", 18), fill=GREEN, anchor="lm")
 d.text((W * .28 + 10, H * .87 + 26), "Enter: start    Secure Boot is on: only prepared systems are listed", font=font("Regular", 24), fill=MUTED, anchor="lm")
 bg.save(out / "background.png")
 

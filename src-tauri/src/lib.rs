@@ -24,6 +24,7 @@ mod netserver;
 mod iscsi;
 mod netcard;
 mod netd;
+mod relay;
 mod wim;
 mod wimedit;
 mod udf;

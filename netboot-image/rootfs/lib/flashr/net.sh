@@ -48,8 +48,8 @@ net_up() {
   echo "net: $IF $MODE $IP" >> /run/flashr.log
 }
 start_dnsmasq() { dnsmasq -C /run/dnsmasq.conf --pid-file=/run/dnsmasq.pid >>/run/flashr.log 2>&1; }
-# Haalt een UEFI-pc het bootbestand op maar start iPXE daarna niet, dan staat waarschijnlijk Secure Boot aan:
-# de volgende keer krijgt die pc (MAC) de ondertekende versie. Lukt dat ook niet, dan weer de gewone.
+# Een UEFI-pc krijgt eerst de ondertekende versie: die start met Secure Boot aan en uit. Start iPXE daarna niet,
+# dan krijgt die pc (MAC) de volgende keer de gewone. Lukt dat ook niet, dan weer de ondertekende.
 sb_watch() {
   mkdir -p /run/sbw
   while sleep 3; do
@@ -68,8 +68,8 @@ sb_watch() {
       [ "$t0" != done ] && [ $((now - t0)) -ge 15 ] || continue
       echo "$cnt done" > $f
       case $ip in *:*) mac=$ip ;; *) continue ;; esac
-      if grep -q "^dhcp-mac=set:sb,$mac" /run/dnsmasq.conf; then sed -i "/^dhcp-mac=set:sb,$mac/d" /run/dnsmasq.conf
-      else echo "dhcp-mac=set:sb,$mac" >> /run/dnsmasq.conf; echo "sb: $mac gets the signed version next time" >> /run/flashr.log; fi
+      if grep -q "^dhcp-mac=set:own,$mac" /run/dnsmasq.conf; then sed -i "/^dhcp-mac=set:own,$mac/d" /run/dnsmasq.conf
+      else echo "dhcp-mac=set:own,$mac" >> /run/dnsmasq.conf; echo "sb: $mac gets the unsigned version next time" >> /run/flashr.log; fi
       kill $(cat /run/dnsmasq.pid); sleep 1; start_dnsmasq
     done < /run/sbw.now
   done
@@ -90,14 +90,14 @@ start_services() {
       echo "dhcp-range=$NET,proxy"
       echo 'pxe-service=x86PC,"FlashrNet",undionly.kpxe'
       for a in X86-64_EFI BC_EFI; do
-        echo "pxe-service=tag:!sb,$a,\"FlashrNet\",snponly.efi"
-        echo "pxe-service=tag:sb,$a,\"FlashrNet\",sb/snponly-shim.efi"
+        echo "pxe-service=tag:own,$a,\"FlashrNet\",snponly.efi"
+        echo "pxe-service=tag:!own,$a,\"FlashrNet\",sb/snponly-shim.efi"
       done
     else
       echo "dhcp-range=10.42.0.100,10.42.0.200,255.255.255.0,2h"
       echo "dhcp-no-override" # de ondertekende shim leest de bestandsnaam alleen op de vaste plek, niet in optie 67
       echo "dhcp-option=3"; echo "dhcp-option=6"
-      echo "dhcp-boot=tag:efi64,tag:!sb,snponly.efi"; echo "dhcp-boot=tag:efi64,tag:sb,sb/snponly-shim.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
+      echo "dhcp-boot=tag:efi64,tag:own,snponly.efi"; echo "dhcp-boot=tag:efi64,tag:!own,sb/snponly-shim.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
     fi
   } > /run/dnsmasq.conf
   sed -i "s/@SRV@/$IP/g" /srv/www/menu.ipxe /srv/www/menu-sb.ipxe /srv/www/boot/*.ipxe /srv/www/win/*/flashr.cmd 2>/dev/null

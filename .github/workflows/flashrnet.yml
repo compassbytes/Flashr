@@ -86,7 +86,7 @@ jobs:
         run: |
           sudo apt-get install -qy ipxe-qemu dnsmasq-base imagemagick tesseract-ocr > /dev/null; pip install -q --break-system-packages virt-firmware
           python3 boot-engine/test/keys2023.py src-tauri/secureboot/debian/shimx64.efi new.fd; cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd ms.fd
-          for r in "" 1; do for v in ms.fd new.fd; do sudo ROUTER=$r python3 -u tools/try_net_sb.py out/*.iso /tmp/stick.img $v "Start this PC from its own disk"; done; done
+          for r in "" 1; do for v in ms.fd new.fd; do sudo TRIES=0 ROUTER=$r python3 -u tools/try_net_sb.py out/*.iso /tmp/stick.img $v "Start this PC from its own disk"; done; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flashrnet

@@ -103,7 +103,7 @@ pub fn write(look: &Look, out: &Path, rows: &[(String, String)]) -> Result<(), S
     let (w, h) = (bg.width() as i32, bg.height() as i32);
     let green = label_color(&theme, "@FLASHR_VERSION@").unwrap_or(ink);
     let mute = label_color(&theme, "@VTOY_HOTKEY_TIP@").unwrap_or(ink);
-    small.draw(&mut bg, w * 83 / 100, h * 8 / 100 + 15, "Secure Boot", green);
+    small.draw(&mut bg, w * 83 / 100, h * 8 / 100 + 15, concat!("Flashr ", env!("CARGO_PKG_VERSION")), green);
     plain.draw(&mut bg, w * 28 / 100 + 10, h * 87 / 100 + 26, "Enter: start    Secure Boot is on: only prepared systems are listed", mute);
     let mut o = std::io::Cursor::new(vec![]);
     image::DynamicImage::ImageRgba8(bg).to_rgb8().write_to(&mut o, image::ImageFormat::Png).map_err(|e| e.to_string())?;

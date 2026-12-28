@@ -17,7 +17,7 @@ The workflow `flashrnet.yml` does all of this on GitHub, starts the result in a 
 
 - The start script finds the stick and mounts each ISO read-only.
 - It makes an iPXE menu with a group per folder.
-- A UEFI PC that fetches the boot file but never starts iPXE probably has Secure Boot on. Next time it gets the signed iPXE from the iPXE project (`src-tauri/netboot/sb`), with the text menu.
+- A UEFI PC gets the signed iPXE from the iPXE project (`src-tauri/netboot/sb`) first. With Secure Boot on it shows the text menu, with Secure Boot off it goes on to our own iPXE. A PC that fetches the file but never starts iPXE gets our own iPXE next time.
 - If the network has a router, it only adds the boot information. Without a router it hands out addresses in 10.42.0.x.
 - PCs get the graphical menu (GRUB) in the style of the stick. On UEFI the whole menu travels inside GRUB (`grub/build.sh`), so GRUB never touches the network card. The choice goes back to iPXE through an EFI variable (`cgi-bin/after`). If it fails on a PC, that PC gets a safe screen mode, then the text menu (`cgi-bin/first`).
 - The server screen is drawn by `screen.rs` in the theme of the stick (`ventoy/theme/flashr/netboot/server.png`), with letters from `tools/build_screen_font.py`. Without a usable screen it falls back to plain text.

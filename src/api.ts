@@ -666,7 +666,7 @@ export interface NbSession { id?: string; ip: string; name: string; start: numbe
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
 export interface NbIface { name: string; ip: string; /** Kabel zonder router: Flashr deelt zelf adressen uit. */ direct?: boolean; up?: boolean }
 export interface NbStart { ip: string; iface: string | null; direct: boolean; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
-export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look: string; once: Record<string, string>; approve: boolean; known: string[]; blocked: string[]; locks: string[]; limit: number }
+export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look: string; once: Record<string, string>; approve: boolean; known: string[]; blocked: string[]; locks: string[]; limit: number; internet: boolean }
 export interface NbHealth { free: number | null; portFree: boolean; cache: string; library: number; temp: number }
 export interface NbWin { product: "win10" | "win11"; lang: string }
 

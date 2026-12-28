@@ -20,7 +20,7 @@ const ask = () => new Promise((done) => {
   s.bind(0, ip, () => s.send(Buffer.concat([q, Buffer.from([53, 1, 1, 60, 9]), Buffer.from("PXEClient"), Buffer.from([93, 2, 0, 7, 255])]), 67, ip));
 });
 const r = await ask();
-if (want === "on") check(r && [...r.subarray(16, 19)].join(".") === ip.split(".").slice(0, 3).join(".") && r.subarray(108).toString("latin1").startsWith("snponly.efi"), `address ${r && [...r.subarray(16, 20)].join(".")}`);
+if (want === "on") check(r && [...r.subarray(16, 19)].join(".") === ip.split(".").slice(0, 3).join(".") && r.subarray(108).toString("latin1").startsWith("sb/snponly-shim.efi"), `address ${r && [...r.subarray(16, 20)].join(".")}`);
 else check(!r, "no address handed out");
 p.stdin.write('{"cmd":"stop"}\n');
 await Promise.race([new Promise((d) => p.on("exit", d)), wait(20000)]);

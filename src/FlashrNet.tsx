@@ -206,6 +206,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
         </div>
         <Scene st={st} pcs={pcs} catalog={catalog} direct={!!nic?.direct} open={setPcOpen} />
       </div>
+      {nic?.direct && <div className="card"><Line title={x.inet} sub={x.inetSub}><Switch label={x.inet} on={pr.internet} set={() => set({ internet: !pr.internet })} /></Line></div>}
       <Wait />
       {st?.running ? <>
         <div className="fn-two">

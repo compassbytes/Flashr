@@ -72,6 +72,8 @@ struct Opts {
     #[serde(default)] locks: Vec<usize>,
     /// Hoogste snelheid voor alle pc's samen in MB/s, 0 = geen grens.
     #[serde(default)] limit: u32,
+    /// Zonder router: het internet van deze pc doorgeven aan de pc aan de kabel.
+    #[serde(default)] internet: bool,
     /// Per pc het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
     #[serde(default)] styles: HashMap<String, String>,
     /// Uiterlijk van het grafische menu: "light", "dark" of een skin, zoals op een stick.
@@ -97,8 +99,7 @@ struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64,
     shell: Option<String> }
 struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
 
-/// `plain`: onze eigen, niet ondertekende iPXE startte al eens, dus Secure Boot staat uit.
-struct EfiTry { signed: bool, at: Instant, ok: bool, plain: bool }
+struct EfiTry { signed: bool, at: Instant, ok: bool }
 
 struct Client { n: usize, bytes: u64, last_emit: Instant }
 
@@ -128,6 +129,8 @@ struct Srv {
     /// ISO's die een pc niet zelf als dvd-station kon aankoppelen: die gaan via iPXE.
     slow: Mutex<std::collections::HashSet<usize>>,
     opts: Mutex<Opts>,
+    /// Sites die een pc via deze pc bezocht: elke komt één keer in het logboek.
+    online: Mutex<std::collections::HashSet<String>>,
     /// Pc's die het grafische menu (GRUB) kregen en nog niets kozen; komen ze terug bij het begin, dan faalde het.
     gtry: Mutex<HashMap<String, Instant>>,
     /// Pc's waarop het grafische menu niet werkt: die krijgen het tekstmenu.
@@ -147,7 +150,8 @@ struct Srv {
     bootfile: Mutex<HashMap<String, (Instant, bool)>>,
     /// Per MAC: welk UEFI-bootbestand we het laatst aanboden, wanneer, en of iPXE daarna echt startte.
     efi_try: Mutex<HashMap<String, EfiTry>>,
-    last_efi: Mutex<Option<Instant>>,
+    /// Wanneer een pc (MAC-adres, leeg als dat onbekend is) voor het laatst een UEFI-bestand ophaalde.
+    last_efi: Mutex<HashMap<String, Instant>>,
     /// Pc's (IP) die met de ondertekende iPXE draaien (Secure Boot aan).
     sb: Mutex<std::collections::HashSet<String>>,
     last_tftp: Mutex<Option<Instant>>,
@@ -194,7 +198,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), last_efi: Mutex::new(None), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
@@ -335,6 +339,7 @@ fn start(s: &Arc<Srv>) -> Result<(), String> {
     let ip: Ipv4Addr = s.cfg.ip.parse().map_err(|_| "Invalid network address".to_string())?;
     // HTTP eerst: als de poort bezet is, is dat de meest voorkomende fout
     let http = TcpListener::bind(("0.0.0.0", s.cfg.port)).map_err(|e| format!("Port {} is already in use ({e}). Pick another port.", s.cfg.port))?;
+    if s.cfg.direct { share_internet(s, ip); }
     if s.cfg.direct && cfg!(windows) {
         // Windows geeft een kaart pas een adres als de kabel erin zit: elke lus luistert zodra het kan
         #[cfg(windows)]
@@ -366,6 +371,59 @@ fn serve_http(s: &Arc<Srv>, http: TcpListener) {
     std::thread::spawn(move || {
         for c in http.incoming().flatten() { let s = s.clone(); std::thread::spawn(move || { let _ = http_conn(&s, c); }); }
     });
+}
+
+/// Internet doorgeven (zie relay.rs): naamvragen beantwoorden en webverkeer doorsturen, zolang de schakelaar aan staat.
+fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
+    let on = |s: &Srv| s.opts.lock().unwrap().internet;
+    // Wachten tot het aan staat en de kaart een adres heeft; daarna blijft het luisteren
+    fn open<T>(s: &Srv, port: u16, on: impl Fn(&Srv) -> bool, f: impl Fn() -> std::io::Result<T>) -> Option<T> {
+        let mut told = false;
+        while !s.stopped() {
+            if on(s) { match f() {
+                Ok(k) => return Some(k),
+                Err(e) if e.kind() != std::io::ErrorKind::AddrNotAvailable && !told => { told = true; s.log(format!("Port {port} is in use by another program ({e}), so {} cannot be passed on.", match port { 80 => "http sites", 443 => "https sites", _ => "the internet of this PC" })); }
+                Err(_) => {}
+            } }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        None
+    }
+    let s2 = s.clone();
+    std::thread::spawn(move || {
+        let mut link = 0;
+        let mut k: Option<UdpSocket> = None;
+        let mut b = [0u8; 1500];
+        while !s2.stopped() {
+            // Op Windows is het adres even weg als de kabel eruit gaat
+            let now = s2.link_no.load(std::sync::atomic::Ordering::Relaxed);
+            if k.is_none() || now != link { link = now; drop(k.take()); k = open(&s2, 53, on, || UdpSocket::bind((ip, 53))); if let Some(k) = &k { let _ = k.set_read_timeout(Some(Duration::from_secs(1))); } }
+            let Some(sock) = &k else { return };
+            let Ok((n, from)) = sock.recv_from(&mut b) else { continue };
+            if !on(&s2) || is_blocked(&s2, &from.ip().to_string()) { continue; }
+            // Een naam opzoeken kan even duren: niet op elkaar laten wachten
+            let (q, Ok(sock)) = (b[..n].to_vec(), sock.try_clone()) else { continue };
+            std::thread::spawn(move || if let Some(r) = crate::relay::dns(&q, ip, crate::relay::lookup) { let _ = sock.send_to(&r, from); });
+        }
+    });
+    for port in [80, 443] {
+        if port == s.cfg.port { continue; }
+        let s = s.clone();
+        std::thread::spawn(move || {
+            let Some(l) = open(&s, port, on, || TcpListener::bind((ip, port))) else { return };
+            for c in l.incoming() {
+                if s.stopped() { return; }
+                let Ok(c) = c else { std::thread::sleep(Duration::from_millis(200)); continue };
+                let peer = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+                if !on(&s) || is_blocked(&s, &peer) || must_wait(&s, &peer) { continue; }
+                let s = s.clone();
+                std::thread::spawn(move || {
+                    let first = |h: &str| if s.online.lock().unwrap().insert(format!("{peer} {h}")) { s.log(format!("{peer} uses the internet of this PC: {h}")); };
+                    crate::relay::pass(c, port, ip, first, |n| { slow_down(&s, n); on(&s) && !s.stopped() && !is_blocked(&s, &peer) });
+                });
+            }
+        });
+    }
 }
 
 /// Luisteren zodra de kaart een adres heeft (Windows, kabel er misschien nog niet in).
@@ -447,7 +505,7 @@ fn lease(l: &mut Vec<(String, u8)>, mac: &str) -> u8 {
 }
 
 /// Antwoord als gewone DHCP-server: adres, en voor een pc die van het netwerk start ook het bootbestand. None = niet voor ons.
-fn direct_reply(p: &[u8], opts: &HashMap<u8, Vec<u8>>, ip: Ipv4Addr, give: Ipv4Addr, file: Option<&str>) -> Option<Vec<u8>> {
+fn direct_reply(p: &[u8], opts: &HashMap<u8, Vec<u8>>, ip: Ipv4Addr, give: Ipv4Addr, file: Option<&str>, internet: bool) -> Option<Vec<u8>> {
     let mtype = opts.get(&53)?.first().copied()?;
     let kind = match mtype {
         1 => 2,
@@ -469,6 +527,7 @@ fn direct_reply(p: &[u8], opts: &HashMap<u8, Vec<u8>>, ip: Ipv4Addr, give: Ipv4A
         r[16..20].copy_from_slice(&give.octets());
         r.extend_from_slice(&[51, 4]); r.extend_from_slice(&7200u32.to_be_bytes());
         r.extend_from_slice(&[1, 4, 255, 255, 255, 0]);
+        if internet { for o in [3, 6] { r.extend_from_slice(&[o, 4]); r.extend_from_slice(&ip.octets()); } }
         if let Some(f) = file {
             r[20..24].copy_from_slice(&ip.octets());
             r[108..108 + f.len()].copy_from_slice(f.as_bytes());
@@ -519,7 +578,7 @@ fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
             else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
         // Het systeem dat via het netwerk start (Linux, Windows Setup) vraagt zelf nog eens om een adres
         if let (Some(g), false) = (give, pxe) {
-            if let Some(r) = direct_reply(p, &opts, ip, g, None) { let _ = sock.send_to(&r, to); }
+            if let Some(r) = direct_reply(p, &opts, ip, g, None, s.opts.lock().unwrap().internet) { let _ = sock.send_to(&r, to); }
             continue;
         }
         let arch = opts.get(&93).filter(|v| v.len() >= 2).map(|v| u16::from_be_bytes([v[0], v[1]])).unwrap_or(0);
@@ -539,7 +598,7 @@ fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
         }
         if !is4011 { s.offered.lock().unwrap().entry(mac.clone()).or_insert_with(Instant::now); }
         if let (Some(g), false) = (give, is4011) {
-            if let Some(r) = direct_reply(p, &opts, ip, g, Some(file)) { let _ = sock.send_to(&r, to); }
+            if let Some(r) = direct_reply(p, &opts, ip, g, Some(file), s.opts.lock().unwrap().internet) { let _ = sock.send_to(&r, to); }
             continue;
         }
         let mut r = vec![0u8; 240];
@@ -561,17 +620,18 @@ fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
     }
 }
 
-/// Bootbestand voor een UEFI-pc. Haalde hij de vorige keer een bestand op zonder dat iPXE daarna startte,
-/// dan staat waarschijnlijk Secure Boot aan: volgende keer de ondertekende versie (en omgekeerd).
+/// Bootbestand voor een UEFI-pc: eerst de ondertekende versie, die start met Secure Boot aan en uit (uit: dan gaat hij zelf
+/// door naar onze eigen iPXE). Haalde een pc de vorige keer een bestand op zonder dat iPXE daarna startte, dan krijgt hij
+/// het andere bestand.
 fn efi_file(s: &Srv, mac: &str, ipxe: bool, discover: bool) -> &'static str {
     let mut m = s.efi_try.lock().unwrap();
-    let t = m.entry(mac.to_string()).or_insert(EfiTry { signed: false, at: Instant::now(), ok: true, plain: false });
-    if ipxe { t.ok = true; if !t.signed { t.plain = true; } }
+    let t = m.entry(mac.to_string()).or_insert(EfiTry { signed: true, at: Instant::now(), ok: true });
+    if ipxe { t.ok = true; }
     else if discover {
-        let fetched = s.last_efi.lock().unwrap().map(|l| l > t.at).unwrap_or(false);
-        if !t.ok && fetched && !t.plain {
+        let fetched = { let l = s.last_efi.lock().unwrap(); [mac, ""].iter().any(|k| l.get(*k).is_some_and(|l| *l > t.at)) };
+        if !t.ok && fetched {
             t.signed = !t.signed;
-            if t.signed { s.log(format!("PC {mac} did not start the boot file last time. Secure Boot is probably on: it now gets the signed version.")); }
+            s.log(format!("PC {mac} did not start the boot file last time. It now gets the {} one.", if t.signed { "signed" } else { "unsigned" }));
         }
         if t.ok || fetched { t.at = Instant::now(); }
         t.ok = false;
@@ -669,7 +729,7 @@ fn tftp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr) {
             let fip = from.ip().to_string();
             *s2.last_tftp.lock().unwrap() = Some(Instant::now());
             if name.contains("flashr.ipxe") || name.contains("flashr-sb.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); menu_loaded(&mut s2.bootfile.lock().unwrap(), &fip); }
-            else if name.ends_with(".efi") || name.ends_with(".kpxe") { if name.ends_with(".efi") { *s2.last_efi.lock().unwrap() = Some(Instant::now()); } s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
+            else if name.ends_with(".efi") || name.ends_with(".kpxe") { if name.ends_with(".efi") { let id = mac_of(&s2, &fip).unwrap_or_default(); s2.last_efi.lock().unwrap().insert(id, Instant::now()); } s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
             let mut ab = [0u8; 64];
             if want_blk || want_tsize {
                 let mut o = vec![0, 6];
@@ -1081,7 +1141,7 @@ fn firewall(s: &Srv, on: bool) {
     {
         let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
         let ufw = |a: &[&str]| std::process::Command::new("ufw").args(a).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())).unwrap_or((false, String::new()));
-        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.push("68/udp".into()); } p };
+        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.extend(["68/udp", "53/udp", "80/tcp", "443/tcp"].map(String::from)); } p };
         if !fw(&["--state"]) {
             // Ubuntu/Mint: ufw in plaats van firewalld
             if ufw(&["status"]).1.contains("Status: active") {
@@ -1093,7 +1153,7 @@ fn firewall(s: &Srv, on: bool) {
         }
         let flag = if on { "--add-port" } else { "--remove-port" };
         let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
-        if s.cfg.direct { ports.push("68/udp".into()); } // antwoord van een router, om te zien of die er is
+        if s.cfg.direct { ports.extend(["68/udp", "53/udp", "80/tcp", "443/tcp"].map(String::from)); } // 53, 80 en 443: internet doorgeven. 68: antwoord van een router, om te zien of die er is
         for p in &ports { fw(&[&format!("{flag}={p}")]); }
         if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
     }
@@ -1191,7 +1251,7 @@ fn diag_watch(s: Arc<Srv>) {
         let mut stuck = vec![];
         s.bootfile.lock().unwrap().retain(|ip, (t, efi)| { if t.elapsed() < Duration::from_secs(30) { return true; } stuck.push((ip.clone(), *efi)); false });
         for (ip, efi) in stuck {
-            if efi { s.log(format!("{ip} downloaded the boot file but did not start it. Secure Boot is probably on. Start it from the network once more: it then gets the signed version. Still nothing? Turn Secure Boot off in the BIOS of that PC.")); }
+            if efi { s.log(format!("{ip} downloaded the boot file but did not start it. Start it from the network once more: it then gets the other boot file. Still nothing with Secure Boot on? In the BIOS of that PC, allow the Microsoft 3rd party UEFI CA, or turn Secure Boot off.")); }
             else { s.log(format!("{ip} downloaded the boot file but did not start it. Try Legacy/CSM boot off and UEFI on, or update the BIOS of that PC.")); }
         }
     }
@@ -2075,15 +2135,15 @@ mod tests {
         let me = Ipv4Addr::new(10, 42, 0, 1); let give = Ipv4Addr::new(10, 42, 0, 100);
         let mut p = vec![0u8; 240]; p[0] = 1; p[1] = 1; p[2] = 6; p[28] = 7;
         let o = |v: &[(u8, &[u8])]| v.iter().map(|(k, x)| (*k, x.to_vec())).collect::<HashMap<u8, Vec<u8>>>();
-        let r = direct_reply(&p, &o(&[(53, &[1])]), me, give, Some("snponly.efi")).unwrap();
+        let r = direct_reply(&p, &o(&[(53, &[1])]), me, give, Some("snponly.efi"), false).unwrap();
         let a = dhcp_opts(&r[240..]);
         assert_eq!((r[16..20].to_vec(), r[20..24].to_vec(), &a[&53][..], &a[&1][..]), (give.octets().to_vec(), me.octets().to_vec(), &[2u8][..], &[255u8, 255, 255, 0][..]));
         assert!(r[108..].starts_with(b"snponly.efi\0"));
         // Kiest hij een andere server, dan zwijgen; vraagt hij een ander adres, dan weigeren
-        assert!(direct_reply(&p, &o(&[(53, &[3]), (54, &[1, 2, 3, 4])]), me, give, None).is_none());
+        assert!(direct_reply(&p, &o(&[(53, &[3]), (54, &[1, 2, 3, 4])]), me, give, None, false).is_none());
         let kind = |r: Vec<u8>| dhcp_opts(&r[240..])[&53][0];
-        assert_eq!(kind(direct_reply(&p, &o(&[(53, &[3]), (50, &[192, 168, 1, 9])]), me, give, None).unwrap()), 6);
-        assert_eq!(kind(direct_reply(&p, &o(&[(53, &[3]), (50, &give.octets())]), me, give, None).unwrap()), 5);
+        assert_eq!(kind(direct_reply(&p, &o(&[(53, &[3]), (50, &[192, 168, 1, 9])]), me, give, None, false).unwrap()), 6);
+        assert_eq!(kind(direct_reply(&p, &o(&[(53, &[3]), (50, &give.octets())]), me, give, None, false).unwrap()), 5);
         let mut l = vec![];
         for i in 0..150 { lease(&mut l, &i.to_string()); }
         assert_eq!(l.len(), 101);

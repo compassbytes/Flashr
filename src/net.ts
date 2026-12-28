@@ -6,11 +6,11 @@ type PerPc = Record<string, string>;
 /** Per pc: op MAC-adres, of op IP-adres als dat onbekend is (en in instellingen van voor 0.2.24). */
 export type NbPrefs = { nic: string; port: number; whole: boolean; hidden: string[]; def: string | null; timeout: number; macs: string; fw: boolean; disk: string | null; notify: api.NbNotify; win: api.NbWin[];
   favs: string[]; pin: string; banner: string; paused: boolean; autos: PerPc; styles: PerPc; look: string; stopAfter: number; winSet?: boolean;
-  names: PerPc; approve: boolean; known: string[]; blocked: string[]; once: PerPc; groups: string[]; groupOf: PerPc; groupDef: PerPc; limit: number; locks: string[]; autoStart: boolean;
+  names: PerPc; approve: boolean; known: string[]; blocked: string[]; once: PerPc; groups: string[]; groupOf: PerPc; groupDef: PerPc; limit: number; internet: boolean; locks: string[]; autoStart: boolean;
   hours: { on: boolean; days: number[]; from: string; to: string } };
 export const NB_DEF: NbPrefs = { nic: "", port: 8080, whole: true, hidden: [], def: null, timeout: 10, macs: "", fw: true, disk: null, notify: { boot: true, dl: true, stuck: true }, win: [],
   favs: [], pin: "", banner: "", paused: false, autos: {}, styles: {}, look: "light", stopAfter: 0,
-  names: api.demoNames, approve: api.isDemo, known: [], blocked: [], once: {}, groups: [...new Set(Object.values(api.demoGroups))], groupOf: api.demoGroups, groupDef: {}, limit: 0, locks: [], autoStart: false,
+  names: api.demoNames, approve: api.isDemo, known: [], blocked: [], once: {}, groups: [...new Set(Object.values(api.demoGroups))], groupOf: api.demoGroups, groupDef: {}, limit: 0, internet: false, locks: [], autoStart: false,
   hours: { on: false, days: [0, 1, 2, 3, 4], from: "08:00", to: "17:00" } };
 const WIN_LANG: PerPc = { nl: "Dutch", de: "German", fr: "French", es: "Spanish", it: "Italian", en: "English International" };
 const saved = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
@@ -49,7 +49,7 @@ export const autosOf = (p: NbPrefs) => {
   return { ...o, ...p.autos };
 };
 export const menuOf = (p: NbPrefs): api.NbMenu => ({ favs: p.favs, pin: p.pin, banner: p.banner, paused: p.paused || closed(p.hours), autos: autosOf(p), styles: p.styles, look: p.look,
-  once: p.once, approve: p.approve, known: [...new Set([...p.known, ...Object.keys(p.names)])], blocked: p.blocked, locks: p.locks, limit: p.limit });
+  once: p.once, approve: p.approve, known: [...new Set([...p.known, ...Object.keys(p.names)])], blocked: p.blocked, locks: p.locks, limit: p.limit, internet: p.internet });
 
 export const offlineMode = () => { try { return localStorage.getItem("flashr-offline") === "1"; } catch { return false; } };
 export const NO_CARD = "no-card";
