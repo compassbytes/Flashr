@@ -1346,14 +1346,14 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
             if lh == "connection: close" { close = true; }
         }
         let raw = url.split('?').next().unwrap_or("/");
-        // Hier kan een schuine streep in de tekst zelf staan: pas na het knippen omzetten
-        let path = if raw.starts_with("/hw/") { raw.to_string() } else { pct_decode(raw) };
+        // Geen bestanden maar tekst, met tekens die in een pad niet mogen: pas bij het lezen omzetten
+        let path = if raw.starts_with("/hw/") || raw.starts_with("/say/") { raw.to_string() } else { pct_decode(raw) };
         let head = method == "HEAD";
         if !safe_rel(&path) { not_found(&mut c)?; return Ok(()); }
         let p = path.trim_start_matches('/');
         // Nog niet toegelaten: alleen het wachtscherm
         if let Some(x) = p.strip_prefix("hold/") { send_bytes(&mut c, "text/plain", hold_script(s, &peer, x == "0").as_bytes(), head)?; }
-        else if p != "bg.png" && must_wait(s, &peer) { not_found(&mut c)?; }
+        else if p != "bg.png" && !p.starts_with("hw/") && must_wait(s, &peer) { not_found(&mut c)?; }
         else { serve(s, &mut c, &peer, &path, range, head)?; }
         if close { return Ok(()); }
     }
@@ -1401,7 +1401,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     }
     // Wat het driverscript op een andere pc deed
     if let Some(x) = p.strip_prefix("say/") {
-        let t: String = x.chars().filter(|c| !c.is_control()).take(240).collect();
+        let t: String = pct_decode(x).chars().filter(|c| !c.is_control()).take(240).collect();
         if !head { s.log_once(format!("{peer} said {t}"), || format!("{peer}: {t}")); }
         return send_bytes(c, "text/plain", b"ok\n", head);
     }
@@ -1762,7 +1762,7 @@ fn first_script(s: &Srv, peer: &str) -> String {
     let t = first_step(s, peer);
     // Eén keer per pc: merk, model en serienummer uit de BIOS. Lenovo zet de gewone naam bij "version".
     if s.hw.lock().unwrap().contains(&who(s, peer)) { return t; }
-    let ask = format!("#!ipxe\nimgfetch --name hw http://{}/hw/m:${{manufacturer:uristring}}/p:${{product:uristring}}/v:${{smbios/1.6.0:uristring}}/s:${{serial:uristring}} ||\nimgfree hw ||\n", s.srv());
+    let ask = format!("#!ipxe\nimgfetch --name hw http://{}/hw/m=${{manufacturer:uristring}}/p=${{product:uristring}}/v=${{smbios/1.6.0:uristring}}/s=${{serial:uristring}} ||\nimgfree hw ||\n", s.srv());
     t.replacen("#!ipxe\n", &ask, 1)
 }
 
@@ -1774,11 +1774,11 @@ fn hardware(p: &str) -> (String, String, String) {
         let l = v.to_ascii_lowercase();
         if ["to be filled", "o.e.m", "default string", "system product", "system manufacturer", "system version", "system serial", "not specified", "not applicable", "invalid"].iter().any(|b| l.contains(b)) || l == "none" || l == "n/a" || l.chars().all(|c| "0-. ".contains(c)) { String::new() } else { v }
     };
-    let (mut maker, product, version) = (get("m:"), get("p:"), get("v:"));
+    let (mut maker, product, version) = (get("m="), get("p="), get("v="));
     for (a, b) in [("lenovo", "Lenovo"), ("hewlett", "HP"), ("hp", "HP"), ("dell", "Dell"), ("asus", "ASUS"), ("acer", "Acer"), ("micro-star", "MSI"), ("microsoft", "Microsoft"), ("gigabyte", "Gigabyte")] { if maker.to_ascii_lowercase().starts_with(a) { maker = b.into(); break; } }
     let model = if maker == "Lenovo" && version.len() > 3 { version } else { product };
     let model = if !maker.is_empty() && model.to_lowercase().starts_with(&format!("{} ", maker.to_lowercase())) { model[maker.len() + 1..].to_string() } else { model };
-    (maker, model, get("s:"))
+    (maker, model, get("s="))
 }
 
 fn first_step(s: &Srv, peer: &str) -> String {
@@ -2235,11 +2235,12 @@ mod tests {
     #[test]
     fn reads_what_a_pc_says_about_itself() {
         let h = |p: &str| { let (a, b, c) = hardware(p); format!("{a}|{b}|{c}") };
-        assert_eq!(h("m:LENOVO/p:21XX0000MH/v:ThinkBook%2014%20G7/s:AB%2F12"), "Lenovo|ThinkBook 14 G7|AB/12");
-        assert_eq!(h("m:Dell%20Inc./p:Latitude%205450/v:/s:X1"), "Dell|Latitude 5450|X1");
-        assert_eq!(h("m:HP/p:HP%20EliteBook%20840/v:SBKPF/s:"), "HP|EliteBook 840|");
-        assert_eq!(h("m:ASUS/p:System%20Product%20Name/v:System%20Version/s:Default%20string"), "ASUS||");
+        assert_eq!(h("m=LENOVO/p=21XX0000MH/v=ThinkBook%2014%20G7/s=AB%2F12"), "Lenovo|ThinkBook 14 G7|AB/12");
+        assert_eq!(h("m=Dell%20Inc./p=Latitude%205450/v=/s=X1"), "Dell|Latitude 5450|X1");
+        assert_eq!(h("m=HP/p=HP%20EliteBook%20840/v=SBKPF/s="), "HP|EliteBook 840|");
+        assert_eq!(h("m=ASUS/p=System%20Product%20Name/v=System%20Version/s=Default%20string"), "ASUS||");
         assert_eq!(h("nonsense"), "||");
+        assert!(safe_rel("/hw/m=Dell%20Inc./p=Latitude%205450/v=/s=X1"));
     }
 
     #[test]

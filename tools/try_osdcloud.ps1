@@ -21,6 +21,7 @@ Start-Sleep 60
 [Net.ServicePointManager]::SecurityProtocol = "Tls12"
 $net = foreach ($u in "http://www.msftconnecttest.com/connecttest.txt", "https://www.powershellgallery.com/", "https://github.com/") { try { (Invoke-WebRequest $u -Method Head -UseBasicParsing -TimeoutSec 30).StatusCode } catch { "no" } }
 "INTERNET $net"
+try { [void](Invoke-WebRequest "http://10.42.0.1:8099/say/$([uri]::EscapeDataString("driver installed for PCI\VEN_1&DEV_2: Test"))" -UseBasicParsing -TimeoutSec 10) } catch { }
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
 for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,net=$($net -join "."),drivers=$(Test-Path X:\OSDCloud\Config\Scripts\Shutdown\flashr-drivers.ps1)"); break } catch { Start-Sleep 2 } }
@@ -72,6 +73,7 @@ function try_iso($vm, $file, $want, $slow) {
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
   $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
   if ($all.Result -notmatch '"ev":"hw"[^\n]*Virtual Machine') { "FAIL $vm ${file}: did not tell its model"; $script:bad = 1 }
+  if ($file -eq "pe" -and $all.Result -notmatch "driver installed for PCI.{1,3}VEN_1&DEV_2: Test") { "FAIL $vm ${file}: message about drivers is not in the log"; $script:bad = 1 }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
 try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200,drivers=True"
