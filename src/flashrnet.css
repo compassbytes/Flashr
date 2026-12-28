@@ -73,3 +73,4 @@
 .nb-page.fn-page { gap: 16px; } .fn-page .fn-whole { padding: 8px 24px; } .fn-page .fn-menu { padding: 22px 24px 26px; } .fn-page .fn-menu .panel-head { align-items: center; }
 .fn-menu .nb-tabs { margin: 20px 0; } .fn-menu .nb-tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; } .fn-menu .nb-tile { padding: 13px 16px; gap: 13px; }
 .fn-menu .nb-tile .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fn-hw { display: block; user-select: text; }

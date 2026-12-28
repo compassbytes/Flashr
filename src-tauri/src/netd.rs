@@ -130,6 +130,8 @@ struct Srv {
     /// ISO's die een pc niet zelf als dvd-station kon aankoppelen: die gaan via iPXE.
     slow: Mutex<std::collections::HashSet<usize>>,
     opts: Mutex<Opts>,
+    /// Pc's die hun merk en model al doorgaven.
+    hw: Mutex<std::collections::HashSet<String>>,
     /// Sites die een pc via deze pc bezocht: elke komt één keer in het logboek.
     online: Mutex<std::collections::HashSet<String>>,
     /// Pc's die het grafische menu (GRUB) kregen en nog niets kozen; komen ze terug bij het begin, dan faalde het.
@@ -201,7 +203,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
+        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
@@ -895,9 +897,13 @@ fn pe_shell(boot: &Boot, idx: Option<&IsoIdx>, iso: &str) -> Option<(String, boo
     Some((crate::wim::shell_with(own.as_deref(), "flashr.cmd"), crate::wim::old32(&mut w)))
 }
 
+/// OSDCloud voert na het plaatsen van Windows alle scripts in Config\\Scripts\\Shutdown uit. Daar komt het script bij dat drivers ophaalt.
+const OSD: &str = "set OSD=\nif defined ISO if exist %ISO%\\OSDCloud set OSD=1\nif exist \"%ProgramFiles%\\WindowsPowerShell\\Modules\\OSD*\" set OSD=1\nif defined OSD md %SystemDrive%\\OSDCloud\\Config\\Scripts\\Shutdown >nul 2>&1\nif defined OSD copy /y %SystemRoot%\\System32\\flashr.ps1 %SystemDrive%\\OSDCloud\\Config\\Scripts\\Shutdown\\flashr-drivers.ps1 >nul\n";
+static DRIVERS: &str = include_str!("../netboot/drivers.ps1");
+
 /// In WinPE: de hele ISO als dvd-station aankoppelen, dat blijft zo tot de pc herstart. Lukt dat niet, dan tenminste de map OSDCloud op X: zetten.
 fn pe_cmd(s: &Srv, n: usize, zip: bool) -> String {
-    let mut o = format!("@echo off\ntitle Flashr\necho Flashr: connecting the ISO as a drive...\n{}if defined ISO echo Flashr: the ISO is drive %ISO%\n", crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string()));
+    let mut o = format!("@echo off\ntitle Flashr\necho Flashr: connecting the ISO as a drive...\n{}if defined ISO echo Flashr: the ISO is drive %ISO%\n{OSD}", crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string()));
     if zip { o += "if defined ISO exit /b\necho Flashr: copying the OSDCloud folder...\npowershell -NoProfile -ExecutionPolicy Bypass -Command \"Add-Type -A System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::OpenRead($env:SystemRoot + '\\System32\\flashr.zip'); foreach ($e in $z.Entries) { $f = Join-Path ($env:SystemDrive + '\\') $e.FullName; if (-not (Test-Path -LiteralPath $f)) { [void](New-Item -Force -ItemType Directory (Split-Path $f)); [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $f) } }\"\n"; }
     o.replace('\n', "\r\n")
 }
@@ -1339,7 +1345,9 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
             }
             if lh == "connection: close" { close = true; }
         }
-        let path = pct_decode(url.split('?').next().unwrap_or("/"));
+        let raw = url.split('?').next().unwrap_or("/");
+        // Hier kan een schuine streep in de tekst zelf staan: pas na het knippen omzetten
+        let path = if raw.starts_with("/hw/") { raw.to_string() } else { pct_decode(raw) };
         let head = method == "HEAD";
         if !safe_rel(&path) { not_found(&mut c)?; return Ok(()); }
         let p = path.trim_start_matches('/');
@@ -1381,6 +1389,22 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "menu.ipxe" { return send_bytes(c, "text/plain", menu(s, &peer).as_bytes(), head); }
     if p == "bg.png" { return send_bytes(c, "image/png", &text_background(s), head); }
     if p == "wimboot" { return send_bytes(c, "application/octet-stream", WIMBOOT, head); }
+    if let Some(x) = p.strip_prefix("hw/") {
+        let id = who(s, peer);
+        if !head && s.hw.lock().unwrap().insert(id.clone()) {
+            let (maker, model, serial) = hardware(x);
+            // Het logboek wordt gedeeld om problemen op te lossen: daar komt het serienummer niet in
+            if !(maker.is_empty() && model.is_empty()) { s.log(format!("{peer} is a {}", format!("{maker} {model}").trim())); }
+            s.ev(serde_json::json!({"ev":"hw","id":id,"maker":maker,"model":model,"serial":serial}));
+        }
+        return send_bytes(c, "text/plain", b"ok\n", head);
+    }
+    // Wat het driverscript op een andere pc deed
+    if let Some(x) = p.strip_prefix("say/") {
+        let t: String = x.chars().filter(|c| !c.is_control()).take(240).collect();
+        if !head { s.log_once(format!("{peer} said {t}"), || format!("{peer}: {t}")); }
+        return send_bytes(c, "text/plain", b"ok\n", head);
+    }
     if p == "after.ipxe" { return send_bytes(c, "text/plain", after_script(s, peer, None).as_bytes(), head); }
     if let Some(x) = p.strip_prefix("after/") { return send_bytes(c, "text/plain", after_script(s, peer, Some(x)).as_bytes(), head); }
     if p == "pick/local" { s.picks.lock().unwrap().insert(peer.to_string(), (usize::MAX, Instant::now())); return send_bytes(c, "text/plain", b"Starting from disk...\n", head); }
@@ -1433,6 +1457,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             return match (f, zip) {
                 ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
                 ("flashr.cmd", z) => send_bytes(c, "text/plain", pe_cmd(s, n, z.is_some()).as_bytes(), head),
+                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@SRV@", &s.srv()).as_bytes(), head),
                 ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
             };
@@ -1691,7 +1716,7 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
                     o + RESET + "boot || goto failed\n" + &fail
                 }
-                Boot::WinPe { wim, bcd, sdi, .. } => { let files: &[&str] = match (&r.shell, &r.extra) { (None, _) => &[], (_, None) => &["winpeshl.ini", "flashr.cmd", "flashriso.exe"], _ => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.zip"] };
+                Boot::WinPe { wim, bcd, sdi, .. } => { let files: &[&str] = match (&r.shell, &r.extra) { (None, _) => &[], (_, None) => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.ps1"], _ => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.ps1", "flashr.zip"] };
                     let more: String = files.iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} {f} || goto failed\n")).collect();
                     format!("#!ipxe\n{clean_up}echo Starting {name}...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{more}\
 initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}") }
@@ -1734,6 +1759,29 @@ fn drop_log(s: &Srv, m: String) {
 /// anders het grafische menu laden (lukt dat niet: het tekstmenu).
 /// --autofree: anders blijft GRUB als los bestand in iPXE staan en plakt die het voor de initrd (kernel panic).
 fn first_script(s: &Srv, peer: &str) -> String {
+    let t = first_step(s, peer);
+    // Eén keer per pc: merk, model en serienummer uit de BIOS. Lenovo zet de gewone naam bij "version".
+    if s.hw.lock().unwrap().contains(&who(s, peer)) { return t; }
+    let ask = format!("#!ipxe\nimgfetch --name hw http://{}/hw/m:${{manufacturer:uristring}}/p:${{product:uristring}}/v:${{smbios/1.6.0:uristring}}/s:${{serial:uristring}} ||\nimgfree hw ||\n", s.srv());
+    t.replacen("#!ipxe\n", &ask, 1)
+}
+
+/// Wat een pc over zichzelf vertelt: (merk, model, serienummer). Plaatshouders die fabrikanten laten staan tellen niet.
+fn hardware(p: &str) -> (String, String, String) {
+    let get = |k: &str| {
+        let v = p.split('/').find_map(|x| x.strip_prefix(k)).unwrap_or("");
+        let v = pct_decode(v).chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().to_string();
+        let l = v.to_ascii_lowercase();
+        if ["to be filled", "o.e.m", "default string", "system product", "system manufacturer", "system version", "system serial", "not specified", "not applicable", "invalid"].iter().any(|b| l.contains(b)) || l == "none" || l == "n/a" || l.chars().all(|c| "0-. ".contains(c)) { String::new() } else { v }
+    };
+    let (mut maker, product, version) = (get("m:"), get("p:"), get("v:"));
+    for (a, b) in [("lenovo", "Lenovo"), ("hewlett", "HP"), ("hp", "HP"), ("dell", "Dell"), ("asus", "ASUS"), ("acer", "Acer"), ("micro-star", "MSI"), ("microsoft", "Microsoft"), ("gigabyte", "Gigabyte")] { if maker.to_ascii_lowercase().starts_with(a) { maker = b.into(); break; } }
+    let model = if maker == "Lenovo" && version.len() > 3 { version } else { product };
+    let model = if !maker.is_empty() && model.to_lowercase().starts_with(&format!("{} ", maker.to_lowercase())) { model[maker.len() + 1..].to_string() } else { model };
+    (maker, model, get("s:"))
+}
+
+fn first_step(s: &Srv, peer: &str) -> String {
     let srv = s.srv();
     if is_blocked(s, peer) { return BLOCKED.into(); }
     if must_wait(s, peer) && !s.opts.lock().unwrap().paused { return format!("#!ipxe\nchain --replace http://{srv}/hold/0 || exit 1\n"); }
@@ -2184,6 +2232,16 @@ mod tests {
         assert_eq!(l.len(), 101);
         assert_eq!(lease(&mut l, "149"), lease(&mut l, "149"));
     }
+    #[test]
+    fn reads_what_a_pc_says_about_itself() {
+        let h = |p: &str| { let (a, b, c) = hardware(p); format!("{a}|{b}|{c}") };
+        assert_eq!(h("m:LENOVO/p:21XX0000MH/v:ThinkBook%2014%20G7/s:AB%2F12"), "Lenovo|ThinkBook 14 G7|AB/12");
+        assert_eq!(h("m:Dell%20Inc./p:Latitude%205450/v:/s:X1"), "Dell|Latitude 5450|X1");
+        assert_eq!(h("m:HP/p:HP%20EliteBook%20840/v:SBKPF/s:"), "HP|EliteBook 840|");
+        assert_eq!(h("m:ASUS/p:System%20Product%20Name/v:System%20Version/s:Default%20string"), "ASUS||");
+        assert_eq!(h("nonsense"), "||");
+    }
+
     #[test]
     fn osdcloud_folder_goes_along() {
         let d = std::env::temp_dir().join(format!("flashr-osd-{}", std::process::id()));

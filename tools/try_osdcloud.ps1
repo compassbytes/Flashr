@@ -23,8 +23,15 @@ $net = foreach ($u in "http://www.msftconnecttest.com/connecttest.txt", "https:/
 "INTERNET $net"
 $d = Get-PSDrive -PSProvider FileSystem | Where-Object { Test-Path "$($_.Root)extra\big.bin" } | Select-Object -First 1
 $h = if ($d) { (Get-FileHash "$($d.Root)extra\big.bin").Hash.Substring(0, 12) } else { "none" }
-for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,net=$($net -join ".")"); break } catch { Start-Sleep 2 } }
+for ($i = 0; $i -lt 30; $i++) { try { (New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/found=$($f.Count),edition=$e,from=$(if ($f) { $f[0].FullName.Substring(0,1) }),big=$h,net=$($net -join "."),drivers=$(Test-Path X:\OSDCloud\Config\Scripts\Shutdown\flashr-drivers.ps1)"); break } catch { Start-Sleep 2 } }
 '@ | Set-Content "$w\mount\Windows\System32\say.ps1" -Encoding ascii
+# The script that looks up drivers after OSDCloud: on this image, with network chips that it does not know
+$c = "$w\drv"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$pe\amd64\en-us\winpe.wim" "$w\drv.wim"; Mount-WindowsImage -ImagePath "$w\drv.wim" -Index 1 -Path $c | Out-Null
+foreach ($id in 'PCI\VEN_14C3&DEV_7925', 'PCI\VEN_10EC&DEV_B852', 'PCI\VEN_17CB&DEV_1107', 'PCI\VEN_1234&DEV_FFFE') { $t = Get-Date; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File src-tauri\netboot\drivers.ps1 -Server 127.0.0.1:1 -Root $c -Ids $id; "took $([int]((Get-Date) - $t).TotalSeconds) s" }
+$got = @(Get-WindowsDriver -Path $c | ForEach-Object { "$($_.ProviderName) $($_.OriginalFileName | Split-Path -Leaf)" }); "drivers in the image: $($got -join ", ")"
+$left = Test-Path "$c\Windows\Temp\flashr-drivers"
+Dismount-WindowsImage -Path $c -Discard | Out-Null
+$drv = $got.Count -ge 3 -and -not $left; if ($drv) { "ok   drivers" } else { "FAIL drivers: $($got.Count) added, downloads left: $left" }
 Get-ChildItem "$w\mount\Windows\System32" -Recurse -Include *iscsi*, winpeshl.ini, net.exe, wpeutil.exe -ErrorAction Ignore | ForEach-Object { "in WinPE: $($_.FullName.Substring("$w\mount".Length))" }
 Dismount-WindowsImage -Path "$w\mount" -Save | Out-Null
 '{ "OSEdition": "Pro" }' | Set-Content "$m\OSDCloud\Automate\Start-OSDCloudGUI.json"
@@ -48,7 +55,7 @@ Set-VMMemory osd -DynamicMemoryEnabled $false; Set-VMFirmware osd -EnableSecureB
 Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue; Get-NetTCPConnection -LocalPort 80, 443 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { "still on port $($_.LocalPort): $((Get-Process -Id $_.OwningProcess).Name)" }
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
-$bad = 0
+$bad = if ($drv) { 0 } else { 1 }
 function try_iso($vm, $file, $want, $slow) {
   $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
@@ -64,9 +71,10 @@ function try_iso($vm, $file, $want, $slow) {
   Stop-VM $vm -TurnOff -Force
   $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
   $all.Result -split "`n" | Where-Object { $_ -notmatch "boot.wim" }
+  if ($all.Result -notmatch '"ev":"hw"[^\n]*Virtual Machine') { "FAIL $vm ${file}: did not tell its model"; $script:bad = 1 }
   if ($said -match $want) { "ok   $vm ${file}: $said" } else { "FAIL $vm ${file}: $said"; $script:bad = 1 }
 }
-try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200"
-try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200" $true
+try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200,drivers=True"
+try_iso osd pe "found=1,edition=Pro,from=[D-W],big=$big,net=200\.200\.200,drivers=True" $true
 try_iso osd win "setup from [D-Y] CDRom"
 exit $bad

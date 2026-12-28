@@ -131,11 +131,13 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
   const copy = (k: string, v: string) => { navigator.clipboard?.writeText(v).catch(() => {}); setCopied(k); setTimeout(() => setCopied(""), 1500); };
   const up = st?.running && st.since ? Math.max(0, Math.floor(Date.now() / 1000 - st.since)) : 0;
   const total = st?.clients.reduce((a, c) => a + c.bytes, 0) ?? 0;
+  // Zonder eigen naam heet een pc naar zijn merk en model
+  const model = (id: string) => { const h = st?.hw?.[id]; return h ? `${h.maker} ${h.model}`.trim() : ""; };
   const pcs: Pc[] = st?.running ? [
-    ...st.pending.map((p): Pc => ({ id: p.id, ip: p.ip, name: names[p.id] ?? "", state: "wait", pct: null, key: "", sys: "", bytes: 0, ago: 0 })),
+    ...st.pending.map((p): Pc => ({ id: p.id, ip: p.ip, name: names[p.id] || model(p.id), state: "wait", pct: null, key: "", sys: "", bytes: 0, ago: 0 })),
     ...st.clients.filter((c) => !st.pending.some((p) => p.id === c.id)).map((c): Pc => {
       const item = st.items.find((i) => i.key === c.key);
-      return { id: c.id, ip: c.ip, name: names[c.id] ?? names[c.ip] ?? "", bios: c.bios, key: c.key, sys: c.name, bytes: c.bytes, ago: c.ago, state: pr.blocked.includes(c.id) ? "blocked" : c.state,
+      return { id: c.id, ip: c.ip, name: names[c.id] || names[c.ip] || model(c.id), bios: c.bios, key: c.key, sys: c.name, bytes: c.bytes, ago: c.ago, state: pr.blocked.includes(c.id) ? "blocked" : c.state,
         pct: c.state === "get" ? Math.round((item?.pct ?? 0) * 100) : c.total ? Math.min(100, Math.floor(c.bytes / c.total * 100)) : null };
     })].sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true })) : [];
   // Bekende pc's die nu niet meedoen: die kun je alvast instellen
@@ -183,12 +185,12 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
     <button className="btn small-btn" onClick={() => allow(p, false)}>{x.deny}</button><button className="btn primary small-btn" onClick={() => allow(p, true)}><Icon name="check" /> {x.allow}</button></div>)}</div> : null;
 
   const pcRow = (p: Pc) => <div key={p.id} className={"fn-pc " + p.state}>
-    <button className="fn-pcmain" onClick={() => setPcOpen(p.ip)}><Screen pc={p} catalog={catalog} live={!!st?.running} />
-      <span className="grow"><strong>{p.name || p.ip || p.id}</strong><span className="muted small">{p.name ? (p.ip || p.id) + " · " : ""}{stateText(x, p)}{p.sys ? ` · ${p.sys}` : ""}{p.ago >= 60 ? ` · ${fill(n.cIdle, { m: Math.floor(p.ago / 60) })}` : ""}</span></span></button>
+    <button className="fn-pcmain" onClick={() => setPcOpen(p.id)}><Screen pc={p} catalog={catalog} live={!!st?.running} />
+      <span className="grow"><strong>{p.name || p.ip || p.id}</strong><span className="muted small">{p.name ? (p.ip || p.id) + " · " : ""}{names[p.id] && model(p.id) ? model(p.id) + " · " : ""}{stateText(x, p)}{p.sys ? ` · ${p.sys}` : ""}{p.ago >= 60 ? ` · ${fill(n.cIdle, { m: Math.floor(p.ago / 60) })}` : ""}</span></span></button>
     {once[p.id] && <span className="nb-chip blue fn-next">{fill(x.nextIs, { n: sysName(once[p.id]) })}</span>}
     <span className="small muted fn-by">{p.bytes ? fmtB(p.bytes) : ""}</span>
     <button className="btn small-btn" onClick={() => block(p)}><Icon name={p.state === "blocked" ? "check" : "lock"} /> {p.state === "blocked" ? n.unblock : n.block}</button>
-    <button className="round-btn" aria-label={x.open} onClick={() => setPcOpen(p.ip)}><Icon name="chevR" /></button>
+    <button className="round-btn" aria-label={x.open} onClick={() => setPcOpen(p.id)}><Icon name="chevR" /></button>
   </div>;
 
   return <div className="page nb-page fn-page">
@@ -226,7 +228,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
           {tech ? <><div className="nb-logbar"><div className="seg mini">{([["all", n.logAll], ["pc", n.logPc], ["err", n.logErr]] as const).map(([k, l]) => <button key={k} className={logF === k ? "on" : ""} onClick={() => setLogF(k)}>{l}</button>)}</div>
               <button className="btn small-btn" onClick={() => copy("log", logText(st.log))}><Icon name={copied === "log" ? "check" : "copy"} /> {copied === "log" ? n.copied : n.copyLog}</button></div><div className="nb-log">{logRows.length === 0 && <span className="muted">{n.logEmpty}</span>}{logRows.slice(-400).reverse().map((l, i) => <div key={i} className={LOG_BAD.test(l.msg) ? "bad" : ""}><span className="muted">{clock(l.at)}</span> {l.msg}</div>)}</div></>
             : <div className="fn-feed">{st.notes.length === 0 && <span className="muted">{x.noFeed}</span>}
-              {[...st.notes].reverse().slice(0, 6).map((e) => { const who = names[e.id] || names[e.ip] || e.ip; return <button key={e.kind + e.id + e.name + e.at} className={e.kind} onClick={() => e.id && e.kind !== "new" && setPcOpen(e.id)}><Icon name={{ stuck: "close", dl: "download", new: "users", boot: "check" }[e.kind]} />
+              {[...st.notes].reverse().slice(0, 6).map((e) => { const who = names[e.id] || names[e.ip] || (model(e.id) ? `${model(e.id)} (${e.ip})` : e.ip); return <button key={e.kind + e.id + e.name + e.at} className={e.kind} onClick={() => e.id && e.kind !== "new" && setPcOpen(e.id)}><Icon name={{ stuck: "close", dl: "download", new: "users", boot: "check" }[e.kind]} />
                 <span className="grow"><strong>{e.kind === "dl" ? e.name : who}</strong> {fill({ boot: x.fBoot, dl: x.fDl, stuck: x.fStuck, new: x.fNew }[e.kind], { n: e.name })}</span><span className="muted small">{time(e.at)}</span></button>; })}</div>}
         </div>
         {api.isDemo && <DemoPcScreen st={st} pr={{ ...pr, paused, autos: { ...autos, ...once } }} catalog={catalog} />}
@@ -304,8 +306,8 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
     </div>}
 
     {pc && pc.state !== "wait" && <Overlay><div className="sheet-back center" onClick={() => setPcOpen(null)}><div className="dialog nb-dlg fn-dlg" onClick={(e) => e.stopPropagation()}>
-      <div className="dialog-head"><Screen pc={pc} catalog={catalog} live={!!st?.running} /><div className="grow"><input className="fn-name" maxLength={40} aria-label={x.namePh} placeholder={x.namePh} value={names[pc.id] ?? ""} onChange={(e) => set({ names: put(names, pc.id, e.target.value) })} />
-        <span className="muted small">{[pc.ip, pc.id !== pc.ip && pc.id, pc.bios === undefined ? "" : pc.bios ? "BIOS" : "UEFI"].filter(Boolean).join(" · ")}</span></div><button className="round-btn" aria-label={x.close} onClick={() => setPcOpen(null)}><Icon name="close" /></button></div>
+      <div className="dialog-head"><Screen pc={pc} catalog={catalog} live={!!st?.running} /><div className="grow"><input className="fn-name" maxLength={40} aria-label={x.namePh} placeholder={model(pc.id) || x.namePh} value={names[pc.id] ?? ""} onChange={(e) => set({ names: put(names, pc.id, e.target.value) })} />
+        <span className="muted small">{[pc.ip, pc.id !== pc.ip && pc.id, pc.bios === undefined ? "" : pc.bios ? "BIOS" : "UEFI"].filter(Boolean).join(" · ")}</span>{model(pc.id) && <span className="muted small fn-hw">{model(pc.id)}{st?.hw[pc.id].serial && ` · ${x.serial} ${st.hw[pc.id].serial}`}</span>}</div><button className="round-btn" aria-label={x.close} onClick={() => setPcOpen(null)}><Icon name="close" /></button></div>
       <div className="nb-dlg-body">
         {pc.state === "stuck" ? <p className="warn">{fill(x.stuckAt, { p: pc.name || pc.ip, n: pc.sys })}</p>
           : <div className="fn-now"><span className="grow"><strong>{stateText(x, pc)}{pc.sys && ` · ${pc.sys}`}</strong>{(pc.state === "load" || pc.state === "get") && pc.pct !== null && <span className="fn-prog"><i style={{ width: `${pc.pct}%` }} /></span>}</span><span className="muted">{pc.bytes ? fmtB(pc.bytes) : ""}</span></div>}

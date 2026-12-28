@@ -660,7 +660,8 @@ export interface NbOffer { key: string; name: string; folder: string; present: b
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
 /** `id` = MAC-adres (of IP als dat onbekend is), `total` = zoveel laadt hij ongeveer (0 = onbekend). */
 export interface NbClient { id: string; ip: string; mac: string; bios: boolean; key: string; name: string; state: "menu" | "get" | "load" | "done" | "stuck"; bytes: number; total: number; file: string; ago: number }
-export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: NbLog[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string }
+export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: NbLog[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string; /** Merk, model en serienummer per pc, zolang de server aanstaat. */ hw: Record<string, NbHw> }
+export interface NbHw { maker: string; model: string; serial: string }
 export interface NbLog { at: number; msg: string }
 export interface NbNote { kind: "boot" | "dl" | "stuck" | "new"; id: string; ip: string; name: string; at: number }
 export interface NbSession { id?: string; ip: string; name: string; start: number; secs: number; bytes: number; result: string }
@@ -689,6 +690,7 @@ let demoNb: { t0: number; st: NbState; offline: boolean; pick: { n: number; t: n
 /** Demo: huidige beheeropties (pauze, vaste keuzes, toegangscode...). */
 export const demoMenu = (): NbMenu | null => demoNb?.menu ?? null;
 /** Demo: de "andere pc" kiest een item uit het netwerkmenu. */
+const demoHw: Record<string, NbHw> = Object.fromEntries([["00:d8:61:9e:22:b1", "MSI", "PRO DP21"], ["a4:bb:6d:11:c0:3f", "Dell", "Latitude 5450"], ["f4:4d:30:7b:05:12", "Lenovo", "ThinkBook 14 G7"], ["f4:4d:30:7b:05:19", "Lenovo", "ThinkBook 14 G7"], ["00:1f:16:aa:90:4c", "HP", "EliteDesk 800"], ["d8:bb:c1:3e:77:08", "MSI", "Modern 14"], ["3c:52:82:4a:10:7e", "HP", "EliteBook 840"]].map(([id, maker, model], i) => [id, { maker, model, serial: `DEMO-000${i + 1}` }]));
 const logLine = (msg: string): NbLog => ({ at: Math.floor(Date.now() / 1000), msg });
 export function nbDemoPick(n: number) {
   const d = demoNb; if (!d || !d.st.running) return;
@@ -783,7 +785,7 @@ export async function nbStart(opts: NbStart): Promise<void> {
   if (isDemo) {
     demoWin = opts.win;
     const list = demoOffers().filter((o) => (opts.whole || o.present || o.key.startsWith("win:")) && (!opts.keys || opts.keys.includes(o.key)));
-    demoNb = { t0: Date.now(), offline: opts.offline, pick: null, menu: opts.menu, st: { running: false, starting: true, ip: opts.direct ? "10.42.0.1" : opts.ip, dhcp: opts.direct ? "on" : "", port: opts.port, error: null, clients: [], log: [], requests: 0, notes: [], pending: [], onceDone: [], since: Date.now() / 1000 + 1.5,
+    demoNb = { t0: Date.now(), offline: opts.offline, pick: null, menu: opts.menu, st: { running: false, starting: true, ip: opts.direct ? "10.42.0.1" : opts.ip, dhcp: opts.direct ? "on" : "", port: opts.port, error: null, clients: [], hw: demoHw, log: [], requests: 0, notes: [], pending: [], onceDone: [], since: Date.now() / 1000 + 1.5,
       stopAt: opts.stopAfter ? Date.now() / 1000 + opts.stopAfter * 60 : 0,
       items: list.map((o) => ({ key: o.key, name: o.name, folder: o.folder, status: o.present ? "checking" : "missing", pct: 0, temp: false, size: o.size })) } };
     return;
@@ -795,7 +797,7 @@ export async function nbStop(): Promise<void> {
   return invoke("nb_stop");
 }
 export async function nbState(): Promise<NbState> {
-  if (isDemo) { demoTick(); return demoNb ? JSON.parse(JSON.stringify(demoNb.st)) : { running: false, starting: false, ip: "", port: 0, error: null, items: [], clients: [], log: [], requests: 0, notes: [], pending: [], onceDone: [], since: 0, stopAt: 0 }; }
+  if (isDemo) { demoTick(); return demoNb ? JSON.parse(JSON.stringify(demoNb.st)) : { running: false, starting: false, ip: "", port: 0, error: null, items: [], clients: [], hw: {}, log: [], requests: 0, notes: [], pending: [], onceDone: [], since: 0, stopAt: 0 }; }
   return invoke("nb_state");
 }
 export async function platform(): Promise<string> {
