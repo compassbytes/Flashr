@@ -6,33 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  drivers:
+  osd:
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
-      - shell: pwsh
+      - shell: powershell
         run: |
-          $ErrorActionPreference = "Continue"
-          $u = "https://www.catalog.update.microsoft.com"
-          foreach ($id in 'VEN_8086&DEV_51F0', 'VEN_8086&DEV_7E40', 'VEN_8086&DEV_E440', 'VEN_10EC&DEV_B852', 'VEN_14C3&DEV_7922', 'VEN_14C3&DEV_7925', 'VEN_10EC&DEV_8168', 'VEN_17CB&DEV_1107') {
-            $t = Get-Date
-            $h = (Invoke-WebRequest "$u/Search.aspx?q=$([uri]::EscapeDataString("PCI\$id"))" -UseBasicParsing -TimeoutSec 60).Content
-            $rows = [regex]::Matches($h, '(?s)<tr id="([0-9a-f-]{36})_R\d+".*?</tr>')
-            "== $id rows $($rows.Count) in $([int]((Get-Date) - $t).TotalSeconds) s"
-            $rows | Select-Object -First 3 | ForEach-Object { ($_.Value -replace '<[^>]+>', ' ' -replace '\s+', ' ').Trim() }
-            if (!$rows.Count) { continue }
-            $g = $rows[0].Groups[1].Value
-            $d = (Invoke-WebRequest "$u/DownloadDialog.aspx" -Method Post -UseBasicParsing -Body @{ updateIDs = "[{""size"":0,""languages"":"""",""uidInfo"":""$g"",""updateID"":""$g""}]" }).Content
-            $l = [regex]::Match($d, "https?://[^'""]+\.cab").Value; "link $l"
-            if (!$l) { continue }
-            Invoke-WebRequest $l -OutFile d.cab -UseBasicParsing
-            Remove-Item x -Recurse -ErrorAction Ignore; mkdir x | Out-Null; expand.exe d.cab -F:* x | Out-Null
-            "size $([int]((Get-Item d.cab).Length / 1MB)) MB"
-            Get-ChildItem x -Recurse -Filter *.cat | Select-Object -First 1 | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; "signed $($s.Status) $($s.SignerCertificate.Subject)" }
-            "inf with this id: $((Get-ChildItem x -Recurse -Filter *.inf | Select-String -SimpleMatch $id -List).Filename -join ', ')"
-          }
-      - shell: pwsh
-        run: |
-          foreach ($c in 'https://download.lenovo.com/cdrt/td/catalogv2.xml', 'https://download.lenovo.com/catalog/21MR_Win11.xml', 'https://download.lenovo.com/catalog/21SK_Win11.xml') {
-            try { $x = (Invoke-WebRequest $c -UseBasicParsing).Content; "$c $($x.Length) ThinkBook: $([regex]::Matches($x, 'ThinkBook').Count)"; $x.Substring(0, [Math]::Min(400, $x.Length)) } catch { "$c $($_.Exception.Message)" }
-          }
+          Save-Module OSD -RequiredVersion 26.11.26.1 -Path m -Force
+          $r = (Get-ChildItem m\OSD -Directory)[0].FullName
+          "== hooks"; Get-ChildItem $r -Recurse -File -Include *.ps1, *.psm1 | Select-String 'Scripts\\(Shutdown|StartNet|Startup)|Automate\\(Shutdown|Startup|Provisioning)' | ForEach-Object { "$($_.Path.Substring($r.Length)):$($_.LineNumber): $($_.Line.Trim())" }
+          foreach ($n in 'Invoke-OSDCloud.ps1', 'Invoke-OSDCloudCLI.ps1', 'OSDCloud.ps1') { foreach ($f in Get-ChildItem $r -Recurse -Filter $n) { $l = Get-Content $f.FullName; $h = @($l | Select-String 'Shutdown'); "== $($f.FullName.Substring($r.Length)) $($l.Count) lines"; if ($h) { $a = $h[0].LineNumber; $l[([Math]::Max(0, $a - 12))..([Math]::Min($l.Count - 1, $a + 45))] } } }
+          "== gui"; Get-ChildItem $r -Recurse -Include *.ps1 | Select-String 'Invoke-OSDCloud\b|Invoke-OSDCloudCLI|Restart-Computer|wpeutil' | ForEach-Object { "$($_.Path.Substring($r.Length)):$($_.LineNumber): $($_.Line.Trim())" } | Select-Object -First 40
