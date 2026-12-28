@@ -70,3 +70,6 @@
 .fn-line .sel:not(.btn), .fn-group .panel-head .sel { font: inherit; font-size: 14px; padding: 10px 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--win); color: var(--text); max-width: 280px; }
 .fn-tip { grid-column: 1 / -1; margin: 0 6px; } .fn-two.off { row-gap: 12px; } .nb-logbar { justify-content: space-between; } .fn-line .grow .small { max-width: 62ch; }
 .fn-next { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.nb-page.fn-page { gap: 16px; } .fn-page .fn-whole { padding: 8px 24px; } .fn-page .fn-menu { padding: 22px 24px 26px; } .fn-page .fn-menu .panel-head { align-items: center; }
+.fn-menu .nb-tabs { margin: 20px 0; } .fn-menu .nb-tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; } .fn-menu .nb-tile { padding: 13px 16px; gap: 13px; }
+.fn-menu .nb-tile .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

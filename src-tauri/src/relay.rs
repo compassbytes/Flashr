@@ -100,22 +100,50 @@ fn outside(a: IpAddr, me: Ipv4Addr) -> bool {
     }
 }
 
-/// Eén verbinding van een pc doorgeven. Geeft de naam van de site terug, of niets als het niet kon. `on`: elke hoeveelheid bytes
-/// die naar de pc gaat; geeft die false, dan stopt de verbinding.
-pub fn pass(mut c: TcpStream, port: u16, me: Ipv4Addr, start: impl Fn(&str), on: impl Fn(u64) -> bool) -> Option<String> {
+/// Wat er met een doorgegeven verbinding gebeurt, voor het logboek.
+pub enum Step<'a> { Open(&'a str), NoAnswer(&'a str, String), Unknown, Done(Done) }
+/// Afgelopen verbinding. `file` en `status` alleen bij gewoon HTTP: dat is het eerste verzoek erop.
+pub struct Done { pub host: String, pub file: String, pub status: u16, pub bytes: u64, pub secs: u64, pub whole: bool }
+
+/// Bestandsnaam uit een webverzoek, zonder wat er achter het vraagteken staat.
+fn http_file(b: &[u8]) -> String {
+    let line = String::from_utf8_lossy(&b[..b.iter().position(|c| *c == b'\r').unwrap_or(b.len()).min(4096)]).to_string();
+    let path = line.split(' ').nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string();
+    let name: String = path.rsplit('/').next().unwrap_or("").chars().filter(|c| c.is_ascii_graphic()).collect();
+    name[name.len().saturating_sub(80)..].to_string()
+}
+
+/// Antwoordcode uit het begin van een webantwoord ("HTTP/1.1 404 ..."), of 0.
+fn http_status(b: &[u8]) -> u16 {
+    if !b.starts_with(b"HTTP/1.") { return 0; }
+    b.get(9..12).and_then(|c| std::str::from_utf8(c).ok()).and_then(|c| c.parse().ok()).unwrap_or(0)
+}
+
+/// Eén verbinding van een pc doorgeven. `say`: wat er gebeurt. `on`: elke hoeveelheid bytes die naar de pc gaat; geeft die
+/// false, dan stopt de verbinding.
+pub fn pass(mut c: TcpStream, port: u16, me: Ipv4Addr, say: impl Fn(Step), on: impl Fn(u64) -> bool) -> Option<()> {
     c.set_read_timeout(Some(Duration::from_secs(15))).ok()?;
     let (mut first, mut b) = (vec![], [0u8; 16384]);
     let host = loop {
         let n = c.read(&mut b).ok()?;
         if n == 0 || first.len() > 65536 { return None; }
         first.extend_from_slice(&b[..n]);
-        match if port == 443 { tls_name(&first) } else { http_name(&first) } { Said::More => {}, Said::No => return None, Said::Host(h) => break h }
+        match if port == 443 { tls_name(&first) } else { http_name(&first) } { Said::More => {}, Said::No => { say(Step::Unknown); return None }, Said::Host(h) => break h }
     };
     let host = host.split(':').next().unwrap_or_default().trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() || !host.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) { return None; }
-    let to: Vec<SocketAddr> = (host.as_str(), port).to_socket_addrs().ok()?.filter(|a| outside(a.ip(), me)).collect();
-    let mut up = to.iter().take(4).find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(8)).ok())?;
-    start(&host);
+    if host.is_empty() || !host.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) { say(Step::Unknown); return None; }
+    let to: Vec<SocketAddr> = match (host.as_str(), port).to_socket_addrs() {
+        Ok(l) => l.filter(|a| outside(a.ip(), me)).collect(),
+        Err(e) => { say(Step::NoAnswer(&host, e.to_string())); return None }
+    };
+    // Een pc aan de kabel hoort niet bij deze pc zelf te komen: niets melden
+    if to.is_empty() { return None; }
+    let mut why = String::new();
+    let up = to.iter().take(4).find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(8)).map_err(|e| why = e.to_string()).ok());
+    let Some(mut up) = up else { say(Step::NoAnswer(&host, why)); return None };
+    say(Step::Open(&host));
+    let begin = std::time::Instant::now();
+    let mut done = Done { file: if port == 443 { String::new() } else { http_file(&first) }, host, status: 0, bytes: 0, secs: 0, whole: false };
     up.write_all(&first).ok()?;
     let _ = (c.set_nodelay(true), up.set_nodelay(true));
     // Een download kan lang stil zijn, maar een verbinding zonder iemand eraan moet wel een keer weg
@@ -125,10 +153,18 @@ pub fn pass(mut c: TcpStream, port: u16, me: Ipv4Addr, start: impl Fn(&str), on:
     std::thread::scope(|s| {
         s.spawn(move || { let mut b = [0u8; 16384]; while let Ok(n) = c2.read(&mut b) { if n == 0 || up2.write_all(&b[..n]).is_err() { break; } } let _ = up2.shutdown(Shutdown::Write); });
         let mut b = vec![0u8; 65536];
-        while let Ok(n) = up.read(&mut b) { if n == 0 || c.write_all(&b[..n]).is_err() || !on(n as u64) { break; } }
+        while let Ok(n) = up.read(&mut b) {
+            if n == 0 { done.whole = true; break; }
+            if done.bytes == 0 && port != 443 { done.status = http_status(&b[..n]); }
+            if c.write_all(&b[..n]).is_err() { break; }
+            done.bytes += n as u64;
+            if !on(n as u64) { break; }
+        }
         let _ = (c.shutdown(Shutdown::Both), up.shutdown(Shutdown::Both));
     });
-    Some(host)
+    done.secs = begin.elapsed().as_secs();
+    say(Step::Done(done));
+    Some(())
 }
 
 #[cfg(test)]
@@ -169,6 +205,24 @@ mod tests {
         let two = [rec(&hs[..50]), rec(&hs[50..])].concat(); assert!(is(tls_name(&two), "www.powershellgallery.com"));
         for n in 0..two.len() { assert!(matches!(tls_name(&two[..n]), Said::More), "{n}"); }
         assert!(matches!(tls_name(b"SSH-2.0"), Said::No));
+    }
+
+    #[test]
+    fn names_the_file_but_not_what_follows() {
+        assert_eq!(http_file(b"GET /files/1f/26h2.esd?token=secret HTTP/1.1\r\nHost: a\r\n\r\n"), "26h2.esd");
+        assert_eq!((http_file(b"GET / HTTP/1.1\r\n"), http_file(b"")), (String::new(), String::new()));
+        assert_eq!((http_status(b"HTTP/1.1 404 Not Found\r\n"), http_status(b"HTTP/1.1 20"), http_status(b"\x16\x03")), (404, 0, 0));
+    }
+
+    #[test]
+    fn reports_a_site_that_cannot_be_reached() {
+        use std::net::TcpListener;
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut a = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        a.write_all(b"GET /x.bin HTTP/1.1\r\nHost: does-not-exist.invalid\r\n\r\n").unwrap();
+        let said = std::cell::RefCell::new(vec![]);
+        assert!(pass(l.accept().unwrap().0, 80, ME, |s| if let Step::NoAnswer(h, _) = s { said.borrow_mut().push(h.to_string()) }, |_| true).is_none());
+        assert_eq!(said.into_inner(), ["does-not-exist.invalid"]);
     }
 
     #[test]

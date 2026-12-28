@@ -6,6 +6,7 @@
 //! Praat met de app via JSON-regels: stdin = eerst de config, daarna commando's; stdout = gebeurtenissen.
 use serde::Deserialize;
 use std::collections::HashMap;
+use crate::relay::Step;
 use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use crate::netcard;
@@ -29,7 +30,7 @@ static GRUB_PXE: &[u8] = include_bytes!("../netboot/core.0");
 static IPXE_LKRN: &[u8] = include_bytes!("../netboot/ipxe.lkrn");
 
 /// Versie van FlashrNet, dezelfde als van de server op de stick.
-static NETBOOT: &str = include_str!("../../netboot-image/rootfs/lib/flashr/version");
+pub static NETBOOT: &str = include_str!("../../netboot-image/rootfs/lib/flashr/version");
 
 /// Stap: GRUB is verstuurd, maar vroeg zelf nog niets op.
 const GRUB_SENT: &str = "GRUB downloaded";
@@ -173,6 +174,8 @@ impl Srv {
         let _ = writeln!(o, "{v}");
         let _ = o.flush();
     }
+    /// Hetzelfde maar één keer melden, `key` = wat hetzelfde is.
+    fn log_once(&self, key: String, m: impl FnOnce() -> String) { if self.online.lock().unwrap().insert(key) { self.log(m()); } }
     fn log(&self, m: impl Into<String>) { self.ev(serde_json::json!({"ev": "log", "msg": m.into()})); }
     fn srv(&self) -> String { format!("{}:{}", self.cfg.ip, self.cfg.port) }
     fn stopped(&self) -> bool { self.stop.load(std::sync::atomic::Ordering::Relaxed) }
@@ -256,6 +259,7 @@ fn set_opts(s: &Srv, mut o: Opts) {
         used.retain(|id, n| o.once.get(id) == Some(n));
         o.once.retain(|id, _| !used.contains_key(id));
     }
+    if o.internet != s.opts.lock().unwrap().internet { s.log(if o.internet { "Internet for other PCs is now on (a PC that is already running has to start again)" } else { "Internet for other PCs is now off" }); }
     let old = std::mem::replace(&mut *s.opts.lock().unwrap(), o.clone());
     for id in o.blocked.difference(&old.blocked) { s.log(format!("{id} blocked")); }
     for id in old.blocked.difference(&o.blocked) { s.log(format!("{id} allowed again")); }
@@ -403,7 +407,17 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
             if !on(&s2) || is_blocked(&s2, &from.ip().to_string()) { continue; }
             // Een naam opzoeken kan even duren: niet op elkaar laten wachten
             let (q, Ok(sock)) = (b[..n].to_vec(), sock.try_clone()) else { continue };
-            std::thread::spawn(move || if let Some(r) = crate::relay::dns(&q, ip, crate::relay::lookup) { let _ = sock.send_to(&r, from); });
+            let s = s2.clone();
+            std::thread::spawn(move || {
+                let find = |name: &str| {
+                    let l = crate::relay::lookup(name);
+                    // Namen van het eigen netwerk (.local en dergelijke) bestaan hier nooit: geen fout
+                    let own = !name.contains('.') || name.starts_with("wpad.") || [".local", ".lan", ".arpa", ".home", ".internal"].iter().any(|e| name.ends_with(e));
+                    if l.is_empty() && !own { s.log_once(format!("{} no name {name}", from.ip()), || format!("{} asks for {name}, but this PC cannot find that site", from.ip())); }
+                    l
+                };
+                if let Some(r) = crate::relay::dns(&q, ip, find) { let _ = sock.send_to(&r, from); }
+            });
         }
     });
     for port in [80, 443] {
@@ -418,8 +432,17 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
                 if !on(&s) || is_blocked(&s, &peer) || must_wait(&s, &peer) { continue; }
                 let s = s.clone();
                 std::thread::spawn(move || {
-                    let first = |h: &str| if s.online.lock().unwrap().insert(format!("{peer} {h}")) { s.log(format!("{peer} uses the internet of this PC: {h}")); };
-                    crate::relay::pass(c, port, ip, first, |n| { slow_down(&s, n); on(&s) && !s.stopped() && !is_blocked(&s, &peer) });
+                    let say = |x: Step| match x {
+                        Step::Open(h) => s.log_once(format!("{peer} {h}"), || format!("{peer} uses the internet of this PC: {h}")),
+                        Step::NoAnswer(h, e) => s.log_once(format!("{peer} no answer {h}"), || format!("{peer} could not reach {h}:{port} through this PC: {e}")),
+                        Step::Unknown => s.log_once(format!("{peer} unknown {port}"), || format!("{peer} opened port {port} without naming a site, that cannot be passed on")),
+                        Step::Done(d) => {
+                            let what = if d.file.is_empty() { d.host.clone() } else { format!("{} from {}", d.file, d.host) };
+                            if d.status >= 400 { s.log_once(format!("{peer} {} {what}", d.status), || format!("{peer}: {} answered error {} for {}", d.host, d.status, if d.file.is_empty() { "the page" } else { &d.file })); }
+                            else if d.bytes >= 5 << 20 { s.log(format!("{peer}: {what} {} ({} in {})", if d.whole { "downloaded" } else { "broke off" }, gb(d.bytes), took(d.secs))); }
+                        }
+                    };
+                    crate::relay::pass(c, port, ip, say, |n| { slow_down(&s, n); on(&s) && !s.stopped() && !is_blocked(&s, &peer) });
                 });
             }
         });
@@ -465,8 +488,8 @@ fn direct_guard(s: Arc<Srv>, own: netcard::OwnAddress) {
     while !s.stopped() {
         std::thread::sleep(Duration::from_millis(500));
         own.keep();
-        let Some(c) = netcard::card(&name).filter(|c| c.up) else { up_at = None; checked = None; say(LINK); continue };
-        let since = *up_at.get_or_insert_with(|| { s.link_no.fetch_add(1, Relaxed); Instant::now() });
+        let Some(c) = netcard::card(&name).filter(|c| c.up) else { if up_at.take().is_some() { s.log("Cable: no connection (the other PC is off or restarting, or the cable is out)"); } checked = None; say(LINK); continue };
+        let since = *up_at.get_or_insert_with(|| { s.link_no.fetch_add(1, Relaxed); s.log("Cable: connected"); Instant::now() });
         if checked.is_none() { say(WAIT); }
         // Windows vraagt zelf ook steeds om een adres: kreeg het er een, dan is er een router
         let leased = c.ips.iter().find(|x| x.1 && x.0 != ip && !x.0.is_link_local()).map(|x| x.0);
@@ -576,6 +599,12 @@ fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
         let give = s.cfg.direct.then(|| { let mut o = ip.octets(); o[3] = lease(&mut s.leases.lock().unwrap(), &mac); Ipv4Addr::from(o) });
         let to: SocketAddr = if is4011 || !from.ip().is_unspecified() && from.port() != 68 { from }
             else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
+        if let (Some(g), 3) = (give, mtype) {
+            let what = if pxe { "network start" } else if class.starts_with("MSFT") { "Windows" } else if class.is_empty() { "other system" } else { "Linux or other system" };
+            let key = format!("{mac} {what}");
+            if seen.get(&key).is_none_or(|t| t.elapsed() > Duration::from_secs(90)) { s.log(format!("PC {mac} gets address {g} ({what}{})", if s.opts.lock().unwrap().internet { ", with internet" } else { "" })); }
+            seen.insert(key, Instant::now());
+        }
         // Het systeem dat via het netwerk start (Linux, Windows Setup) vraagt zelf nog eens om een adres
         if let (Some(g), false) = (give, pxe) {
             if let Some(r) = direct_reply(p, &opts, ip, g, None, s.opts.lock().unwrap().internet) { let _ = sock.send_to(&r, to); }
@@ -724,11 +753,15 @@ fn tftp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr) {
             let Ok(t) = UdpSocket::bind((if cfg!(target_os = "linux") { Ipv4Addr::UNSPECIFIED } else { ip }, 0)) else { return };
             let _ = t.set_read_timeout(Some(Duration::from_millis(1000)));
             let Some(data) = data else {
+                // Hier zoekt iPXE of de shim altijd naar; dat het er niet is, is geen fout
+                if !["autoexec", "revocation", "certificate"].iter().any(|n| name.contains(n)) { s2.log_once(format!("{} no file {name}", from.ip()), || format!("{} asks for {name}, a file this server does not have", from.ip())); }
                 let mut e = vec![0, 5, 0, 1]; e.extend_from_slice(b"File not found\0"); let _ = t.send_to(&e, from); return;
             };
             let fip = from.ip().to_string();
             *s2.last_tftp.lock().unwrap() = Some(Instant::now());
             if name.contains("flashr.ipxe") || name.contains("flashr-sb.ipxe") { s2.log(format!("{fip} loaded the Flashr menu")); menu_loaded(&mut s2.bootfile.lock().unwrap(), &fip); }
+            // Dit script vraagt alleen iPXE zelf: het bootbestand draait dus
+            else if name.ends_with("sb/autoexec.ipxe") { menu_loaded(&mut s2.bootfile.lock().unwrap(), &fip); }
             else if name.ends_with(".efi") || name.ends_with(".kpxe") { if name.ends_with(".efi") { let id = mac_of(&s2, &fip).unwrap_or_default(); s2.last_efi.lock().unwrap().insert(id, Instant::now()); } s2.bootfile.lock().unwrap().insert(fip, (Instant::now(), name.ends_with(".efi"))); }
             let mut ab = [0u8; 64];
             if want_blk || want_tsize {
@@ -759,8 +792,8 @@ fn tftp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr) {
                     }
                     if ok { break; }
                 }
-                if !ok { return; }
-                if end - off < blk { return; }
+                if !ok { s2.log(format!("{}: sending {name} broke off after {} of {} KB", from.ip(), off / 1024, data.len() / 1024)); return; }
+                if end - off < blk { if name.ends_with(".efi") || name.ends_with(".kpxe") { s2.log(format!("{} received boot file {name} ({} KB)", from.ip(), data.len() / 1024)); } return; }
                 off = end; block = block.wrapping_add(1);
             }
         });
@@ -1249,7 +1282,7 @@ fn diag_watch(s: Arc<Srv>) {
             s.log(format!("{ip}: the graphical menu does not start on this PC. Restart it from the network: it now gets the simple text menu."));
         }
         let mut stuck = vec![];
-        s.bootfile.lock().unwrap().retain(|ip, (t, efi)| { if t.elapsed() < Duration::from_secs(30) { return true; } stuck.push((ip.clone(), *efi)); false });
+        s.bootfile.lock().unwrap().retain(|ip, (t, efi)| { if t.elapsed() < Duration::from_secs(90) { return true; } stuck.push((ip.clone(), *efi)); false });
         for (ip, efi) in stuck {
             if efi { s.log(format!("{ip} downloaded the boot file but did not start it. Start it from the network once more: it then gets the other boot file. Still nothing with Secure Boot on? In the BIOS of that PC, allow the Microsoft 3rd party UEFI CA, or turn Secure Boot off.")); }
             else { s.log(format!("{ip} downloaded the boot file but did not start it. Try Legacy/CSM boot off and UEFI on, or update the BIOS of that PC.")); }
@@ -1497,7 +1530,9 @@ fn served(s: &Srv, peer: &str, n: usize, add: u64, name: &str, file: &str) {
 
 const FOLDERS: [(&str, &str); 6] = [("Windows", "Windows"), ("Linux", "Linux"), ("Server", "Server & NAS"), ("Tools", "Tools & rescue"), ("Own", "My own ISOs"), ("Other", "Other")];
 
-fn gb(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{} MB", (b >> 20).max(1)) } }
+pub fn took(secs: u64) -> String { if secs < 60 { format!("{secs} s") } else { format!("{} min {} s", secs / 60, secs % 60) } }
+
+pub fn gb(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{} MB", (b >> 20).max(1)) } }
 
 fn clean(t: &str) -> String { t.chars().filter(|c| !"$|\"\r\n".contains(*c)).collect() }
 

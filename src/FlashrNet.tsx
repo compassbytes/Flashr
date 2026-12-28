@@ -81,6 +81,11 @@ function Traffic({ data }: { data: number[] }) {
   </svg>;
 }
 
+const LOG_BAD = /fail|stuck|error|could not|cannot|broke off|does not have/i;
+const clock = (at: number) => new Date(at * 1000).toLocaleTimeString("en-GB");
+/** Logboek als tekst om te delen: datum en tijdzone bovenaan, elke regel met de tijd. */
+const logText = (log: api.NbLog[]) => [`FlashrNet log, ${new Date((log[0]?.at ?? 0) * 1000).toString().replace(/ \(.*/, "")}`, ...log.map((l) => `${clock(l.at)}  ${l.msg}`)].join("\n");
+
 export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
   const t = useT(), n = t.nb, x = useX(), gb = useGb(), pr = useNet();
   const [nics, setNics] = useState<api.NbIface[]>([]), [offers, setOffers] = useState<api.NbOffer[]>([]), [sticks, setSticks] = useState<UsbDisk[]>([]);
@@ -118,7 +123,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
   const clean = async () => { await api.nbClean(); await new Promise((r) => setTimeout(r, 1500)); const h = await api.nbHealth(pr.port); setHealth(h); setCleaned(h.temp > 0 ? x.inUse : x.cleaned); setTimeout(() => setCleaned(""), 4000); };
   const dhcp = st?.running ? ({ link: [n.dLink, "blue"], wait: [n.dWait, "blue"], on: [n.dOn, "ok"] } as Record<string, [string, string]>)[st.dhcp ?? ""] : undefined;
   const downs = st?.items.filter((i) => i.status === "down").length ?? 0, failed = st?.items.filter((i) => i.status === "failed").length ?? 0;
-  const logRows = (st?.log ?? []).filter((l) => l.toLowerCase().includes(logQ.trim().toLowerCase()) && (logF === "all" || (logF === "pc" ? /^(PC |\d+\.\d+\.\d+\.\d+|[0-9a-f]{2}:)/.test(l) : /fail|stuck|error|could not|blocked|wrong|not /i.test(l))));
+  const logRows = (st?.log ?? []).filter((l) => l.msg.toLowerCase().includes(logQ.trim().toLowerCase()) && (logF === "all" || (logF === "pc" ? /^(PC |\d+\.\d+\.\d+\.\d+|[0-9a-f]{2}:)/.test(l.msg) : LOG_BAD.test(l.msg) || /blocked|wrong|not /i.test(l.msg))));
   const fmtB = (b: number) => b >= 1_073_741_824 ? gb(b) : `${Math.round(b / 1_048_576)} MB`;
   const time = (s: number) => new Date(s * 1000).toLocaleTimeString(t.locale, { timeStyle: "short" });
   const ready = st?.running ? st.items.filter((i) => ["linux", "try", "windows", "sanboot"].includes(i.status)).length : shown.filter((o) => o.present).length;
@@ -219,7 +224,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
           <div className="panel-head wide"><strong className="grow">{x.happens}</strong>{tech && <input className="lib-search" placeholder={n.logSearch} value={logQ} onChange={(e) => setLogQ(e.target.value)} />}
             <div className="seg mini"><button className={tech ? "" : "on"} onClick={() => setTech(false)}>{x.short}</button><button className={tech ? "on" : ""} onClick={() => setTech(true)}>{x.tech}</button></div></div>
           {tech ? <><div className="nb-logbar"><div className="seg mini">{([["all", n.logAll], ["pc", n.logPc], ["err", n.logErr]] as const).map(([k, l]) => <button key={k} className={logF === k ? "on" : ""} onClick={() => setLogF(k)}>{l}</button>)}</div>
-              <button className="btn small-btn" onClick={() => copy("log", st.log.join("\n"))}><Icon name={copied === "log" ? "check" : "copy"} /> {copied === "log" ? n.copied : n.copyLog}</button></div><div className="nb-log">{logRows.length === 0 && <span className="muted">{n.logEmpty}</span>}{logRows.slice(-120).reverse().map((l, i) => <div key={i} className={/fail|stuck|error/i.test(l) ? "bad" : ""}>{l}</div>)}</div></>
+              <button className="btn small-btn" onClick={() => copy("log", logText(st.log))}><Icon name={copied === "log" ? "check" : "copy"} /> {copied === "log" ? n.copied : n.copyLog}</button></div><div className="nb-log">{logRows.length === 0 && <span className="muted">{n.logEmpty}</span>}{logRows.slice(-400).reverse().map((l, i) => <div key={i} className={LOG_BAD.test(l.msg) ? "bad" : ""}><span className="muted">{clock(l.at)}</span> {l.msg}</div>)}</div></>
             : <div className="fn-feed">{st.notes.length === 0 && <span className="muted">{x.noFeed}</span>}
               {[...st.notes].reverse().slice(0, 6).map((e) => { const who = names[e.id] || names[e.ip] || e.ip; return <button key={e.kind + e.id + e.name + e.at} className={e.kind} onClick={() => e.id && e.kind !== "new" && setPcOpen(e.id)}><Icon name={{ stuck: "close", dl: "download", new: "users", boot: "check" }[e.kind]} />
                 <span className="grow"><strong>{e.kind === "dl" ? e.name : who}</strong> {fill({ boot: x.fBoot, dl: x.fDl, stuck: x.fStuck, new: x.fNew }[e.kind], { n: e.name })}</span><span className="muted small">{time(e.at)}</span></button>; })}</div>}
@@ -244,13 +249,16 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
         <form className="fn-add" onSubmit={(e) => { e.preventDefault(); const i = e.currentTarget.elements.namedItem("g") as HTMLInputElement, v = i.value.trim(); if (v && !groups.includes(v)) set({ groups: [...groups, v] }); i.value = ""; }}><input name="g" maxLength={30} aria-label={x.gName} placeholder={x.gPh} /><button className="btn"><Icon name="plus" /> {x.gMake}</button></form>
       </>}</>}
 
-    {tab === "menu" && <div className="card">
-      <div className="panel-head wide"><div className="grow"><strong>{x.menuT}</strong><span className="muted small">{x.menuSub}</span></div><input className="lib-search" placeholder={n.search} value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <Line title={n.whole} sub={n.wholeSub}><Switch on={pr.whole} label={n.whole} disabled={on} set={() => set({ whole: !pr.whole })} /></Line>
-      <p className="muted small nb-hint">{offline ? n.tmpOn : n.tmpOff}</p>
-      {missing.length > 0 && !on && offline && <div className="choice-row"><button className="btn small-btn" disabled={pre !== null} onClick={preload}><Icon name="download" /> {pre !== null ? fill(n.preBusy, { p: Math.round(pre * 100) }) : `${n.pre} (${missing.length})`}</button></div>}
-      <NbCatalog catalog={catalog} offers={offers} live={on && st ? st.items : null} pr={pr} set={set} locked={on} q={q.trim().toLowerCase()} winOk={platform === "windows" || platform === "linux"} status={status} fmtB={fmtB} srcName={{ offline: n.srcOffline, stick: n.srcStick, catalog: n.srcCat, microsoft: "Microsoft" }} />
-    </div>}
+    {tab === "menu" && <>
+      <div className="card fn-whole">
+        <Line title={n.whole} sub={`${n.wholeSub} ${offline ? n.tmpOn : n.tmpOff}`}><Switch on={pr.whole} label={n.whole} disabled={on} set={() => set({ whole: !pr.whole })} /></Line>
+        {missing.length > 0 && !on && offline && <div className="choice-row"><button className="btn small-btn" disabled={pre !== null} onClick={preload}><Icon name="download" /> {pre !== null ? fill(n.preBusy, { p: Math.round(pre * 100) }) : `${n.pre} (${missing.length})`}</button></div>}
+      </div>
+      <div className="card fn-menu">
+        <div className="panel-head wide"><div className="grow"><strong>{x.menuT}</strong><span className="muted small">{x.menuSub}</span></div><input className="lib-search" placeholder={n.search} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <NbCatalog catalog={catalog} offers={offers} live={on && st ? st.items : null} pr={pr} set={set} locked={on} q={q.trim().toLowerCase()} winOk={platform === "windows" || platform === "linux"} status={status} fmtB={fmtB} srcName={{ offline: n.srcOffline, stick: n.srcStick, catalog: n.srcCat, microsoft: "Microsoft" }} />
+      </div>
+    </>}
 
     {tab === "ctl" && <div className="fn-admin">
       <nav>{SECS.map(([k, l, ic]) => <button key={k} className={sec === k ? "on" : ""} onClick={() => setSec(k)}><Icon name={ic} /> {l}</button>)}</nav>
@@ -285,7 +293,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
           <Line title={n.stick}><Select value={pr.disk ?? ""} disabled={on} onChange={(v) => set({ disk: v || null })}><option value="">{n.none}</option>{sticks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Line></div>}
         {sec === "sticks" && <NbSticks />}
         {sec === "stats" && <NbStats names={names} />}
-        {sec === "help" && <><div className="card"><div className="panel-head wide"><strong className="grow">{n.health}</strong><span className={"nb-score" + (okN === full.length ? " ok" : okN >= full.length - 2 ? " mid" : " low")}>{fill(n.score, { n: okN, m: full.length })}</span><button className="btn small-btn" onClick={recheck}><Icon name="refresh" /> {n.recheck}</button></div>
+        {sec === "help" && <>{!on && !!st?.log.length && <div className="card"><Line title={x.lastLog} sub={x.lastLogSub}><button className="btn" onClick={() => copy("log", logText(st.log))}><Icon name={copied === "log" ? "check" : "copy"} /> {copied === "log" ? n.copied : n.copyLog}</button></Line></div>}<div className="card"><div className="panel-head wide"><strong className="grow">{n.health}</strong><span className={"nb-score" + (okN === full.length ? " ok" : okN >= full.length - 2 ? " mid" : " low")}>{fill(n.score, { n: okN, m: full.length })}</span><button className="btn small-btn" onClick={recheck}><Icon name="refresh" /> {n.recheck}</button></div>
             <div className="nb-health">{full.map(([ok, l]) => <div key={l} className={ok ? "ok" : "warn"}><Icon name={ok ? "check" : "close"} /><span>{l}</span></div>)}</div></div>
           <div className="card"><h3>{n.notesT}</h3><p className="muted small">{n.notesSub}</p>
           {(["boot", "dl", "stuck"] as const).map((k) => <Line key={k} title={{ boot: n.nBoot, dl: n.nDl, stuck: n.nStuck }[k]}><Switch label={k} on={pr.notify[k]} set={() => { const v = { ...pr.notify, [k]: !pr.notify[k] }; set({ notify: v }); api.nbSetNotify(v); }} /></Line>)}</div>

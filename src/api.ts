@@ -660,7 +660,8 @@ export interface NbOffer { key: string; name: string; folder: string; present: b
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
 /** `id` = MAC-adres (of IP als dat onbekend is), `total` = zoveel laadt hij ongeveer (0 = onbekend). */
 export interface NbClient { id: string; ip: string; mac: string; bios: boolean; key: string; name: string; state: "menu" | "get" | "load" | "done" | "stuck"; bytes: number; total: number; file: string; ago: number }
-export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: string[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string }
+export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: NbLog[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string }
+export interface NbLog { at: number; msg: string }
 export interface NbNote { kind: "boot" | "dl" | "stuck" | "new"; id: string; ip: string; name: string; at: number }
 export interface NbSession { id?: string; ip: string; name: string; start: number; secs: number; bytes: number; result: string }
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
@@ -688,11 +689,12 @@ let demoNb: { t0: number; st: NbState; offline: boolean; pick: { n: number; t: n
 /** Demo: huidige beheeropties (pauze, vaste keuzes, toegangscode...). */
 export const demoMenu = (): NbMenu | null => demoNb?.menu ?? null;
 /** Demo: de "andere pc" kiest een item uit het netwerkmenu. */
+const logLine = (msg: string): NbLog => ({ at: Math.floor(Date.now() / 1000), msg });
 export function nbDemoPick(n: number) {
   const d = demoNb; if (!d || !d.st.running) return;
   d.pick = { n, t: Date.now() };
   const i = d.st.items[n];
-  d.st.log.push(i.status === "missing" ? `192.168.1.63 asks for ${i.name}: downloading it first` : `192.168.1.63 starts ${i.name}`);
+  d.st.log.push(logLine(i.status === "missing" ? `192.168.1.63 asks for ${i.name}: downloading it first` : `192.168.1.63 starts ${i.name}`));
   if (i.status === "missing") { i.status = "down"; i.pct = 0; i.temp = !d.offline; }
 }
 const demoStats: NbSession[] = [
@@ -722,8 +724,8 @@ function demoNote(s: NbState, kind: NbNote["kind"], id: string, ip: string, name
 function demoTick() {
   const d = demoNb; if (!d) return;
   const s = d.st; const t = (Date.now() - d.t0) / 1000;
-  if (s.running && s.stopAt && Date.now() / 1000 >= s.stopAt) { s.stopAt = 0; s.log.push("Stopped automatically (timer)"); nbStop(); return; }
-  const say = (m: string) => { if (!s.log.includes(m)) s.log.push(m); };
+  if (s.running && s.stopAt && Date.now() / 1000 >= s.stopAt) { s.stopAt = 0; s.log.push(logLine("Stopped automatically (timer)")); nbStop(); return; }
+  const say = (m: string) => { if (!s.log.some((l) => l.msg === m)) s.log.push(logLine(m)); };
   if (t > 1.5 && s.starting) { s.starting = false; s.running = true; say(`Server started on ${s.ip}:${s.port}`); }
   if (!s.running) return;
   s.items.forEach((i) => { if (i.status === "checking" && !i.temp && t > 2.5 && i.pct === 0) { i.status = i.folder === "Windows" ? "windows" : "linux"; say(`${i.name}: ready (${i.status})`); } });
@@ -789,7 +791,7 @@ export async function nbStart(opts: NbStart): Promise<void> {
   return invoke("nb_start", { opts });
 }
 export async function nbStop(): Promise<void> {
-  if (isDemo) { if (demoNb) { demoNb.st.running = false; demoNb.st.clients = []; demoNb.st.log.push("Server stopped"); demoNb.st.items.forEach((i) => { if (i.temp) { i.temp = false; i.status = "missing"; } }); } return; }
+  if (isDemo) { if (demoNb) { demoNb.st.running = false; demoNb.st.clients = []; demoNb.st.log.push(logLine("Server stopped")); demoNb.st.items.forEach((i) => { if (i.temp) { i.temp = false; i.status = "missing"; } }); } return; }
   return invoke("nb_stop");
 }
 export async function nbState(): Promise<NbState> {
@@ -816,7 +818,7 @@ export async function nbClean(): Promise<void> { if (isDemo) { demoTemp = 0; ret
 let demoTemp = 8.7e9;
 
 export async function nbMenu(menu: NbMenu): Promise<void> {
-  if (isDemo) { if (demoNb) { if (menu.paused !== demoNb.menu.paused) demoNb.st.log.push(menu.paused ? "Paused: PCs start from their own disk" : "Running again"); demoNb.menu = menu; } return; }
+  if (isDemo) { if (demoNb) { if (menu.paused !== demoNb.menu.paused) demoNb.st.log.push(logLine(menu.paused ? "Paused: PCs start from their own disk" : "Running again")); demoNb.menu = menu; } return; }
   return invoke("nb_menu", { menu });
 }
 export async function nbStopAfter(mins: number): Promise<void> {
