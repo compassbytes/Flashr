@@ -2,31 +2,31 @@
   "en": [
     "PCs with Secure Boot on start from FlashrNet on the first try, from the app too. On a direct cable, FlashrNet can pass on the internet of your PC.",
     "FlashrNet from a stick (1.12) also starts the newest laptops with Secure Boot on, OSDCloud included. Update your stick to get it.",
-    "FlashrNet explains better how to start a PC from the network: the boot key is not F12 on every PC."
+    "After OSDCloud, FlashrNet looks up missing network drivers at Microsoft. You also see each PC's brand, model and serial number, and a clearer log."
   ],
   "nl": [
     "Pc's met Secure Boot aan starten in één keer via FlashrNet, ook uit de app. Aan een directe kabel kan FlashrNet het internet van je pc doorgeven.",
     "FlashrNet vanaf een stick (1.12) start ook de nieuwste laptops met Secure Boot aan, ook met OSDCloud. Werk je stick bij om dit te krijgen.",
-    "FlashrNet legt beter uit hoe je een pc via het netwerk start: de opstarttoets is niet op elke pc F12."
+    "Na OSDCloud haalt FlashrNet ontbrekende netwerkdrivers bij Microsoft. Je ziet ook merk, model en serienummer van elke pc, en een duidelijker logboek."
   ],
   "de": [
     "PCs mit Secure Boot starten über FlashrNet gleich beim ersten Mal, auch aus der App. Am direkten Kabel gibt FlashrNet auf Wunsch dein Internet weiter.",
     "FlashrNet vom Stick (1.12) startet auch neueste Laptops mit Secure Boot, auch mit OSDCloud. Aktualisiere dafür deinen Stick.",
-    "FlashrNet erklärt besser, wie ein PC über das Netzwerk startet: Die Boottaste ist nicht auf jedem PC F12."
+    "Nach OSDCloud holt FlashrNet fehlende Netzwerktreiber bei Microsoft. Du siehst auch Marke, Modell und Seriennummer jedes PCs und ein klareres Protokoll."
   ],
   "fr": [
     "Les PC avec Secure Boot démarrent via FlashrNet du premier coup, aussi depuis l'app. Par câble direct, FlashrNet peut partager votre internet.",
     "FlashrNet sur clé (1.12) démarre aussi les PC portables les plus récents avec Secure Boot, OSDCloud compris. Mettez votre clé à jour.",
-    "FlashrNet explique mieux le démarrage par le réseau : la touche de démarrage n'est pas F12 sur tous les PC."
+    "Après OSDCloud, FlashrNet cherche les pilotes réseau manquants chez Microsoft. Marque, modèle et numéro de série de chaque PC, journal plus clair."
   ],
   "es": [
     "Los PC con Secure Boot arrancan con FlashrNet a la primera, también desde la app. Por cable directo, FlashrNet puede compartir tu internet.",
     "FlashrNet desde un USB (1.12) también arranca los portátiles más nuevos con Secure Boot, OSDCloud incluido. Actualiza tu USB.",
-    "FlashrNet explica mejor cómo arrancar un PC por la red: la tecla de arranque no es F12 en todos los PC."
+    "Tras OSDCloud, FlashrNet busca en Microsoft los controladores de red que faltan. Ves marca, modelo y número de serie de cada PC y un registro más claro."
   ],
   "it": [
     "I PC con Secure Boot partono con FlashrNet al primo colpo, anche dall'app. Con il cavo diretto FlashrNet può condividere il tuo internet.",
     "FlashrNet da chiavetta (1.12) avvia anche i portatili più nuovi con Secure Boot, OSDCloud compreso. Aggiorna la tua chiavetta.",
-    "FlashrNet spiega meglio come avviare un PC dalla rete: il tasto di avvio non è F12 su tutti i PC."
+    "Dopo OSDCloud, FlashrNet cerca da Microsoft i driver di rete mancanti. Vedi marca, modello e numero di serie di ogni PC e un registro più chiaro."
   ]
 }

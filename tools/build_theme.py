@@ -110,10 +110,11 @@ def shot(name, out, size=(1920, 1080)):
     picture(name, size).save(out, optimize=True)
 
 
-def text_screen(name, out):
+def text_screen(name, out, word=False):
     """The picture behind the Netboot text screen of iPXE, which is 1024x768 and gets stretched by a wide screen."""
-    img = picture(name + "-text").resize((1024, 768), Image.LANCZOS)
-    img.save(out / "netboot.webp", quality=90, method=6)
+    img = picture(name + ("-text-word" if word else "-text")).resize((1024, 768), Image.LANCZOS)
+    if not word:
+        img.save(out / "netboot.webp", quality=90, method=6)
     return img
 
 
@@ -201,7 +202,7 @@ for style, (folder, ink, mute, card, line, chip, track, thumb, accent) in STYLES
     boxes(out, card, line, track, thumb)
     (out / "theme.txt").write_text(TXT.format(style=style, ink=ink, mute=mute, card=card, chip=chip, accent=accent, track=track, sel="#0B63E5"), encoding="utf-8")
 if ONLY == [*STYLES, *SKINS]:
-    text_screen("light", THEME / "flashr").save(NETBOOT / "bg.png", optimize=True)
+    text_screen("light", THEME / "flashr", True).save(NETBOOT / "bg.png", optimize=True)
     # For a stick with a theme from before the server screen
     shot("light-server", ROOT / "netboot-image/rootfs/lib/flashr/screen/server.png")
 

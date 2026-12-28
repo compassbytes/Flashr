@@ -19,14 +19,21 @@ pub struct NbItem { pub key: String, pub name: String, pub folder: String, pub s
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NbClient { pub id: String, pub ip: String, pub mac: String, pub bios: bool, pub key: String, pub name: String, pub state: String, pub bytes: u64, pub total: u64, pub file: String, pub ago: u64 }
+/// Merk, model en serienummer van een pc, alleen in het geheugen zolang de server aanstaat.
+#[derive(Serialize, Clone, Default)]
+pub struct Hw { pub maker: String, pub model: String, pub serial: String }
+/// Regel in het logboek, met de tijd (unix) erbij.
+#[derive(Serialize, Clone)]
+pub struct LogLine { pub at: u64, pub msg: String }
 #[derive(Serialize, Clone)]
 pub struct Pending { pub id: String, pub ip: String }
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NbState {
     pub running: bool, pub starting: bool, pub ip: String, pub port: u16, pub error: Option<String>,
-    pub items: Vec<NbItem>, pub clients: Vec<NbClient>, pub log: Vec<String>, pub requests: u32,
+    pub items: Vec<NbItem>, pub clients: Vec<NbClient>, pub log: Vec<LogLine>, pub requests: u32,
     pub notes: Vec<Note>,
+    pub hw: std::collections::HashMap<String, Hw>,
     /// Nieuwe pc's die op toestemming wachten.
     pub pending: Vec<Pending>,
     /// Pc's die hun keuze voor alleen de volgende start gebruikt hebben.
@@ -70,8 +77,8 @@ struct Panel {
 static P: Mutex<Option<Panel>> = Mutex::new(None);
 
 fn push_log(p: &mut Panel, m: String) {
-    p.st.log.push(m);
-    let n = p.st.log.len(); if n > 200 { p.st.log.drain(0..n - 200); }
+    p.st.log.push(LogLine { at: now(), msg: m });
+    let n = p.st.log.len(); if n > 1000 { p.st.log.drain(0..n - 1000); }
 }
 fn send(p: &mut Panel, v: serde_json::Value) {
     if let Some(s) = p.stdin.as_mut() { let _ = writeln!(s, "{v}"); let _ = s.flush(); }
@@ -275,6 +282,11 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     let cat_items: Vec<Src> = list.iter().map(|x| x.2.clone()).collect();
     *P.lock().unwrap() = Some(Panel { stdin: None, st, keys: list.iter().map(|x| x.0.key.clone()).collect(), temps: vec![None; list.len()], seen: Default::default(), offline: opts.offline, live: Default::default(), bios: Default::default() });
     *NOTIFY.lock().unwrap() = opts.notify;
+    if let Some(p) = P.lock().unwrap().as_mut() {
+        push_log(p, format!("Flashr {} on {} {}, FlashrNet {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, crate::netd::NETBOOT.trim()));
+        let yes = |b: bool| if b { "on" } else { "off" };
+        push_log(p, format!("Network: {} on {}, {}. Internet for other PCs: {}. Firewall rules: {}. {} systems in the menu", opts.ip, opts.iface.as_deref().unwrap_or("?"), if opts.direct { "direct cable" } else { "with a router" }, yes(opts.direct && opts.menu.internet), yes(opts.firewall), list.len()));
+    }
     { let app = app.clone(); std::thread::spawn(move || watch(app)); }
 
     // Hulpproces starten: Windows = deze exe (de app draait al als beheerder), Linux = via pkexec.
@@ -338,6 +350,10 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
             c.key = key; c.name = name; c.bytes = 0; c.total = v["total"].as_u64().unwrap_or(0); c.state = "load".into();
         }
         "broken" => if let Some(l) = p.live.get_mut(v["id"].as_str().unwrap_or("")) { l.broken = Some(std::time::Instant::now()); },
+        "hw" => {
+            let t = |k: &str| v[k].as_str().unwrap_or("").to_string();
+            p.st.hw.insert(t("id"), Hw { maker: t("maker"), model: t("model"), serial: t("serial") });
+        }
         "client" => {
             let id = v["id"].as_str().unwrap_or("").to_string();
             let bytes = v["bytes"].as_u64().unwrap_or(0);
@@ -541,6 +557,8 @@ fn watch(app: AppHandle) {
                 let (kind, name) = (if r == "started" { "boot" } else { "stuck" }, l.s.name.clone());
                 let ip = l.s.ip.clone();
                 note(&app, p, kind, &id, &ip, &name);
+                let (size, time) = (crate::netd::gb(l.s.bytes), crate::netd::took(l.s.secs));
+                push_log(p, if r == "started" { format!("{ip}: {name} is loaded ({size} in {time})") } else if l.data { format!("{ip}: {name} got stuck after {size} and {time}") } else { format!("{ip}: {name} got stuck, no data was asked for") });
                 finish(&app, l, r);
             }
         }

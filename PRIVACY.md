@@ -24,7 +24,7 @@ You can turn off the automatic update check in About Flashr, and check by hand t
 
 ## FlashrNet
 
-The FlashrNet server works on your local network. It shows the network addresses of PCs that start from it, and keeps names and statistics on your computer only. If you turn on "Pass on the internet of this PC" (off by default, only with a PC directly on the cable), the web traffic of that PC goes through your computer. Flashr reads only the name of the site, to connect to it, and shows it in the server log. The content is passed on unread and not kept.
+The FlashrNet server works on your local network. It shows the network addresses of PCs that start from it, and keeps names and statistics on your computer only. If you turn on "Pass on the internet of this PC" (off by default, only with a PC directly on the cable), the web traffic of that PC goes through your computer. Flashr reads the name of the site to connect to it, and for unencrypted (http) downloads also the file name and whether it worked. It shows those in the server log, which stays on your computer. The rest of the content is passed on unread and not kept. A PC that starts from the network tells its brand, model and serial number; Flashr shows them until you stop the server and does not store or send them. After OSDCloud, that PC looks up missing network drivers in the Microsoft Update Catalog, by the number of the chip.
 
 ## What stays on your computer
 
