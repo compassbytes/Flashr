@@ -141,9 +141,9 @@ pub fn write(look: &Look, out: &Path, rows: &[(String, String)]) -> Result<(), S
 }
 
 /// Schrijft op het FlashrNet-tekstscherm wat GRUB in het gewone menu zelf schrijft: rechtsboven de versie van Flashr en, als
-/// `net` (versie en adres) bekend is, rechtsonder "FlashrNet v1.x" met het adres. Met Secure Boot aan is dit het enige menu.
+/// `net` (adres) bekend is, rechtsonder "FlashrNet" met het adres. Met Secure Boot aan is dit het enige menu.
 /// Het plaatje is 1024x768 maar getekend voor 1920x1080: elk stuk wordt groot getekend en dan net zo ingedrukt.
-pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<(&str, &str)>) -> Option<()> {
+pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<&str>) -> Option<()> {
     let theme = String::from_utf8_lossy(look.file("theme.txt")?).to_string();
     let ink = theme.lines().find_map(|l| l.trim().strip_prefix("item_color =")).map(color)?;
     // Vlak op 1920x1080, links een veelvoud van 15 en boven van 45, zodat het precies op hele punten uitkomt
@@ -160,18 +160,17 @@ pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<(&str, &st
     let small = Font::open(look.file("inter-regular-18.pf2")?)?;
     let chip = label_color(&theme, "@FLASHR_VERSION@").unwrap_or(ink);
     stamp(1575, 45, 240, chip, &|i| small.draw(i, 1594 - 1575, 101 - 45, concat!("v", env!("CARGO_PKG_VERSION")), chip));
-    let (version, ip) = net?;
+    let ip = net?;
     let bold = Font::open(look.file("inter-semibold-24.pf2")?)?;
     let pill = image::load_from_memory(look.file("pill.png")?).ok()?.to_rgba8();
     let white = Rgba([255, 255, 255, 255]);
-    // Net als in het gewone bootmenu: eerst de versie, dan het adres, samen tegen de rechterkant
+    // Net als in het gewone bootmenu: eerst het label, dan het adres, samen tegen de rechterkant
     let ip_x = 1804 - bold.width(ip);
     let pill_x = ip_x - 14 - pill.width() as i32;
     let from = pill_x / 15 * 15;
-    stamp(from as u32, 900, 270, *pill.get_pixel(0, 0), &|i| {
+    stamp(from as u32, 900, 210, *pill.get_pixel(0, 0), &|i| {
         imageops::replace(i, &pill, (pill_x - from) as i64, 946 - 900);
-        let t = format!("FlashrNet v{version}");
-        bold.draw(i, (pill_x + 50 - from).min(pill_x + 222 - from - bold.width(&t)), 966 - 900, &t, white);
+        bold.draw(i, pill_x + 50 - from, 966 - 900, "FlashrNet", white);
     });
     let from = ip_x / 15 * 15;
     stamp(from as u32, 900, (1830 - from) as u32, ink, &|i| bold.draw(i, ip_x - from, 966 - 900, ip, ink));
@@ -181,11 +180,11 @@ pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<(&str, &st
 #[cfg(test)]
 mod tests {
     #[test]
-    fn network_text_screen_names_version_and_address() {
+    fn network_text_screen_names_address() {
         for style in ["light", "dark", "christmas"] {
             let look = crate::builder::look(style);
             let open = |net| image::load_from_memory(&look.text_background(net).unwrap()).unwrap().to_rgb8();
-            let (a, b) = (open(None), open(Some(("1.99", "192.168.100.200"))));
+            let (a, b) = (open(None), open(Some("192.168.100.200")));
             let changed: Vec<_> = a.enumerate_pixels().filter(|(x, y, p)| b.get_pixel(*x, *y) != *p).map(|(x, y, _)| (x, y)).collect();
             assert!(changed.len() > 500 && changed.iter().all(|(x, y)| (640..964).contains(x) && (664..704).contains(y)), "{style}");
             if let Ok(to) = std::env::var("PICTURES") { b.save(format!("{to}/{style}.png")).unwrap(); }

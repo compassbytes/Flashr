@@ -168,9 +168,9 @@ def nine_slice(out, prefix, size, radius, fill, edge=None):
 
 
 def badge(out, color=BLUE, shape="flow"):
-    """Netboot only: a network icon in the colour of the selected row. GRUB writes "FlashrNet" with the version in it and the address next to it.
+    """Netboot only: a network icon in the colour of the selected row. GRUB writes "FlashrNet" in it and the address next to it.
     The size is also in netd.rs (net_badge) and in netboot-image/rootfs/lib/flashr/gfx.sh."""
-    w, h, k = 232, 40, 4
+    w, h, k = 180, 40, 4
     big = Image.new("RGBA", (w * k, h * k), (*color, 0))
     d = ImageDraw.Draw(big)
     d.rounded_rectangle([0, 0, w * k - 1, h * k - 1], radius=(5 if shape in ("cut", "pixel") else h // 2) * k, fill=color)
@@ -181,7 +181,7 @@ def badge(out, color=BLUE, shape="flow"):
         d.rounded_rectangle([x * k, y * k, (x + 10) * k - 1, (y + 8) * k - 1], radius=2 * k, fill=white)
     big.resize((w, h), Image.LANCZOS).save(out / "pill.png")
     # GRUB does not scale an image component: a small one for the safe screen mode
-    big.resize((162, 28), Image.LANCZOS).save(out / "pill-small.png")
+    big.resize((126, 28), Image.LANCZOS).save(out / "pill-small.png")
 
 
 def boxes(out, card, line, track, thumb):

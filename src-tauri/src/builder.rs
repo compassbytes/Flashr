@@ -43,7 +43,7 @@ impl Look {
 
     /// Achtergrond van het FlashrNet-tekstscherm (1024x768) als PNG, want iPXE leest geen WebP.
     /// `net`: versie en adres van de FlashrNet-server, als die bekend zijn.
-    pub fn text_background(&self, net: Option<(&str, &str)>) -> Result<Vec<u8>, String> {
+    pub fn text_background(&self, net: Option<&str>) -> Result<Vec<u8>, String> {
         let mut img = image::load_from_memory(self.file("netboot.webp").ok_or("netboot.webp is missing")?).map_err(|e| e.to_string())?.to_rgb8();
         let _ = crate::securetheme::net_labels(self, &mut img, net);
         let mut out = std::io::Cursor::new(Vec::new());

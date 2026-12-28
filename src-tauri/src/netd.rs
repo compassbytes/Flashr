@@ -1636,7 +1636,7 @@ fn text_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
     let name = s.opts.lock().unwrap().look.clone();
     let mut last = LAST.lock().unwrap();
     if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
-    let png = std::sync::Arc::new(crate::builder::look(&name).text_background(Some((NETBOOT.trim(), &s.cfg.ip.to_string()))).unwrap_or_else(|_| BG.to_vec()));
+    let png = std::sync::Arc::new(crate::builder::look(&name).text_background(Some(&s.cfg.ip.to_string())).unwrap_or_else(|_| BG.to_vec()));
     *last = Some((name, png.clone()));
     png
 }
@@ -1938,15 +1938,15 @@ fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
 }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
-/// Rechtsonder: "FlashrNet v1.x" op pill.png (vlak met icoon, 232x40, veilige stand 162x28, zie tools/build_theme.py) met het adres ernaast.
+/// Rechtsonder: "FlashrNet" op pill.png (vlak met icoon, 180x40, veilige stand 126x28, zie tools/build_theme.py) met het adres ernaast.
 /// GRUB kan een plaatje niet naast rechts uitgelijnde tekst zetten, dus de breedte van het adres wordt hier geteld.
 fn net_badge(ip: &str, ink: &str, safe: bool) -> String {
-    let (one, dot, digit, w, h, gap, font) = if safe { (7, 5, 11, 162, 28, 10, 16) } else { (10, 8, 16, 232, 40, 14, 24) };
+    let (one, dot, digit, w, h, gap, font) = if safe { (7, 5, 11, 126, 28, 10, 16) } else { (10, 8, 16, 180, 40, 14, 24) };
     let text: i32 = ip.chars().map(|c| match c { '1' => one, '.' => dot, _ => digit }).sum();
     let (icon, lh) = if safe { (36, 22) } else { (50, 34) };
     let (left, top) = (text + gap + w, if safe { 5 } else { 4 });
     // GRUB tekent van achter naar voren: wat eerst staat, ligt bovenop. Dus de tekst vóór het vlak.
-    format!("\n+ label {{ left = 94%-{} top = 87%+9 width = {} height = {lh} text = \"FlashrNet v{}\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {lh} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"pill{}.png\" }}\n", left - icon, w - icon, NETBOOT.trim(), text + 4, if safe { "-small" } else { "" })
+    format!("\n+ label {{ left = 94%-{} top = 87%+9 width = {} height = {lh} text = \"FlashrNet\" color = \"#FFFFFF\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ label {{ left = 94%-{text} top = 87%+9 width = {} height = {lh} text = \"{ip}\" color = \"{ink}\" font = \"Inter SemiBold Regular {font}\" align = \"left\" }}\n+ image {{ left = 94%-{left} top = 87%+{top} width = {w} height = {h} file = \"pill{}.png\" }}\n", left - icon, w - icon, text + 4, if safe { "-small" } else { "" })
 }
 
 /// Stickthema voor het netwerk: rechtsonder "FlashrNet" met versie en adres, en in de veilige schermstand kleiner.

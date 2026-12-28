@@ -19,7 +19,7 @@ gfx_theme() {
 frame() { # vaste delen: versie van Flashr, uitleg onderin en het blauwe label
   echo "T 1593 89 x 0 $CHIP 200 ${FV:-Flashr}"
   echo "T 547 950 x 1 $MUTE 1000 $1"
-  echo "P 1572 946 /run/pill.png"; echo "T 1622 954 x 2 FFFFFF 176 FlashrNet v$(cat /lib/flashr/version)"
+  echo "P 1624 946 /run/pill.png"; echo "T 1674 954 x 2 FFFFFF 124 FlashrNet"
 }
 say() { # $1 kop, $2 uitleg, $3 kleur van de kop, $4 regel onderin
   if [ -z "$BG" ]; then { echo "T 960 476 c 4 FFFFFF 1700 $1"; echo "T 960 548 c 1 9AA3B2 1700 $2"; } | gfx -
