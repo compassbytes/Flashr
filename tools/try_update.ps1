@@ -7,11 +7,13 @@ $url = (Select-String -Path tools\app_stick.py -Pattern "^WIN11 = '(.+)'").Match
 & curl.exe -fsSL --retry 4 --retry-all-errors -A curl -o "$w\win.iso" $url; if ($LASTEXITCODE) { "Microsoft did not give the ISO"; exit 1 }
 $iso = (Mount-DiskImage "$w\win.iso" -PassThru | Get-Volume).DriveLetter
 $disk = New-VHD "$w\pc.vhdx" -SizeBytes 64GB -Dynamic | Mount-VHD -Passthru | Initialize-Disk -PartitionStyle GPT -PassThru
-$efi = $disk | New-Partition -Size 300MB -GptType "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}" -AssignDriveLetter; $efi | Format-Volume -FileSystem FAT32 | Out-Null
+# Windows gives no letter to an EFI partition: it becomes one after its files are on it
+$boot = $disk | New-Partition -Size 300MB -AssignDriveLetter; $boot | Format-Volume -FileSystem FAT32 | Out-Null
 $c = $disk | New-Partition -UseMaximumSize -AssignDriveLetter; $c | Format-Volume -FileSystem NTFS | Out-Null
-$c = "$(($c | Get-Partition).DriveLetter):"; $efi = "$(($efi | Get-Partition).DriveLetter):"
+$c = "$(($c | Get-Partition).DriveLetter):"; $efi = "$(($boot | Get-Partition).DriveLetter):"
 Expand-WindowsImage -ImagePath "${iso}:\sources\install.wim" -Index 1 -ApplyPath "$c\" | Out-Null
-& "$c\Windows\System32\bcdboot.exe" "$c\Windows" /s $efi /f UEFI | Out-Null
+& "$c\Windows\System32\bcdboot.exe" "$c\Windows" /s $efi /f UEFI; if (-not (Test-Path "$efi\EFI\Boot\bootx64.efi")) { "FAIL no start files on $efi"; exit 1 }
+$boot | Set-Partition -GptType "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
 "Windows is on the disk after $([int]((Get-Date) - (Get-Process -Id $PID).StartTime).TotalMinutes) minutes"
 New-Item -ItemType Directory "$c\Windows\Panther" -Force | Out-Null
 $part = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
