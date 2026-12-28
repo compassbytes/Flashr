@@ -944,6 +944,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         "secureBoot": secure,
         "startFiles": seen,
         "netserver": if crate::netserver::on_stick(root) { old_m["netserver"].clone() } else { serde_json::Value::Null },
+        "netserverSha": if crate::netserver::on_stick(root) { old_m["netserverSha"].clone() } else { serde_json::Value::Null },
         "items": cat.items.iter().filter(|i| i.path_on(&root).exists()).map(|i| i.id.clone()).collect::<Vec<_>>(),
         "files": manifest_files(root, cat),
         // Eigen bestanden (map /eigen), zodat de app ze ook kent
@@ -1824,6 +1825,7 @@ async fn netserver_put(app: &AppHandle, root: &Path, cat: &catalog::Catalog) -> 
     let p = root.join("flashr.json");
     let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
     m["netserver"] = serde_json::json!(n.version);
+    m["netserverSha"] = serde_json::json!(n.sha256.to_lowercase());
     std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default()).map_err(|e| e.to_string())
 }
 
