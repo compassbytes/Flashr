@@ -6,16 +6,33 @@ on:
 permissions:
   contents: read
 jobs:
-  osd:
+  drivers:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
-      - shell: powershell
+      - shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
-          Save-Module OSD -RequiredVersion 26.11.26.1 -Path m -Force
-          $r = (Get-ChildItem m\OSD -Directory)[0].FullName
-          "== steps"; Get-Content "$r\Private\Invoke-OSDCloudCLI.ps1" | Select-String "driver|MSCatalog|Internet|WebConnection" | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }
-          "== catalogs"; Get-ChildItem $r -Recurse -File | Where-Object { $_.Name -match "lenovo.*driver|driver.*lenovo|driverpack" } | ForEach-Object { "$($_.FullName.Substring($r.Length)) $($_.Length)" }
-          "== thinkbook"; Get-ChildItem $r -Recurse -File -Include *.xml, *.json | Select-String "ThinkBook" -List | ForEach-Object { $_.Path.Substring($r.Length) + ": " + (Select-String -Path $_.Path "ThinkBook").Count }
-          "== hosts"; Get-ChildItem $r -Recurse -File -Include *.ps1, *.psm1, *.xml, *.json | Select-String 'https?://[A-Za-z0-9.-]+(:\d+)?' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 45 | ForEach-Object { "$($_.Count) $($_.Name)" }
+          $u = "https://www.catalog.update.microsoft.com"
+          foreach ($id in 'VEN_8086&DEV_51F0', 'VEN_8086&DEV_7E40', 'VEN_8086&DEV_E440', 'VEN_10EC&DEV_B852', 'VEN_14C3&DEV_7922', 'VEN_14C3&DEV_7925', 'VEN_10EC&DEV_8168', 'VEN_17CB&DEV_1107') {
+            $t = Get-Date
+            $h = (Invoke-WebRequest "$u/Search.aspx?q=$([uri]::EscapeDataString("PCI\$id"))" -UseBasicParsing -TimeoutSec 60).Content
+            $rows = [regex]::Matches($h, '(?s)<tr id="([0-9a-f-]{36})_R\d+".*?</tr>')
+            "== $id rows $($rows.Count) in $([int]((Get-Date) - $t).TotalSeconds) s"
+            $rows | Select-Object -First 3 | ForEach-Object { ($_.Value -replace '<[^>]+>', ' ' -replace '\s+', ' ').Trim() }
+            if (!$rows.Count) { continue }
+            $g = $rows[0].Groups[1].Value
+            $d = (Invoke-WebRequest "$u/DownloadDialog.aspx" -Method Post -UseBasicParsing -Body @{ updateIDs = "[{""size"":0,""languages"":"""",""uidInfo"":""$g"",""updateID"":""$g""}]" }).Content
+            $l = [regex]::Match($d, "https?://[^'""]+\.cab").Value; "link $l"
+            if (!$l) { continue }
+            Invoke-WebRequest $l -OutFile d.cab -UseBasicParsing
+            Remove-Item x -Recurse -ErrorAction Ignore; mkdir x | Out-Null; expand.exe d.cab -F:* x | Out-Null
+            "size $([int]((Get-Item d.cab).Length / 1MB)) MB"
+            Get-ChildItem x -Recurse -Filter *.cat | Select-Object -First 1 | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; "signed $($s.Status) $($s.SignerCertificate.Subject)" }
+            "inf with this id: $((Get-ChildItem x -Recurse -Filter *.inf | Select-String -SimpleMatch $id -List).Filename -join ', ')"
+          }
+      - shell: pwsh
+        run: |
+          foreach ($c in 'https://download.lenovo.com/cdrt/td/catalogv2.xml', 'https://download.lenovo.com/catalog/21MR_Win11.xml', 'https://download.lenovo.com/catalog/21SK_Win11.xml') {
+            try { $x = (Invoke-WebRequest $c -UseBasicParsing).Content; "$c $($x.Length) ThinkBook: $([regex]::Matches($x, 'ThinkBook').Count)"; $x.Substring(0, [Math]::Min(400, $x.Length)) } catch { "$c $($_.Exception.Message)" }
+          }
