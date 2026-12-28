@@ -154,9 +154,15 @@ theme_colour() {
   c=; [ -f /stick/ventoy/theme/flashr/netboot/text.png ] && c=$(sed -n "s/.*$1\"\{0,1\}#\([0-9A-Fa-f]\{6\}\).*/\1/p" /stick/ventoy/theme/flashr/theme.txt | head -n 1)
   echo ${c:-$2}
 }
+# Achtergrond van het tekstscherm, met rechtsonder "FlashrNet v1.x" en het adres zoals in het grafische menu
+text_picture() {
+  t=/stick/ventoy/theme/flashr; b=$t/netboot/text.png; p=$t/pill.png
+  if [ ! -f $b ]; then b=/run/text.png; p=/lib/flashr/grub/pill.png; [ -f $b ] || cp /srv/www/bg.png $b; fi
+  { echo "P 1572 946 $p"; echo "T 1622 954 x 2 FFFFFF 176 FlashrNet v$(cat /lib/flashr/version)"; echo "T 1558 954 r 2 $(theme_colour 'item_color = ' 0A1020) 600 $IP"; } |
+    flashr-screen $b /lib/flashr/screen/font.bin /srv/www/bg.png 2>/dev/null || cp $b /srv/www/bg.png
+}
 # $1 = sb: menu voor pc's met Secure Boot aan (menu-sb.ipxe)
 write_ipxe() {
-  [ -f /stick/ventoy/theme/flashr/netboot/text.png ] && cp /stick/ventoy/theme/flashr/netboot/text.png /srv/www/bg.png
   SB=$1; o=/srv/www/menu${SB:+-sb}.ipxe; mkdir -p /srv/www/boot
   {
     echo '#!ipxe'

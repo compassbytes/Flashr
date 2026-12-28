@@ -100,6 +100,7 @@ start_services() {
       echo "dhcp-boot=tag:efi64,tag:own,snponly.efi"; echo "dhcp-boot=tag:efi64,tag:!own,sb/snponly-shim.efi"; echo "dhcp-boot=tag:!efi64,undionly.kpxe"
     fi
   } > /run/dnsmasq.conf
+  text_picture
   sed -i "s/@SRV@/$IP/g" /srv/www/menu.ipxe /srv/www/menu-sb.ipxe /srv/www/boot/*.ipxe /srv/www/win/*/flashr.cmd 2>/dev/null
   gfx_start
   # Windows-installaties: ISO's als alleen-lezen netwerkmap (ksmbd), gebruiker flashr/flashr

@@ -1576,7 +1576,7 @@ fn text_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
     let name = s.opts.lock().unwrap().look.clone();
     let mut last = LAST.lock().unwrap();
     if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
-    let png = std::sync::Arc::new(crate::builder::look(&name).text_background().unwrap_or_else(|_| BG.to_vec()));
+    let png = std::sync::Arc::new(crate::builder::look(&name).text_background(Some((NETBOOT.trim(), &s.cfg.ip.to_string()))).unwrap_or_else(|_| BG.to_vec()));
     *last = Some((name, png.clone()));
     png
 }

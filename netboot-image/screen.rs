@@ -2,6 +2,7 @@
 //! Alles is getekend voor 1920x1080 en wordt passend gemaakt voor het echte scherm.
 //! Gebruik: flashr-screen on | off      console stil zetten of teruggeven
 //!          flashr-screen <plaatje.png|-> <font.bin> < opdrachten
+//!          flashr-screen <tekstscherm.png> <font.bin> <uit.png> < opdrachten    schrijft op het tekstscherm van iPXE (1024x768)
 //! Opdrachten, één per regel (kleur = RRGGBB, x = links, r = rechts uitgelijnd, c = midden):
 //!          T <x> <y> <x|r|c> <font 0-5> <kleur> <maximale breedte> <tekst>
 //!          R <x> <y> <breedte> <hoogte> <straal> <kleur>
@@ -202,6 +203,22 @@ impl Canvas {
         for (i, p) in d.chunks_exact(4).enumerate() { self.dot(x + (i % w) as i32, y + (i / w) as i32, [p[0], p[1], p[2]], p[3]); }
         true
     }
+    /// Gemiddelde kleur per punt van een kleiner plaatje, in beide richtingen passend gemaakt.
+    fn squeeze(&self, w: usize, h: usize) -> Vec<[u8; 3]> {
+        let axis = |i: usize, n: usize, max: usize| (i * max / n, ((i + 1) * max).div_ceil(n));
+        let mut out = Vec::with_capacity(w * h);
+        for y in 0..h { for x in 0..w {
+            let ((y0, y1), (x0, x1)) = (axis(y, h, H), axis(x, w, W));
+            let (mut s, mut all) = ([0usize; 3], 0);
+            // Gewicht: hoeveel van dit punt binnen het kleine punt valt
+            for py in y0..y1 { let wy = ((py + 1) * h).min((y + 1) * H) - (py * h).max(y * H); for px in x0..x1 {
+                let k = wy * (((px + 1) * w).min((x + 1) * W) - (px * w).max(x * W));
+                for i in 0..3 { s[i] += self.px[py * W + px][i] as usize * k; } all += k;
+            } }
+            out.push(s.map(|v| ((v + all / 2) / all) as u8));
+        } }
+        out
+    }
     /// Passend maken: hele beeld zichtbaar; op een smaller of breder scherm loopt de rand door.
     fn fit(&self, sw: usize, sh: usize) -> Vec<[u8; 3]> {
         if (sw, sh) == (W, H) { return self.px.clone(); }
@@ -264,6 +281,38 @@ fn show(c: &Canvas) -> Option<()> {
     fb.write_all(&all).ok()
 }
 
+/// Schrijft op een ingedrukt plaatje (1024x768, getekend voor 1920x1080) en bewaart dat als PNG zonder inpakken.
+fn save(before: &Canvas, after: &Canvas, w: usize, h: usize, from: &[u8], to: &str) -> Option<()> {
+    let (a, b) = (before.squeeze(w, h), after.squeeze(w, h));
+    let mut raw = Vec::with_capacity((w * 3 + 1) * h);
+    for y in 0..h {
+        raw.push(0);
+        // Waar niets getekend is, blijft het plaatje precies zoals het was
+        for i in y * w..(y + 1) * w { if a[i] == b[i] { raw.extend_from_slice(&from[i * 4..i * 4 + 3]) } else { raw.extend_from_slice(&b[i]) } }
+    }
+    let mut z = vec![0x78, 1];
+    let blocks = raw.chunks(65535).count();
+    for (i, c) in raw.chunks(65535).enumerate() {
+        z.push((i + 1 == blocks) as u8);
+        z.extend_from_slice(&(c.len() as u16).to_le_bytes()); z.extend_from_slice(&(!(c.len() as u16)).to_le_bytes()); z.extend_from_slice(c);
+    }
+    let (mut s1, mut s2) = (1u32, 0u32);
+    for v in &raw { s1 = (s1 + *v as u32) % 65521; s2 = (s2 + s1) % 65521; }
+    z.extend_from_slice(&(s2 << 16 | s1).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut head = [w as u32, h as u32].iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+    head.extend_from_slice(&[8, 2, 0, 0, 0]);
+    for (kind, d) in [(b"IHDR", &head), (b"IDAT", &z), (b"IEND", &vec![])] {
+        out.extend_from_slice(&(d.len() as u32).to_be_bytes());
+        let at = out.len();
+        out.extend_from_slice(kind); out.extend_from_slice(d);
+        let mut crc = !0u32;
+        for v in &out[at..] { crc ^= *v as u32; for _ in 0..8 { crc = if crc & 1 == 1 { crc >> 1 ^ 0xEDB88320 } else { crc >> 1 }; } }
+        out.extend_from_slice(&(!crc).to_be_bytes());
+    }
+    std::fs::write(to, out).ok()
+}
+
 fn colour(s: &str) -> [u8; 3] {
     let n = u32::from_str_radix(s, 16).unwrap_or(0x808080);
     [(n >> 16) as u8, (n >> 8) as u8, n as u8]
@@ -277,7 +326,14 @@ fn run() -> Option<()> {
         return (unsafe { ioctl(tty.as_raw_fd(), 0x4B3A, (m == "on") as std::ffi::c_long) } == 0).then_some(());
     }
     let mut c = Canvas::new(std::fs::read(a.get(2)?).ok()?);
-    if a[1] != "-" && !c.picture(0, 0, &a[1]) { return None; }
+    let small = if let Some(to) = a.get(3) {
+        let (w, h, d) = png(&a[1])?;
+        for y in 0..H { for x in 0..W { let i = (y * h / H * w + x * w / W) * 4; c.px[y * W + x] = [d[i], d[i + 1], d[i + 2]]; } }
+        Some((w, h, d, to, Canvas { px: c.px.clone(), font: vec![], glyphs: vec![] }))
+    } else {
+        if a[1] != "-" && !c.picture(0, 0, &a[1]) { return None; }
+        None
+    };
     let mut todo = String::new();
     std::io::stdin().read_to_string(&mut todo).ok()?;
     for l in todo.lines() {
@@ -303,7 +359,7 @@ fn run() -> Option<()> {
             _ => {}
         }
     }
-    show(&c)
+    match small { Some((w, h, d, to, before)) => save(&before, &c, w, h, &d, to), None => show(&c) }
 }
 
 fn main() { std::process::exit(if run().is_some() { 0 } else { 1 }) }

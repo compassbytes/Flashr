@@ -42,8 +42,10 @@ impl Look {
     }
 
     /// Achtergrond van het FlashrNet-tekstscherm (1024x768) als PNG, want iPXE leest geen WebP.
-    pub fn text_background(&self) -> Result<Vec<u8>, String> {
-        let img = image::load_from_memory(self.file("netboot.webp").ok_or("netboot.webp is missing")?).map_err(|e| e.to_string())?.to_rgb8();
+    /// `net`: versie en adres van de FlashrNet-server, als die bekend zijn.
+    pub fn text_background(&self, net: Option<(&str, &str)>) -> Result<Vec<u8>, String> {
+        let mut img = image::load_from_memory(self.file("netboot.webp").ok_or("netboot.webp is missing")?).map_err(|e| e.to_string())?.to_rgb8();
+        let _ = crate::securetheme::net_labels(self, &mut img, net);
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
         Ok(out.into_inner())
@@ -750,14 +752,14 @@ fn write_theme(root: &Path) -> Result<(), String> {
     // Voor de FlashrNet-server op de stick. In een eigen map: die server pakt de rest van het thema in voor GRUB, met beperkte ruimte.
     let dest = base.join("netboot").join("text.png");
     std::fs::create_dir_all(base.join("netboot")).map_err(|e| e.to_string())?;
-    std::fs::write(&dest, theme.text_background()?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
+    std::fs::write(&dest, theme.text_background(None)?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
     let dest = base.join("netboot").join("server.png");
     std::fs::write(&dest, theme.server_background()?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
     Ok(())
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "33";
+pub const THEME_VERSION: &str = "34";
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");

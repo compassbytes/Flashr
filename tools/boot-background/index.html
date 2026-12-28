@@ -37,9 +37,10 @@ body.dark{background-image:url(back-dark.webp);--ink:#eef0f3;--mute:#a5abb5;--ca
 .f-Christmas #head h1{font-size:66px;top:22px}.f-Christmas #brand{font-size:42px;line-height:1.1}.f-Pacifico #head h1{font-size:47px;top:24px}.f-Playfair #head h1{font-size:54px;top:34px}.f-Creepster #head h1{font-size:66px;top:22px;letter-spacing:.03em}.f-Creepster #brand{font-size:42px;line-height:1.1;letter-spacing:.03em}
 .f-Orbitron #head h1{font-size:44px}.f-Orbitron #brand{font-size:26px}.f-Chakra #head h1{font-size:54px;top:36px}.f-Pixel #head h1{font-size:30px;top:56px}.f-Pixel #brand{font-size:19px;line-height:1.7}.f-Mono #head h1{font-size:44px}.f-Mono #brand{font-size:28px}.f-Draft #head h1{font-size:54px;top:34px}.f-Draft #brand{font-size:34px}
 .row{position:absolute;left:534px;width:1288px;height:74px;display:flex;align-items:center;gap:22px;padding-left:20px;font-size:29px}.row i{width:52px;height:52px;border-radius:15px}.row.on{background:var(--sel);color:#fff;font-weight:600;border-radius:37px 16px}.round .row.on{border-radius:37px}.pixel .row.on{border-radius:0}.cut .row.on{border-radius:0;clip-path:polygon(20px 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%,0 20px)}
-/* FlashrNet text screen: the same picture, with its own title and nothing left for GRUB to draw */
+/* FlashrNet text screen: the same picture, with its own title and nothing left for GRUB to draw.
+   The app writes the version, "FlashrNet v1.x" and the address on it (net_labels in securetheme.rs); "word" is the picture for a stick without a theme */
 #net{display:none}.text #net{display:block;position:absolute;left:1572px;top:946px;width:232px}#net b{display:flex;align-items:center;justify-content:center;gap:12px;height:40px;border-radius:20px;background:var(--sel,#0b63e5);color:#fff;font:600 23px/1 Inter,Sora}#net svg{width:34px;height:24px;fill:#fff}.cut #net b,.pixel #net b{border-radius:5px}
-.text #chip::after{content:"Flashr";position:absolute;left:44px;top:12px;font:500 19px/1.15 Inter,Sora;color:var(--ink)}
+.word #chip::after{content:"Flashr";position:absolute;left:44px;top:12px;font:500 19px/1.15 Inter,Sora;color:var(--ink)}
 /* Screen of the FlashrNet server on the stick: its own title, and the keys Stop and Log */
 .server #keys b:nth-child(-n+2){font:600 34px/1 Inter}.server #keys b:nth-child(3){align-content:stretch;justify-items:start;gap:0;grid-template-rows:88px 88px;row-gap:12px;padding-left:44px;font-size:27px}.server:not(.flow).skin #keys b:nth-child(3){padding:18px 0 0 60px;row-gap:8px}
 .server #keys span{align-self:center}
