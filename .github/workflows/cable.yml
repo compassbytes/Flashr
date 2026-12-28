@@ -4,6 +4,8 @@ name: Cable
 on:
   workflow_dispatch:
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: [.github/workflows/cable.yml, tools/try_net_sb.py, tools/try_cable.ps1, tools/try_osdcloud.ps1, src-tauri/src/netcard.rs, src-tauri/src/netd.rs, src-tauri/netboot/drivers.ps1, src-tauri/src/relay.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/flashriso.exe]
 
 concurrency:

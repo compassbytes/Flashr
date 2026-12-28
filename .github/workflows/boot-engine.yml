@@ -8,6 +8,8 @@ on:
         description: Ventoy version to take the start parts from
         default: 1.1.19
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: ["boot-engine/**", .github/workflows/boot-engine.yml]
 
 concurrency:

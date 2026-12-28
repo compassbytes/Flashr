@@ -3,6 +3,8 @@ name: Trial app
 # Builds the separate trial version (own name, own data, no updates) and starts it on a real Windows. Nothing is released.
 on:
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: [.github/workflows/trial.yml, src-tauri/tauri.trial.conf.json, src-tauri/src/portable.rs]
 
 permissions:

@@ -4,6 +4,8 @@ name: Deployer
 on:
   workflow_dispatch:
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: [.github/workflows/deployer.yml, tools/try_deployer.ps1, tools/deploy/**, src-tauri/deploy/**, src-tauri/src/deploy.rs, src-tauri/src/winget.rs]
 
 concurrency:

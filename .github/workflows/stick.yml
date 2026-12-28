@@ -3,6 +3,8 @@ name: Stick
 # Compares sticks made by Flashr with sticks made by Ventoy2Disk.exe, on virtual disks in a real Windows.
 on:
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: [src-tauri/src/stick/**, tools/try_stick.py, tools/compare_sticks.py, .github/workflows/stick.yml]
   workflow_dispatch:
 

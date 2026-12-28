@@ -94,7 +94,14 @@ if os.environ.get("INSTALL"):
                 if re.search("installation has failed|stopped by itself|encountered an unexpected error", text): show("fout"); logs(); out(False, text)
                 if re.search("Select location", text): say("sendkey alt-n")
             except OSError: break
-    vm.wait(); second()
+    vm.wait()
+    if os.environ.get("DRIVER"):  # deze driver hoort Windows Setup van de stick te hebben overgenomen
+        r = f"{d}/doel.raw"; subprocess.run(["qemu-img", "convert", "-O", "raw", f"{d}/doel.qcow2", r], check=True)
+        got = subprocess.run(f'''L=$(sudo losetup -fP --show {r}); mkdir {d}/w; for p in ${{L}}p*; do sudo mount -t ntfs-3g -o ro,force $p {d}/w 2>/dev/null || continue
+            ls {d}/w/Windows/System32/DriverStore/FileRepository 2>/dev/null | grep -iE "$DRIVER"; sudo umount {d}/w; done; sudo losetup -d $L; rm {r}''', shell=True, executable="/bin/bash", capture_output=True, text=True).stdout.split()
+        print("DRIVERS op de schijf:", got)
+        if not got: out(False, "de drivers van de stick staan niet in Windows")
+    second()
 # want = "kijk": geen vaste tekst, maar tot het scherm stil blijft; het laatste beeld wordt met het oog bekeken
 last, same = "", 0
 while time.time() - t0 < limit:

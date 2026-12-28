@@ -4,6 +4,8 @@ name: Systems
 on:
   workflow_dispatch:
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: [.github/workflows/systems.yml, tools/try_app.mjs, tools/try_scale.mjs, tools/try_direct.mjs, "src/**", "src-tauri/src/**", src-tauri/Cargo.lock]
 
 concurrency:

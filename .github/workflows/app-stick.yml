@@ -9,6 +9,8 @@ on:
         description: Names from the catalog, separated by spaces
         default: ""
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths: [.github/workflows/app-stick.yml, tools/app_stick.txt]
 
 concurrency:

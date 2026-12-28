@@ -4,6 +4,8 @@ name: iPXE
 on:
   workflow_dispatch:
   push:
+    # Not for tags: a release is tested before it is published
+    branches: ["**"]
     paths:
       - src-tauri/netboot/embed.ipxe
       - netboot-image/ipxe-config/**
