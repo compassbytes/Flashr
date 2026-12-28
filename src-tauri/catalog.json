@@ -1,6 +1,6 @@
 {
-  "version": 11,
-  "updated": "2026-12-23",
+  "version": 12,
+  "updated": "2026-12-28",
   "engine": {
     "name": "Ventoy",
     "version": "1.1.19",
@@ -1813,6 +1813,159 @@
       "license": "Open source (MIT)",
       "homepage": "https://www.haiku-os.org",
       "color": "#2F6DB5"
+    }
+  ],
+  "drivers": [
+    {
+      "id": "drivers",
+      "name": "Drivers",
+      "version": "2026.12",
+      "category": "tool",
+      "group": "Tools",
+      "sub": "drivers",
+      "summary": "Network and Wi-Fi drivers from all big brands, straight from Microsoft. Windows Setup on this stick uses them by itself (Windows 10 and 11).",
+      "sizeBytes": 667497563,
+      "url": "https://www.catalog.update.microsoft.com/",
+      "sha256": "e792e4fd94a4ab9a393a7aabcb755fee56bc8013b1bf831d454246e0b6d60f81",
+      "folder": "Drivers/Network",
+      "file": "flashr-drivers-2026.12.tar",
+      "license": "From the makers, via Microsoft",
+      "homepage": "https://www.catalog.update.microsoft.com/",
+      "color": "#0B63E5",
+      "parts": [
+        {
+          "name": "Intel Wi-Fi 6E and 7",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/08/6be0cd42-ff38-4935-8303-c8a05b5d8537_504f637d63eec71ca35526881acfe2d672b2411c.cab",
+          "sha256": "d3f562330f3068b70f467c1ac9d28d2e9f2c30af11c1a456f923e03e7bfacb28",
+          "size": 25726861
+        },
+        {
+          "name": "Intel Wi-Fi 6",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/01/482bde6e-59be-44a7-9977-f767402f555e_29b8fc460f645ece8071cbd332c5141ed993c4b4.cab",
+          "sha256": "9a08e32dd5a6472cd05aa2a5d1f8e11f43f768584215e8e15002286879a7e217",
+          "size": 24189879
+        },
+        {
+          "name": "Intel Wi-Fi 5",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/04/a855de7b-b2e8-4192-8bca-2d3c74dc8665_2a7b7fffc6bd37f5093c6a0261f9aea45ac475f4.cab",
+          "sha256": "4365da6d3ad51e942d5c091372536d2163dc3ca17fa5e389feedcb29ad5e339f",
+          "size": 24467933
+        },
+        {
+          "name": "Intel Ethernet I219",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/06/75c07824-bb5c-4212-9602-a65f88745fe5_bb3cedbfe3911bb406a12d14d85600c91a84a896.cab",
+          "sha256": "ca0fa852d4c1ff027b867ada9142cd195a4428e5d3b27a96c2c7da80c02ac7d5",
+          "size": 437477
+        },
+        {
+          "name": "Intel Ethernet I226",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/06/6673f0b1-5eef-4ed8-bf3d-b831fe75c7e6_498295c3726ca53ad14a5e24aae7a89a2973f979.cab",
+          "sha256": "1f3abb6680947d61958cf52d6c5a297ea254f537eab5a2e2a086f5139e09aed6",
+          "size": 389173
+        },
+        {
+          "name": "Intel storage (RST VMD)",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/03/f03a0e41-7a93-4098-8fd1-3c8d8d4141fa_d382d52ffab4bc13db4d949d36e6f1eef4d11fd0.cab",
+          "sha256": "fc3b9dcc5b60edf9e26c1b82520169604fc65432321bb64f9f81d5e4e5281e26",
+          "size": 1359153
+        },
+        {
+          "name": "Realtek Wi-Fi 8852BE",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/07/f69a5370-88eb-4023-886c-3e64260f5876_f512db5869cfdecdc184baa482a687e1c10c5ae8.cab",
+          "sha256": "34b605c451513f1a812d01fc1ad10fb92f0461213f3d212e960c99aa0e51f8c3",
+          "size": 2477980
+        },
+        {
+          "name": "Realtek Wi-Fi 8852CE",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/11/42d85d93-8c58-44b5-8745-d0f02a2c0344_fec91bc238923ea00233123df2a2e5ea6bdc7f3e.cab",
+          "sha256": "2b245d3c175a61c405f4c241947d796ed579f45477afa1f3ddc0d7bf1d600a14",
+          "size": 2656974
+        },
+        {
+          "name": "Realtek Wi-Fi 8922AE",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/11/12e49841-308d-4d14-8ec5-9ec1b450930a_c88d489bd42b624772344868f65c9554ca036925.cab",
+          "sha256": "f550482382f03ab8a8b6426c3406d9b177a360c41cae03d5b2ab15626078a36e",
+          "size": 4398382
+        },
+        {
+          "name": "Realtek Wi-Fi 8822CE",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2025/04/de87f4dc-1032-4a29-bc95-49c9f29bac5d_a996c0fde757dd0d9218b055bccb8e8a733d4007.cab",
+          "sha256": "f86640c7826da2633a4f9b98da53a05353966a3e0ebea6d7c63490bf0ea4fbd9",
+          "size": 2897658
+        },
+        {
+          "name": "Realtek Wi-Fi 8821CE",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/03/eca7302e-cc51-428e-a42e-dda3c18aca8e_2f9bf7a8e56e10993524eb5d4771ac53e097eaf8.cab",
+          "sha256": "18dc26453eee06f17ed40e96563e370e0bb37a3bc3dbfbd87f663f444e0ff9ba",
+          "size": 2899794
+        },
+        {
+          "name": "Realtek Ethernet 1G",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/01/16270d4d-ca9d-4fb6-a0f4-e4354f3f98bb_63e362b5d90631a42779ff2986cd9e92eb2dc96f.cab",
+          "sha256": "e6cb34f14ff3365036f2ad2e1d26bb03a986a00d41c868d3a78853230e7dbd6f",
+          "size": 598115
+        },
+        {
+          "name": "Realtek Ethernet 2.5G",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/11/7c53cdf7-1e6c-434e-84f3-98ea17ac202f_d0c5e8163a69928b008a74723f34f51e32bc4f43.cab",
+          "sha256": "25f04d1e59d8290800a2d7cc3689560d2f0de6111ddd6e105d2cafbb5132a7ae",
+          "size": 328424
+        },
+        {
+          "name": "Realtek USB Ethernet",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/06/22322636-c646-4ff2-aa3b-a8c9ead23edd_bcb8ca26676c360c54ec54eabfad70333ec4ac3e.cab",
+          "sha256": "9f80157e554449fef8de9d6e7ed3573bc76551d14aa274f9cd540739099346ce",
+          "size": 404230
+        },
+        {
+          "name": "Realtek USB Ethernet 2.5G",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/06/27ad4fd3-82fd-4332-80fd-1c1fc53107c9_79ea94d88e6742329758061b8dcc673cbb84d9a1.cab",
+          "sha256": "709bc4477a1ab3938c81a98261b6acb52dbc8bc8a78a29eb476a1b06c93c64d4",
+          "size": 410564
+        },
+        {
+          "name": "MediaTek Wi-Fi 6E",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/12/c7e861c7-0b26-4a8e-9ce6-98eb5dcf6539_fc1a48fb26aed8baa525477d7e6ec6226cec93bc.cab",
+          "sha256": "694bafa322808caf5ee6990827c7010dd667fcca737727df2a83049b3fcc1472",
+          "size": 7242944
+        },
+        {
+          "name": "MediaTek Wi-Fi 6",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/06/6e2afce3-29c5-4976-acba-224d85ff0eca_b73b6ad860b4462005c5978376f2bd3ff6761d41.cab",
+          "sha256": "032d28dccb26c1fe127be6c581af9077fb09f0c04b3723fe6e7133366dfb11c9",
+          "size": 1172824
+        },
+        {
+          "name": "MediaTek Wi-Fi 7",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/12/0c9133d4-6e70-4871-8809-1eb01c69430e_6486ee22bd38b5a28e23e2a4b13566aee1bfd5a6.cab",
+          "sha256": "4da5df483ee659b06a6d86d361cd61fe8a8553d19d037a53ab22312ab491efa3",
+          "size": 26192484
+        },
+        {
+          "name": "Qualcomm Wi-Fi 6E",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/08/2de10b53-5ae0-4e22-8f45-ec079882208d_f8d709dd17158eefa961c8bc5c9a5a46ba33c819.cab",
+          "sha256": "7a9d8af260d77bff3b8741cf212b24a60bfef5edffe6a8fb43553b64f4e1adf4",
+          "size": 3441636
+        },
+        {
+          "name": "Qualcomm Wi-Fi 7",
+          "url": "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2026/10/e55e0e90-ca15-4896-85a1-6f9b2f4c56e0_aa2199a67ea3b23de3e3b3415481800760e885b7.cab",
+          "sha256": "0049279ae67467a2e95e20a545d5d1887647e1e89387ed41bada5893a4c6c305",
+          "size": 4689864
+        },
+        {
+          "name": "ASIX USB Ethernet",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/03/4947ce47-fd39-4daf-af82-fd4d509601f5_bc588310524b9dc46edb6d520ca9b1459400f6db.cab",
+          "sha256": "1daeb39069b78ffaaf0e3dda4dac3f3210b5931c106c01466656513d93bb5545",
+          "size": 113997
+        },
+        {
+          "name": "Marvell AQtion Ethernet",
+          "url": "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2025/02/38306da5-9d65-40e7-ad3a-7e0c4c56e478_3c0ece493dbc521d34405936ec5e17ccac89e248.cab",
+          "sha256": "5c79e91f2c8c144f2310c4b080097190ba3f1708e1ec0ef1435614d968d4bc0f",
+          "size": 139951
+        }
+      ]
     }
   ]
 }
