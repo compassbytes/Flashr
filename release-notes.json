@@ -1,32 +1,32 @@
 {
   "en": [
-    "PCs with Secure Boot on start from FlashrNet on the first try, from the app too. On a direct cable, FlashrNet can pass on the internet of your PC.",
-    "FlashrNet from a stick (1.12) also starts the newest laptops with Secure Boot on, OSDCloud included. Update your stick to get it.",
-    "After OSDCloud, FlashrNet looks up missing network drivers at Microsoft. You also see each PC's brand, model and serial number, and a clearer log."
+    "The FlashrNet text menu now looks like the boot menu: the label FlashrNet with the address behind it, and the version at the top right.",
+    "After an update of the app, Flashr offers to update your stick too, so its boot menu always shows the right version.",
+    "FlashrNet 1.13 for the stick has the same new look. Update your stick to get it."
   ],
   "nl": [
-    "Pc's met Secure Boot aan starten in één keer via FlashrNet, ook uit de app. Aan een directe kabel kan FlashrNet het internet van je pc doorgeven.",
-    "FlashrNet vanaf een stick (1.12) start ook de nieuwste laptops met Secure Boot aan, ook met OSDCloud. Werk je stick bij om dit te krijgen.",
-    "Na OSDCloud haalt FlashrNet ontbrekende netwerkdrivers bij Microsoft. Je ziet ook merk, model en serienummer van elke pc, en een duidelijker logboek."
+    "Het tekstmenu van FlashrNet lijkt nu op het bootmenu: het label FlashrNet met het adres erachter, en rechtsboven de versie.",
+    "Na een update van de app biedt Flashr ook een update van je stick aan. Zo toont het bootmenu altijd de juiste versie.",
+    "FlashrNet 1.13 voor op de stick heeft hetzelfde nieuwe uiterlijk. Werk je stick bij om dit te krijgen."
   ],
   "de": [
-    "PCs mit Secure Boot starten über FlashrNet gleich beim ersten Mal, auch aus der App. Am direkten Kabel gibt FlashrNet auf Wunsch dein Internet weiter.",
-    "FlashrNet vom Stick (1.12) startet auch neueste Laptops mit Secure Boot, auch mit OSDCloud. Aktualisiere dafür deinen Stick.",
-    "Nach OSDCloud holt FlashrNet fehlende Netzwerktreiber bei Microsoft. Du siehst auch Marke, Modell und Seriennummer jedes PCs und ein klareres Protokoll."
+    "Das Textmenü von FlashrNet sieht jetzt aus wie das Bootmenü: das Label FlashrNet mit der Adresse dahinter und oben rechts die Version.",
+    "Nach einem Update der App bietet Flashr auch ein Update deines Sticks an. So zeigt das Bootmenü immer die richtige Version.",
+    "FlashrNet 1.13 für den Stick hat dasselbe neue Aussehen. Aktualisiere deinen Stick, um es zu bekommen."
   ],
   "fr": [
-    "Les PC avec Secure Boot démarrent via FlashrNet du premier coup, aussi depuis l'app. Par câble direct, FlashrNet peut partager votre internet.",
-    "FlashrNet sur clé (1.12) démarre aussi les PC portables les plus récents avec Secure Boot, OSDCloud compris. Mettez votre clé à jour.",
-    "Après OSDCloud, FlashrNet cherche les pilotes réseau manquants chez Microsoft. Marque, modèle et numéro de série de chaque PC, journal plus clair."
+    "Le menu texte de FlashrNet ressemble maintenant au menu de démarrage : le label FlashrNet suivi de l'adresse, et la version en haut à droite.",
+    "Après une mise à jour de l'app, Flashr propose aussi de mettre à jour votre clé. Son menu affiche ainsi toujours la bonne version.",
+    "FlashrNet 1.13 pour la clé a le même nouveau style. Mettez votre clé à jour pour l'obtenir."
   ],
   "es": [
-    "Los PC con Secure Boot arrancan con FlashrNet a la primera, también desde la app. Por cable directo, FlashrNet puede compartir tu internet.",
-    "FlashrNet desde un USB (1.12) también arranca los portátiles más nuevos con Secure Boot, OSDCloud incluido. Actualiza tu USB.",
-    "Tras OSDCloud, FlashrNet busca en Microsoft los controladores de red que faltan. Ves marca, modelo y número de serie de cada PC y un registro más claro."
+    "El menú de texto de FlashrNet ahora se parece al menú de arranque: la etiqueta FlashrNet con la dirección detrás y la versión arriba a la derecha.",
+    "Tras actualizar la app, Flashr también ofrece actualizar tu USB. Así su menú de arranque siempre muestra la versión correcta.",
+    "FlashrNet 1.13 para el USB tiene el mismo aspecto nuevo. Actualiza tu USB para obtenerlo."
   ],
   "it": [
-    "I PC con Secure Boot partono con FlashrNet al primo colpo, anche dall'app. Con il cavo diretto FlashrNet può condividere il tuo internet.",
-    "FlashrNet da chiavetta (1.12) avvia anche i portatili più nuovi con Secure Boot, OSDCloud compreso. Aggiorna la tua chiavetta.",
-    "Dopo OSDCloud, FlashrNet cerca da Microsoft i driver di rete mancanti. Vedi marca, modello e numero di serie di ogni PC e un registro più chiaro."
+    "Il menu di testo di FlashrNet ora somiglia al menu di avvio: l'etichetta FlashrNet con l'indirizzo dopo, e la versione in alto a destra.",
+    "Dopo un aggiornamento dell'app, Flashr propone di aggiornare anche la chiavetta. Così il suo menu mostra sempre la versione giusta.",
+    "FlashrNet 1.13 per la chiavetta ha lo stesso nuovo aspetto. Aggiorna la chiavetta per averlo."
   ]
 }
