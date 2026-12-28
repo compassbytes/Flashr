@@ -60,4 +60,4 @@ terminal-height: "76%"
 }
 
 # Flashr version, filled in when the stick is written
-+ label { left = 83% top = 8%+3 width = 134 height = 24 text = "Flashr @FLASHR_VERSION@" color = "#FFD9A0" font = "Inter Regular 18" align = "left" }
++ label { left = 83% top = 8%+3 width = 134 height = 24 text = "v@FLASHR_VERSION@" color = "#FFD9A0" font = "Inter Regular 18" align = "left" }

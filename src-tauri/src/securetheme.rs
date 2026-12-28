@@ -103,7 +103,7 @@ pub fn write(look: &Look, out: &Path, rows: &[(String, String)]) -> Result<(), S
     let (w, h) = (bg.width() as i32, bg.height() as i32);
     let green = label_color(&theme, "@FLASHR_VERSION@").unwrap_or(ink);
     let mute = label_color(&theme, "@VTOY_HOTKEY_TIP@").unwrap_or(ink);
-    small.draw(&mut bg, w * 83 / 100, h * 8 / 100 + 15, concat!("Flashr ", env!("CARGO_PKG_VERSION")), green);
+    small.draw(&mut bg, w * 83 / 100, h * 8 / 100 + 15, concat!("v", env!("CARGO_PKG_VERSION")), green);
     plain.draw(&mut bg, w * 28 / 100 + 10, h * 87 / 100 + 26, "Enter: start    Secure Boot is on: only prepared systems are listed", mute);
     let mut o = std::io::Cursor::new(vec![]);
     image::DynamicImage::ImageRgba8(bg).to_rgb8().write_to(&mut o, image::ImageFormat::Png).map_err(|e| e.to_string())?;
@@ -159,17 +159,22 @@ pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<(&str, &st
     };
     let small = Font::open(look.file("inter-regular-18.pf2")?)?;
     let chip = label_color(&theme, "@FLASHR_VERSION@").unwrap_or(ink);
-    stamp(1575, 45, 240, chip, &|i| small.draw(i, 1594 - 1575, 101 - 45, concat!("Flashr ", env!("CARGO_PKG_VERSION")), chip));
+    stamp(1575, 45, 240, chip, &|i| small.draw(i, 1594 - 1575, 101 - 45, concat!("v", env!("CARGO_PKG_VERSION")), chip));
     let (version, ip) = net?;
     let bold = Font::open(look.file("inter-semibold-24.pf2")?)?;
     let pill = image::load_from_memory(look.file("pill.png")?).ok()?.to_rgba8();
     let white = Rgba([255, 255, 255, 255]);
-    stamp(1560, 900, 255, *pill.get_pixel(0, 0), &|i| {
-        imageops::replace(i, &pill, 1572 - 1560, 946 - 900);
+    // Net als in het gewone bootmenu: eerst de versie, dan het adres, samen tegen de rechterkant
+    let ip_x = 1804 - bold.width(ip);
+    let pill_x = ip_x - 14 - pill.width() as i32;
+    let from = pill_x / 15 * 15;
+    stamp(from as u32, 900, 270, *pill.get_pixel(0, 0), &|i| {
+        imageops::replace(i, &pill, (pill_x - from) as i64, 946 - 900);
         let t = format!("FlashrNet v{version}");
-        bold.draw(i, (1622 - 1560).min(1794 - 1560 - bold.width(&t)), 966 - 900, &t, white);
+        bold.draw(i, (pill_x + 50 - from).min(pill_x + 222 - from - bold.width(&t)), 966 - 900, &t, white);
     });
-    stamp(1200, 900, 360, ink, &|i| bold.draw(i, 1558 - 1200 - bold.width(ip), 966 - 900, ip, ink));
+    let from = ip_x / 15 * 15;
+    stamp(from as u32, 900, (1830 - from) as u32, ink, &|i| bold.draw(i, ip_x - from, 966 - 900, ip, ink));
     Some(())
 }
 

@@ -39,7 +39,6 @@ body.dark{background-image:url(back-dark.webp);--ink:#eef0f3;--mute:#a5abb5;--ca
 .row{position:absolute;left:534px;width:1288px;height:74px;display:flex;align-items:center;gap:22px;padding-left:20px;font-size:29px}.row i{width:52px;height:52px;border-radius:15px}.row.on{background:var(--sel);color:#fff;font-weight:600;border-radius:37px 16px}.round .row.on{border-radius:37px}.pixel .row.on{border-radius:0}.cut .row.on{border-radius:0;clip-path:polygon(20px 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%,0 20px)}
 /* FlashrNet text screen: the same picture, with its own title and nothing left for GRUB to draw.
    The app writes the version, "FlashrNet v1.x" and the address on it (net_labels in securetheme.rs); "word" is the picture for a stick without a theme */
-#net{display:none}.text #net{display:block;position:absolute;left:1572px;top:946px;width:232px}#net b{display:flex;align-items:center;justify-content:center;gap:12px;height:40px;border-radius:20px;background:var(--sel,#0b63e5);color:#fff;font:600 23px/1 Inter,Sora}#net svg{width:34px;height:24px;fill:#fff}.cut #net b,.pixel #net b{border-radius:5px}
 .word #chip::after{content:"Flashr";position:absolute;left:44px;top:12px;font:500 19px/1.15 Inter,Sora;color:var(--ink)}
 /* Screen of the FlashrNet server on the stick: its own title, and the keys Stop and Log */
 .server #keys b:nth-child(-n+2){font:600 34px/1 Inter}.server #keys b:nth-child(3){align-content:stretch;justify-items:start;gap:0;grid-template-rows:88px 88px;row-gap:12px;padding-left:44px;font-size:27px}.server:not(.flow).skin #keys b:nth-child(3){padding:18px 0 0 60px;row-gap:8px}
@@ -50,7 +49,6 @@ body.dark{background-image:url(back-dark.webp);--ink:#eef0f3;--mute:#a5abb5;--ca
 <div id="keys" class="card"><b><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></b><b><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></b><b>Enter<svg viewBox="0 0 24 24"><path d="M20 5v6a3 3 0 0 1-3 3H5M9 9l-5 5 5 5"/></svg></b></div>
 <div id="by" class="card"><span><img src="../../src/assets/qr-donate.svg" alt=""></span><div>made by<b>Compass<i>bytes</i></b>Scan to donate</div></div>
 <div id="head" class="card"><div id="dots"></div><h1>What do you want to boot?</h1><div id="chip"></div></div>
-<div id="net"><b><svg viewBox="0 0 40 28"><path d="M17 5h6v5h-2v4h8v6h5v7H24v-7h3v-4H13v4h3v7H6v-7h5v-6h8v-4h-2z"/></svg>FlashrNet</b></div>
 <script src="skins.js"></script>
 <script>document.body.className = location.hash.slice(1).replace(/\W/g, " "); const id = location.hash.slice(1).split("-")[0]; if (SKINS[id]) skin(id).then(() => document.body.dataset.ready = "1");
 const d = /dark/.test(location.hash) || SKINS[id]?.base === "dark" ? "dark" : "light"; if (/text/.test(location.hash)) document.querySelector("#head h1").textContent = "Your system starts here"; 

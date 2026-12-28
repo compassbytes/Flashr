@@ -759,7 +759,9 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "34";
+pub const THEME_VERSION: &str = "35";
+
+fn theme_stamp() -> String { format!("{}.{THEME_VERSION}", env!("CARGO_PKG_VERSION")) }
 
 fn set_manifest_engine(root: &Path, v: &str) {
     let p = root.join("flashr.json");
@@ -782,8 +784,9 @@ pub async fn stick_status(disk_id: &str) -> Result<StickStatus, String> {
     Ok(StickStatus {
         engine: m["engine"].as_str().map(String::from),
         engine_latest: cat.engine.version.clone(),
-        theme: m["theme"].as_str().map(String::from),
-        theme_latest: THEME_VERSION.into(),
+        // Met de versie van Flashr erbij: die staat in het bootmenu en moet na een update van de app ook kloppen
+        theme: m["theme"].as_str().map(|t| format!("{}.{t}", m["flashr"].as_str().unwrap_or("?"))),
+        theme_latest: theme_stamp(),
         style: style_of(&m),
     })
 }
@@ -820,7 +823,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     migrate_legacy(root, cat);
     // Thema op de stick ouder dan deze app? Eerst bijwerken (anders ontbreken nieuwe iconen, zoals FlashrNet).
     let stamped: serde_json::Value = std::fs::read_to_string(root.join("flashr.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if stamped["theme"].as_str() != Some(THEME_VERSION) || !root.join("ventoy/theme/flashr/icons/netserver.png").exists() {
+    if stamped["theme"].as_str() != Some(THEME_VERSION) || stamped["flashr"].as_str() != Some(env!("CARGO_PKG_VERSION")) || !root.join("ventoy/theme/flashr/icons/netserver.png").exists() {
         write_theme(root)?;
     }
     // Menunamen, iconen en tips voor alles wat al op de stick staat (ook van eerdere keren).

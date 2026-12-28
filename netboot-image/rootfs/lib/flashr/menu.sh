@@ -158,7 +158,10 @@ theme_colour() {
 text_picture() {
   t=/stick/ventoy/theme/flashr; b=$t/netboot/text.png; p=$t/pill.png
   if [ ! -f $b ]; then b=/run/text.png; p=/lib/flashr/grub/pill.png; [ -f $b ] || cp /srv/www/bg.png $b; fi
-  { echo "P 1572 946 $p"; echo "T 1622 954 x 2 FFFFFF 176 FlashrNet v$(cat /lib/flashr/version)"; echo "T 1558 954 r 2 $(theme_colour 'item_color = ' 0A1020) 600 $IP"; } |
+  # Eerst de versie, dan het adres: breedte van het adres tellen zoals net_badge in gfx.sh
+  o=$(echo "$IP" | tr -cd 1 | wc -c); d=$(echo "$IP" | tr -cd . | wc -c); a=$(printf %s "$IP" | wc -c)
+  l=$((1804 - o * 10 - d * 8 - (a - o - d) * 16 - 14 - 232))
+  { echo "P $l 946 $p"; echo "T $((l + 50)) 954 x 2 FFFFFF 176 FlashrNet v$(cat /lib/flashr/version)"; echo "T 1804 954 r 2 $(theme_colour 'item_color = ' 0A1020) 600 $IP"; } |
     flashr-screen $b /lib/flashr/screen/font.bin /srv/www/bg.png 2>/dev/null || cp $b /srv/www/bg.png
 }
 # $1 = sb: menu voor pc's met Secure Boot aan (menu-sb.ipxe)

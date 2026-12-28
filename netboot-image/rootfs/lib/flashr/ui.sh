@@ -13,8 +13,8 @@ gfx_theme() {
   if [ -f $T/netboot/server.png ] && cp $T/netboot/server.png $BG; then cp $PILL /run/pill.png; else cp /lib/flashr/screen/server.png $BG; T=/none; cp /lib/flashr/grub/pill.png /run/; fi
   col() { c=$(sed -n "s/.*$1\"\{0,1\}#\([0-9A-Fa-f]\{6\}\).*/\1/p" $T/theme.txt 2>/dev/null | head -n 1); echo ${c:-$2}; }
   INK=$(col ' item_color = ' 0A1020); MUTE=$(col 'HOTKEY_TIP@" color = ' 566176); ACC=$(col 'Boot in %d s" color = ' 0B63E5)
-  ROW=$(col 'text screen: .*track ' E8EDF4); CHIP=$(col 'text = "Flashr [^"]*" color = ' 116A45)
-  FV=$(sed -n 's/.*text = "\(Flashr [^"]*\)" color.*/\1/p' $T/theme.txt 2>/dev/null | head -n 1)
+  ROW=$(col 'text screen: .*track ' E8EDF4); CHIP=$(col 'text = "[Flashr v]*[0-9][0-9.]*" color = ' 116A45)
+  FV=$(sed -n 's/.*text = "\([Flashr v]*[0-9][0-9.]*\)" color.*/\1/p' $T/theme.txt 2>/dev/null | head -n 1)
 }
 frame() { # vaste delen: versie van Flashr, uitleg onderin en het blauwe label
   echo "T 1593 89 x 0 $CHIP 200 ${FV:-Flashr}"
