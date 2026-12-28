@@ -82,7 +82,9 @@ struct Opts {
 }
 #[derive(Deserialize, Clone)]
 struct CItem { name: String, folder: String, #[serde(default)] path: Option<String>, #[serde(default)] size: u64, #[serde(default)] windows: bool,
-    #[serde(default)] icon: Option<String>, #[serde(default)] family: Option<String> }
+    #[serde(default)] icon: Option<String>, #[serde(default)] family: Option<String>,
+    /// Uit de catalogus: start dit met Secure Boot aan? Telt tot het bestand er zelf is.
+    #[serde(default)] secure: Option<bool> }
 
 enum Boot {
     Linux { kernel: String, initrds: Vec<String>, args: String, sure: bool },
@@ -97,7 +99,9 @@ struct Ready { path: String, idx: Option<IsoIdx>, boot: Boot, size: u64,
     /// Zip met de map OSDCloud van een WinPE-ISO: over het netwerk is er geen cd of stick waar WinPE die kan vinden.
     extra: Option<Arc<Vec<u8>>>,
     /// winpeshl.ini voor een WinPE: eerst de ISO aankoppelen (flashr.cmd), dan wat hij zelf al deed.
-    shell: Option<String> }
+    shell: Option<String>,
+    /// Start dit met Secure Boot aan? Uit het bestand zelf.
+    secure: bool }
 struct Item { c: CItem, st: St, last: Instant, active: u32, told_idle: bool }
 
 struct EfiTry { signed: bool, at: Instant, ok: bool }
@@ -673,13 +677,33 @@ fn efi_file(s: &Srv, mac: &str, ipxe: bool, discover: bool) -> &'static str {
 /// Bestaat de ISO uit niet meer dan één UEFI-programma?
 fn one_efi(r: &Ready) -> bool { r.idx.as_ref().map(|i| i.files.len() < 8 && i.has("EFI/BOOT/BOOTX64.EFI")).unwrap_or(false) }
 
-/// Heeft de ISO een ondertekende UEFI-lader (shim)? Zonder kan de kernel niet starten met Secure Boot aan.
-fn sb_signed(r: &Ready) -> bool {
-    let Some(b) = r.idx.as_ref().and_then(|i| i.read_small(&r.path, "EFI/BOOT/BOOTX64.EFI")) else { return false };
-    let u32at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize).unwrap_or(0);
-    let pe = u32at(60);
-    // PE32+: het vijfde item uit de datamap is de handtekening
-    b.get(pe..pe + 4) == Some(b"PE\0\0") && b.get(pe + 24..pe + 26) == Some(&[0x0b, 0x02]) && u32at(pe + 24 + 112 + 4 * 8 + 4) > 0
+/// Eerste UEFI-lader in het startdeel van een ISO (El Torito): een klein FAT-schijfje, waarin bestanden op een sector beginnen.
+fn start_part(iso: &str) -> Option<bool> {
+    let mut f = std::fs::File::open(iso).ok()?;
+    let mut read = |at: u64, n: usize| { let mut b = vec![]; f.seek(SeekFrom::Start(at)).ok()?; (&mut f).take(n as u64).read_to_end(&mut b).ok()?; Some(b) };
+    let d = read(17 * 2048, 2048)?;
+    if d.get(7..30) != Some(b"EL TORITO SPECIFICATION") { return None; }
+    let list = read(u32::from_le_bytes(d[71..75].try_into().ok()?) as u64 * 2048, 2048)?;
+    let mut efi = *list.get(1)? == 0xef;
+    let mut found = None;
+    for e in list.chunks_exact(32).skip(1) {
+        if e[0] == 0x90 || e[0] == 0x91 { efi = e[1] == 0xef; continue; }
+        if e[0] != 0x88 || !efi { continue; }
+        let b = read(u32::from_le_bytes(e[8..12].try_into().ok()?) as u64 * 2048, 16 << 20)?;
+        for i in (0..b.len()).step_by(512) { match crate::secure::by_microsoft(&b[i..]) { Some(true) => return Some(true), Some(false) => found = Some(false), None => {} } }
+    }
+    found
+}
+
+/// Start dit met Secure Boot aan? Windows gaat via het ondertekende wimboot, een Linux-kernel alleen via de shim uit de ISO zelf.
+fn starts_secure(boot: &Boot, idx: Option<&IsoIdx>, iso: &str) -> bool {
+    let own = || idx.and_then(|i| i.read_small(iso, "EFI/BOOT/BOOTX64.EFI")).and_then(|b| crate::secure::by_microsoft(&b));
+    match boot { Boot::Windows { .. } | Boot::WinPe { .. } => true, Boot::Linux { kernel, .. } => idx.is_some_and(|i| crate::secure::kernel_starts(iso, i, kernel)), Boot::San => own().or_else(|| start_part(iso)) == Some(true) }
+}
+
+/// Kan dit op een pc met Secure Boot aan niet starten? Wat nog niet te zeggen is telt niet.
+fn not_secure(x: &Item) -> bool {
+    match &x.st { St::Ready(r) => !r.secure, _ => is_nbxyz(&x.c) || x.c.secure == Some(false) }
 }
 
 /// Startscript voor de ondertekende iPXE. Staat Secure Boot toch uit, dan verder met onze eigen iPXE.
@@ -830,8 +854,9 @@ fn prepare(s: &Arc<Srv>, n: usize, path: String) {
     let shell = pe_shell(&boot, idx.as_ref(), &path).map(|(t, old)| { if old { s.slow.lock().unwrap().insert(n); } t });
     if matches!(boot, Boot::WinPe { .. }) && shell.is_none() { s.log(format!("{name}: its boot.wim could not be read, so it starts without the rest of the ISO")); }
     s.ev(serde_json::json!({"ev":"item","n":n,"kind":kind}));
+    let secure = starts_secure(&boot, idx.as_ref(), &path);
     let mut it = s.items.lock().unwrap();
-    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size, extra, shell })); x.last = Instant::now(); x.told_idle = false; }
+    if let Some(x) = it.get_mut(n) { x.c.path = Some(path.clone()); x.st = St::Ready(Box::new(Ready { path, idx, boot, size, extra, shell, secure })); x.last = Instant::now(); x.told_idle = false; }
 }
 
 /// OSDCloud leest zijn instellingen uit \\OSDCloud op een schijf. Die map gaat als zip mee en wordt op X: uitgepakt. (zip, aantal, te groot)
@@ -1580,13 +1605,16 @@ fn menu(s: &Srv, peer: &str) -> String {
     let mut o = String::from("#!ipxe\n");
     o += &format!("set srv {}\n", s.srv());
     o += &screen(s);
+    // Met Secure Boot aan alleen wat ook kan starten
     let sb = s.sb.lock().unwrap().contains(peer);
+    let show = |x: &Item| !(sb && not_secure(x));
+    let hidden = it.iter().filter(|x| !show(x)).count();
+    if hidden > 0 { s.log_once(format!("{peer} hidden {hidden}"), || format!("{peer} does not see {hidden} systems: they only start with Secure Boot off")); }
     let label = |i: usize, x: &Item| -> String {
         let n = clean(&x.c.name);
-        if is_nbxyz(&x.c) { return format!("{n}  (needs internet{})", if sb { " and Secure Boot off" } else { "" }); }
+        if is_nbxyz(&x.c) { return format!("{n}  (needs internet)"); }
         match &x.st {
-            St::Ready(r) => match &r.boot { Boot::San if one_efi(r) => n, Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"),
-                Boot::Linux { .. } if sb && !sb_signed(r) => format!("{n}  (needs Secure Boot off)"), _ => format!("{n}   ({})", need(x)) },
+            St::Ready(r) => match &r.boot { Boot::San if one_efi(r) => n, Boot::Linux { sure: false, .. } => format!("{n}  (may not work over the network)"), Boot::San => format!("{n}  (whole ISO, older PCs only)"), _ => format!("{n}   ({})", need(x)) },
             St::Down(p) => format!("{n}  (server is downloading it: {:.0}%)", p * 100.0),
             _ if x.c.path.is_none() => format!("{n}  (server downloads it first, {})", gb(x.c.size)),
             _ => { let _ = i; n }
@@ -1594,13 +1622,13 @@ fn menu(s: &Srv, peer: &str) -> String {
     };
     o += ":top\nmenu FlashrNet\n";
     if !op.banner.trim().is_empty() { o += &format!("item --gap {}\nitem --gap\n", clean(op.banner.trim())); }
-    let dt = default_for(s, peer, it.len());
+    let dt = default_for(s, peer, it.len()).filter(|d| show(&it[d.0]));
     let def = dt.map(|x| x.0);
     if let Some(d) = def { o += &format!("item s{d} {}\n", label(d, &it[d])); }
-    for f in op.favs.iter().filter(|f| **f < it.len() && Some(**f) != def) { o += &format!("item s{f} * {}\n", label(*f, &it[*f])); }
-    if def.is_some() || !op.favs.is_empty() { o += "item --gap\n"; }
+    for f in op.favs.iter().filter(|f| **f < it.len() && Some(**f) != def && show(&it[**f])) { o += &format!("item s{f} * {}\n", label(*f, &it[*f])); }
+    if def.is_some() || op.favs.iter().any(|f| it.get(*f).is_some_and(show)) { o += "item --gap\n"; }
     for (k, t) in FOLDERS {
-        let c = it.iter().filter(|x| x.c.folder == k).count();
+        let c = it.iter().filter(|x| x.c.folder == k && show(x)).count();
         if c > 0 { o += &format!("item dir_{k} {t}  ({c})\n"); }
     }
     o += "item --gap\nitem local Start this PC from its own disk\nitem reboot Restart this PC\n";
@@ -1610,9 +1638,9 @@ fn menu(s: &Srv, peer: &str) -> String {
     }
     o += "goto ${sel}\n:local\nexit 0\n:reboot\nreboot\n";
     for (k, t) in FOLDERS {
-        if !it.iter().any(|x| x.c.folder == k) { continue; }
+        if !it.iter().any(|x| x.c.folder == k && show(x)) { continue; }
         o += &format!(":dir_{k}\nmenu {t}\n");
-        for (i, x) in it.iter().enumerate().filter(|(_, x)| x.c.folder == k) { o += &format!("item s{i} {}\n", label(i, x)); }
+        for (i, x) in it.iter().enumerate().filter(|(_, x)| x.c.folder == k && show(x)) { o += &format!("item s{i} {}\n", label(i, x)); }
         o += "item --gap\nitem top < Back\nchoose sel || goto top\ngoto ${sel}\n";
     }
     let pin = clean(op.pin.trim());
@@ -1689,15 +1717,19 @@ fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
     let Some(x) = it.get_mut(n) else { return format!("#!ipxe\n{back}") };
     x.last = Instant::now();
     let name = clean(&x.c.name);
+    // Gekozen door de beheerder, of pas na het downloaden gebleken: zeggen wat er aan de hand is in plaats van een foutcode
+    if not_secure(x) && s.sb.lock().unwrap().contains(peer) {
+        s.log(format!("{peer}: {name} only starts with Secure Boot off"));
+        return format!("#!ipxe\n{clean_up}{}", fail.replace("echo Starting failed.", &format!("echo {name} is not signed for Secure Boot.\necho To use it, turn Secure Boot off in the BIOS of this PC.\necho")));
+    }
     if is_nbxyz(&x.c) {
-        let sb = if s.sb.lock().unwrap().contains(peer) { " Secure Boot must be off for this one." } else { "" };
         drop(it);
         s.log(format!("{peer} starts {name} straight from the internet"));
         seen(s, peer, Some(n), &name);
         return format!("#!ipxe\n{clean_up}echo Starting {name} from the internet...\niseq ${{platform}} efi || goto bios\n{RESET}\
 chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.efi || goto failed\ngoto back\n:bios\n{RESET}\
 chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ngoto back\n{}",
-            fail.replace("echo Starting failed.", &format!("echo Starting failed. This needs internet.{sb}")));
+            fail.replace("echo Starting failed.", "echo Starting failed. This needs internet."));
     }
     let same = old.is_some_and(|o| o <= 100);
     let wait = |step: u32, what: String| format!("#!ipxe\n{}set esc:hex 1b\necho -n ${{esc:string}}[?25l\n{}sleep 1 || goto back\ncpair --foreground 2 --background 9 0 ||\nchain --replace http://{srv}/boot/{n}/{step} || goto back\n{back}",
@@ -1724,8 +1756,8 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     for (j, x) in initrds.iter().enumerate() { o += &format!("initrd --name i{} http://{srv}/m/{n}{x} || goto failed\n", j + 1); }
                     // Secure Boot: de kernel start alleen via de ondertekende shim uit de ISO zelf.
                     let sb = s.sb.lock().unwrap().contains(peer);
-                    if sb && sb_signed(r) { o += &format!("shim http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\n"); }
-                    let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on and this system may not be signed for it.") } else { fail.clone() };
+                    if sb { o += &format!("shim http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\n"); }
+                    let fail = if sb { fail.replace("echo Starting failed.", "echo Starting failed. Secure Boot is on, that can be the reason.") } else { fail.clone() };
                     o + RESET + "boot || goto failed\n" + &fail
                 }
                 Boot::WinPe { wim, bcd, sdi, .. } => { let files: &[&str] = match (&r.shell, &r.extra) { (None, _) => &[], (_, None) => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.ps1"], _ => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.ps1", "flashr.zip"] };
@@ -2252,6 +2284,32 @@ mod tests {
         for i in 0..150 { lease(&mut l, &i.to_string()); }
         assert_eq!(l.len(), 101);
         assert_eq!(lease(&mut l, "149"), lease(&mut l, "149"));
+    }
+    #[test]
+    fn knows_who_signed_a_loader() {
+        use crate::secure::by_microsoft;
+        let shim = include_bytes!("../secureboot/debian/shimx64.efi");
+        assert_eq!(by_microsoft(shim), Some(true));
+        // Zonder handtekening, met een andere, en geen programma
+        let mut own = shim.to_vec();
+        let pe = u32::from_le_bytes(own[60..64].try_into().unwrap()) as usize + 24 + 112 + 32;
+        let at = u32::from_le_bytes(own[pe..pe + 4].try_into().unwrap()) as usize;
+        for b in &mut own[at..] { if *b == b'M' { *b = b'N'; } }
+        assert_eq!(by_microsoft(&own), Some(false));
+        own[pe..pe + 8].fill(0);
+        assert_eq!(by_microsoft(&own), Some(false));
+        assert_eq!((by_microsoft(b""), by_microsoft(b"MZ"), by_microsoft(&[0; 4096])), (None, None, None));
+        // Een ISO met de lader alleen in het startdeel
+        let mut iso = vec![0u8; 20 * 2048];
+        iso[17 * 2048 + 7..17 * 2048 + 30].copy_from_slice(b"EL TORITO SPECIFICATION"); iso[17 * 2048 + 71] = 18;
+        let t = 18 * 2048; iso[t + 32] = 0x88; iso[t + 64] = 0x91; iso[t + 65] = 0xef; iso[t + 96] = 0x88; iso[t + 104] = 19;
+        iso.extend_from_slice(shim);
+        let f = std::env::temp_dir().join(format!("flashr-signed-{}.iso", std::process::id())); let p = f.to_string_lossy().to_string();
+        std::fs::write(&f, &iso).unwrap();
+        assert!(starts_secure(&Boot::San, None, &p));
+        std::fs::write(&f, &iso[..20 * 2048]).unwrap();
+        assert!(!starts_secure(&Boot::San, None, &p));
+        std::fs::remove_file(f).unwrap();
     }
     #[test]
     fn reads_what_a_pc_says_about_itself() {

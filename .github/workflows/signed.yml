@@ -1,11 +1,11 @@
 name: Secure Boot list
 
-# Which systems of the catalog have a UEFI loader that Microsoft signed
+# Looks in the ISO of every system in the catalog: did Microsoft sign its UEFI loader? Fails when the catalog says something else
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/**"]
-    paths: [.github/workflows/signed.yml, tools/find_signed.py]
+    branches: ["**"]
+    paths: [.github/workflows/signed.yml, tools/find_signed.py, src-tauri/catalog.json]
 
 permissions:
   contents: read
@@ -18,4 +18,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: pip install -q pycdlib==1.23.0 && python3 tools/find_signed.py
+      - run: pip install -q pycdlib==1.23.0 && python3 tools/find_signed.py --check

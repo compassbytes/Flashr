@@ -304,7 +304,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     if list.is_empty() { return Err("There is nothing to offer yet. Add ISOs to the offline folder or turn on the whole catalog.".into()); }
     let items: Vec<serde_json::Value> = list.iter().map(|(o, p, src)| {
         let (icon, family) = match src { Src::Cat(i) => (Some(i.id.clone()), i.family.clone()), Src::Win(w) => (Some(w.product.clone()), None), Src::None => (None, None) };
-        serde_json::json!({ "name": o.name, "folder": o.folder, "path": p.as_ref().map(|p| p.to_string_lossy().to_string()), "size": o.size, "windows": o.windows, "icon": icon, "family": family })
+        serde_json::json!({ "name": o.name, "folder": o.folder, "path": p.as_ref().map(|p| p.to_string_lossy().to_string()), "size": o.size, "windows": o.windows, "icon": icon, "family": family, "secure": if let Src::Cat(i) = src { i.secure_boot } else { None } })
     }).collect();
     let default = opts.default_key.as_ref().and_then(|k| list.iter().position(|o| &o.0.key == k));
     let macs: Vec<String> = opts.macs.iter().map(|m| m.trim().to_lowercase().replace('-', ":")).filter(|m| m.len() == 17).collect();

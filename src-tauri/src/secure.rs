@@ -435,6 +435,20 @@ fn has(b: &[u8], t: &[u8]) -> bool { !t.is_empty() && b.windows(t.len()).any(|w|
 /// (Nobara tekent bijvoorbeeld met een eigen sleutel, die op elke pc eerst toegevoegd moet worden).
 fn trusts(shim: &[u8], sigs: &[Vec<u8>]) -> bool { sigs.iter().any(|s| issuer(s).is_some_and(|n| has(shim, n))) }
 
+/// Start deze kernel via de shim uit dezelfde ISO, op een pc met alleen de sleutels van Microsoft?
+pub(crate) fn kernel_starts(file: &str, ix: &IsoIdx, kernel: &str) -> bool {
+    let Some(shim) = ix.read_small(file, "EFI/BOOT/BOOTX64.EFI") else { return false };
+    by_microsoft(&shim) == Some(true) && signature(file, ix, kernel).is_some_and(|s| trusts(&shim, &s))
+}
+
+/// Is dit UEFI-programma door Microsoft ondertekend? Alleen dat vertrouwt elke pc. None = geen programma voor 64-bits pc's.
+pub(crate) fn by_microsoft(b: &[u8]) -> Option<bool> {
+    let pe = u32::from_le_bytes(b.get(60..64)?.try_into().ok()?) as usize;
+    if !b.starts_with(b"MZ") || b.get(pe..pe.checked_add(6)?)? != b"PE\0\0\x64\x86" || b.get(pe + 24..pe + 26)? != [0x0B, 0x02] { return None; }
+    let sigs = signatures(|at, len| b.get(at as usize..at as usize + len).map(<[u8]>::to_vec)).unwrap_or_default();
+    Some(sigs.iter().any(|s| ["Microsoft Corporation UEFI CA", "Microsoft UEFI CA", "Microsoft Windows Production", "Windows UEFI CA"].iter().any(|n| has(s, n.as_bytes()))))
+}
+
 /// Een GRUB met een lager nummer in de versieregel is ingetrokken; elke shim van nu weigert hem.
 fn revoked(grub: &[u8]) -> bool {
     let at = grub.windows(6).position(|w| w == b"\ngrub,").map(|i| i + 6);

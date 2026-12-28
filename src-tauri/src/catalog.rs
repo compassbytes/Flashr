@@ -83,6 +83,9 @@ pub struct Item {
     /// Subcategorie bij Hulptools (disks, backup, repair, wipe, net, test).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub: Option<String>,
+    /// false: niet door Microsoft ondertekend, start dus alleen met Secure Boot uit (tools/find_signed.py).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_boot: Option<bool>,
     pub file: String,
     pub license: String,
     pub homepage: String,
