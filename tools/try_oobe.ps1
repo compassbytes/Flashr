@@ -1,7 +1,8 @@
 # The first start of a new Windows 11 (the questions before anyone signs in) on a virtual PC, with the internet that FlashrNet passes on
 # or, to compare, with normal internet (NAT). Keeps pictures of the screen and the logs of Windows Update.
-# Usage: try_oobe.ps1 <program> flashr|nat
-param($exe, $net)
+# With "updates" Windows first installs all updates and restarts, before the questions: the way OSDCloud does it in SetupComplete.cmd.
+# Usage: try_oobe.ps1 <program> flashr|nat [updates]
+param($exe, $net, $first)
 $ErrorActionPreference = "Stop"
 $w = "$env:TEMP\oobe"; $out = "$PWD\out"; New-Item -ItemType Directory $w, $out -Force | Out-Null
 $url = (Select-String -Path tools\app_stick.py -Pattern "^WIN11 = '(.+)'").Matches[0].Groups[1].Value
@@ -17,6 +18,19 @@ Expand-WindowsImage -ImagePath "${iso}:\sources\install.wim" -Index $n -ApplyPat
 & "$env:WINDIR\System32\bcdboot.exe" "$c\Windows" /s $efi /f UEFI
 New-Item -ItemType Directory "$efi\EFI\Boot" -Force | Out-Null; Copy-Item "$c\Windows\Boot\EFI\bootmgfw.efi" "$efi\EFI\Boot\bootx64.efi" -Force
 $boot | Set-Partition -GptType "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
+if ($first) {
+  New-Item -ItemType Directory "$c\Windows\Setup\Scripts" -Force | Out-Null
+  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Setup\Scripts\up.ps1 > C:\up.log 2>&1" | Set-Content "$c\Windows\Setup\Scripts\SetupComplete.cmd" -Encoding ascii
+@'
+for ($i = 0; $i -lt 30 -and "$((Get-NetConnectionProfile).IPv4Connectivity)" -ne "Internet"; $i++) { Start-Sleep 4 }
+$s = New-Object -ComObject Microsoft.Update.Session
+$l = New-Object -ComObject Microsoft.Update.UpdateColl
+foreach ($u in $s.CreateUpdateSearcher().Search("IsInstalled=0").Updates) { "$(Get-Date) $($u.Title)"; if (-not $u.InstallationBehavior.CanRequestUserInput) { if (-not $u.EulaAccepted) { $u.AcceptEula() }; [void]$l.Add($u) } }
+$d = $s.CreateUpdateDownloader(); $d.Updates = $l; "$(Get-Date) download: $($d.Download().ResultCode)"
+$n = $s.CreateUpdateInstaller(); $n.Updates = $l; $r = $n.Install(); "$(Get-Date) install: $($r.ResultCode), restart: $($r.RebootRequired)"
+shutdown.exe /r /t 5
+'@ | Set-Content "$c\Windows\Setup\Scripts\up.ps1" -Encoding ascii
+}
 Dismount-VHD "$w\pc.vhdx"; Dismount-DiskImage "$w\win.iso" | Out-Null; Remove-Item "$w\win.iso"
 New-VMSwitch -Name cable -SwitchType Internal | Out-Null
 Get-NetAdapter | Where-Object Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
@@ -52,14 +66,14 @@ function key($k) { $kb = Get-CimAssociatedInstance -InputObject (Get-CimInstance
 function sum($m) { $s = [IO.MemoryStream]::new(); $m.Save($s, [Drawing.Imaging.ImageFormat]::Bmp); [BitConverter]::ToString([Security.Cryptography.MD5]::HashData($s.ToArray())) }
 # A screen that stands still asks something: the first three questions (country, keyboard, second keyboard) get the answer that is already chosen
 $last = ""; $still = 0; $asked = 0; $kept = ""
-while (((Get-Date) - $from).TotalMinutes -lt 45) {
+while (((Get-Date) - $from).TotalMinutes -lt $(if ($first) { 80 } else { 45 })) {
   Start-Sleep 8
   $t = [int]((Get-Date) - $from).TotalSeconds; $m = try { shot } catch { $null }; if (-not $m) { continue }
   $s = sum $m; if ($s -eq $last) { $still++ } else { $still = 0; $last = $s }
   if ($still -eq 2 -and $s -ne $kept) { $kept = $s; $m.Save("$out\$("{0:d4}" -f $t)-still.png") } elseif ($t % 60 -lt 9) { $m.Save("$out\$("{0:d4}" -f $t).png") }
   $m.Dispose()
-  if ($still -ge 3 -and $t -gt 60 -and $asked -lt 3) { "$t s: answer $($asked + 1)"; key 13; $asked++; $still = 0 }
-  elseif ($still -gt 40) { "$t s: nothing changes any more"; break }
+  if ($still -ge 3 -and $t -gt 60 -and (-not $first -or $t -gt 600) -and $asked -lt 3) { "$t s: answer $($asked + 1)"; key 13; $asked++; $still = 0 }
+  elseif ($still -gt $(if ($first) { 100 } else { 40 })) { "$t s: nothing changes any more"; break }
 }
 Stop-VM pc -TurnOff -Force
 if ($p) { $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }; $all.Result | Set-Content "$out\flashrnet.log" }
@@ -69,5 +83,6 @@ foreach ($l in "WindowsUpdateClient%4Operational", "Shell-Core%4Operational", "N
 }
 Get-WinEvent -Path "$c\Windows\System32\winevt\Logs\System.evtx" | Where-Object Level -in 1, 2, 3 | Sort-Object TimeCreated | ForEach-Object { "$($_.TimeCreated.ToString("HH:mm:ss")) $($_.ProviderName) $($_.Id) $($_.Message -replace '\s+', ' ')" } | Set-Content "$out\System.txt"
 Get-WindowsUpdateLog -ETLPath "$c\Windows\Logs\WindowsUpdate" -LogPath "$out\WindowsUpdate.log" -ErrorAction Continue 2>&1 | Out-Null
+Copy-Item "$c\up.log" $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$out\Panther" -Force | Out-Null; Copy-Item "$c\Windows\Panther\*.log", "$c\Windows\Panther\UnattendGC\*.log" "$out\Panther" -ErrorAction SilentlyContinue
 Dismount-VHD "$w\pc.vhdx"; exit 0
