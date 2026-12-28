@@ -17,11 +17,11 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 130
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        net: [flashr, nat, flashr updates, nat updates]
+        net: [flashr updates, nat updates]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

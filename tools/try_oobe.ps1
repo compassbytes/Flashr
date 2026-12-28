@@ -69,14 +69,15 @@ function key($k) { $kb = Get-CimAssociatedInstance -InputObject (Get-CimInstance
 function sum($m) { $s = [IO.MemoryStream]::new(); $m.Save($s, [Drawing.Imaging.ImageFormat]::Bmp); [BitConverter]::ToString([Security.Cryptography.MD5]::HashData($s.ToArray())) }
 # A screen that stands still asks something: the first three questions (country, keyboard, second keyboard) get the answer that is already chosen
 $last = ""; $still = 0; $asked = 0; $kept = ""
-while (((Get-Date) - $from).TotalMinutes -lt $(if ($first) { 80 } else { 45 })) {
+while (((Get-Date) - $from).TotalMinutes -lt $(if ($first) { 100 } else { 45 })) {
   Start-Sleep 8
   $t = [int]((Get-Date) - $from).TotalSeconds; $m = try { shot } catch { $null }; if (-not $m) { continue }
   $s = sum $m; if ($s -eq $last) { $still++ } else { $still = 0; $last = $s }
   if ($still -eq 2 -and $s -ne $kept) { $kept = $s; $m.Save("$out\$("{0:d4}" -f $t)-still.png") } elseif ($t % 60 -lt 9) { $m.Save("$out\$("{0:d4}" -f $t).png") }
-  $m.Dispose()
-  if ($still -ge 3 -and $t -gt 60 -and (-not $first -or $t -gt 600) -and $asked -lt 3) { "$t s: answer $($asked + 1)"; key 13; $asked++; $still = 0 }
-  elseif ($still -gt $(if ($first) { 100 } else { 40 })) { "$t s: nothing changes any more"; break }
+  # Behind the questions the screen is light; "Just a moment" is black and can stand still for a long time
+  $light = $m.GetPixel(300, 60).GetBrightness() -gt 0.5; $m.Dispose()
+  if ($still -ge 3 -and $light -and $asked -lt 3) { "$t s: answer $($asked + 1)"; key 13; $asked++; $still = 0 }
+  elseif ($still -gt 40 -and $light) { "$t s: nothing changes any more"; break }
 }
 Stop-VM pc -TurnOff -Force
 if ($p) { $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }; $all.Result | Set-Content "$out\flashrnet.log" }
