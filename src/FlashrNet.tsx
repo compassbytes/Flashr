@@ -18,6 +18,16 @@ const Switch = ({ on, set, label, disabled }: { on: boolean; set: () => void; la
   <button className={"switch" + (on ? " on" : "")} aria-pressed={on} aria-label={label} disabled={disabled} onClick={set}><span /></button>;
 const Line = ({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) =>
   <div className="fn-line"><div className="grow"><strong>{title}</strong>{sub && <span className="muted small">{sub}</span>}</div>{children}</div>;
+/** Bestanden voor Intune, van één pc (`id`) of van alle pc's die zich gemeld hebben. */
+const Intune = ({ hw, id }: { hw: Record<string, api.NbHw>; id?: string }) => {
+  const x = useX(), [note, setNote] = useState("");
+  const list = Object.entries(hw).filter(([k, h]) => h.serial && (!id || k === id)).map(([, h]) => h), ready = list.filter((h) => h.hash).length;
+  if (!list.length) return null;
+  const save = (hash: boolean) => api.nbIntune(id ?? null, hash).then((p) => { setNote(p); void api.openPath(p).catch(() => {}); }).catch((e) => setNote(String(e)));
+  return <Line title="Autopilot" sub={note || (id ? ready ? x.apReady : x.apWait : fill(x.apAll, { a: ready, b: list.length }))}>
+    <button className="btn small-btn" disabled={!ready} onClick={() => save(true)}><Icon name="download" /> {x.apHash}</button>
+    <button className="btn small-btn" title={x.apListSub} onClick={() => save(false)}><Icon name="download" /> {x.apList}</button></Line>;
+};
 const stateText = (x: NetTexts, p: Pc) => { const t = { wait: x.sWait, menu: x.sMenu, get: x.sGet, load: x.sLoad, done: x.sDone, stuck: x.sStuck, blocked: x.sBlocked, off: x.sOff }[p.state]; return (p.state === "load" || p.state === "get") && p.pct !== null ? `${t} ${p.pct}%` : t; };
 
 /** Wat er op het scherm van een pc staat, in het klein. */
@@ -242,6 +252,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
     </> : <div className={"fn-bar" + (st?.running ? " on" : "")}><i className={"nb-dot" + (st?.running ? " on" : on ? " wait" : "")} /><strong>{st?.running ? n.running : on ? n.starting : n.stopped}</strong><span className="muted grow">{st?.running ? `${addr} · ${pcs.length} ${x.pcs} · ${Math.round((rate[rate.length - 1] ?? 0) / 1e6)} MB/s` : addr}</span>{goBtn}</div>}
 
     {tab === "pcs" && <><Wait />
+      {Object.values(st?.hw ?? {}).some((h) => h.serial) && <div className="card"><Intune hw={st!.hw} /></div>}
       {all.length === 0 ? <div className="card empty with-fy"><Flashy mood="think" size={84} /><span className="muted">{st?.running ? n.noClients : x.pcsOff}</span></div> : <>
         {[...groups, ""].map((g) => { const list = all.filter((p) => p.state !== "wait" && (groups.includes(groupOf[p.id]) ? groupOf[p.id] : "") === g); if (!g && !list.length) return null;
           return <div key={g || "-"} className="card fn-group"><div className="panel-head wide"><strong className="fn-gname">{g || x.noGroup} <em>{list.length}</em></strong>
@@ -315,6 +326,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
         <Line title={x.once} sub={x.onceSub}><Select value={once[pc.id] ?? ""} onChange={(v) => set({ once: put(once, pc.id, v) })}><option value="">{x.onceNo}</option>{sys.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}</Select></Line>
         <Line title={x.always}><Select value={pr.autos[pc.id] ?? ""} onChange={(v) => set({ autos: put(pr.autos, pc.id, v) })}><option value="">{autos[pc.id] && !pr.autos[pc.id] ? fill(x.alwaysGroup, { n: sysName(autos[pc.id]) }) : n.fixedNone}</option>{sys.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}</Select></Line>
         <Line title={x.kind}><Select value={pr.styles[pc.id] ?? ""} onChange={(v) => set({ styles: put(pr.styles, pc.id, v) })}><option value="">{n.mAuto}</option><option value="gfx">{n.mGfx}</option><option value="text">{n.mText}</option></Select></Line>
+        {st && <Intune key={pc.id} hw={st.hw} id={pc.id} />}
         {mine.length > 0 && <div className="fn-hist"><strong>{x.before}</strong>{mine.slice(0, 4).map((s, i) => <div key={i}><span className="grow">{s.name}</span><span className={"nb-chip " + (s.result === "started" ? "ok" : s.result === "stuck" ? "bad" : "muted")}>{s.result === "started" ? n.rStarted : s.result === "stuck" ? n.rStuck : n.rStopped}</span><span className="muted small">{new Date(s.start * 1000).toLocaleString(t.locale, { dateStyle: "short", timeStyle: "short" })}</span></div>)}</div>}
       </div>
       <div className="dialog-actions">{!pc.ip && <button className="btn" onClick={() => { forget(pc.id); setPcOpen(null); }}><Icon name="eraser" /> {x.forget}</button>}<button className="btn" onClick={() => block(pc)}><Icon name={pc.state === "blocked" ? "check" : "lock"} /> {pc.state === "blocked" ? n.unblock : n.block}</button><button className="btn primary" onClick={() => setPcOpen(null)}>{n.done}</button></div>

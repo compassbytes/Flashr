@@ -1,5 +1,5 @@
 # An installed Windows 11 on a virtual PC with only the cable to FlashrNet: does it see the internet that Flashr passes on,
-# and can Windows Update find, download and install something? Usage: try_update.ps1 <program>
+# and can Windows Update find, download and install something? The hash for Autopilot must also arrive by itself. Usage: try_update.ps1 <program>
 param($exe)
 $ErrorActionPreference = "Stop"
 $w = "$env:TEMP\wu"; New-Item -ItemType Directory $w -Force | Out-Null
@@ -12,8 +12,13 @@ $boot = $disk | New-Partition -Size 300MB -AssignDriveLetter; $boot | Format-Vol
 $c = $disk | New-Partition -UseMaximumSize -AssignDriveLetter; $c | Format-Volume -FileSystem NTFS | Out-Null
 $c = "$(($c | Get-Partition).DriveLetter):"; $efi = "$(($boot | Get-Partition).DriveLetter):"
 Expand-WindowsImage -ImagePath "${iso}:\sources\install.wim" -Index 1 -ApplyPath "$c\" | Out-Null
-& "$c\Windows\System32\bcdboot.exe" "$c\Windows" /s $efi /f UEFI; if (-not (Test-Path "$efi\EFI\Boot\bootx64.efi")) { "FAIL no start files on $efi"; exit 1 }
+& "$env:WINDIR\System32\bcdboot.exe" "$c\Windows" /s $efi /f UEFI; "bcdboot: $LASTEXITCODE, Windows on ${c}, start files on ${efi}"
+if (-not [IO.File]::Exists("$efi\EFI\Microsoft\Boot\BCD")) { Get-Volume; "FAIL no start files on $efi"; exit 1 }
+New-Item -ItemType Directory "$efi\EFI\Boot" -Force | Out-Null; Copy-Item "$c\Windows\Boot\EFI\bootmgfw.efi" "$efi\EFI\Boot\bootx64.efi" -Force
 $boot | Set-Partition -GptType "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
+# What OSDCloud runs at its end, with the script for the first start in it
+$n = "$w\drivers.ps1"; (Get-Content src-tauri\netboot\drivers.ps1 -Raw).Replace("@AUTOPILOT@", (Get-Content src-tauri\netboot\autopilot.ps1 -Raw)).Replace("@SRV@", "10.42.0.1:8099") | Set-Content $n -Encoding ascii
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $n -Root $c -Ids "PCI\VEN_1234&DEV_FFFE"
 "Windows is on the disk after $([int]((Get-Date) - (Get-Process -Id $PID).StartTime).TotalMinutes) minutes"
 New-Item -ItemType Directory "$c\Windows\Panther" -Force | Out-Null
 $part = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
@@ -29,6 +34,8 @@ $part = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" languag
 @'
 function say($t) { for ($i = 0; $i -lt 30; $i++) { try { [void](New-Object Net.WebClient).DownloadString("http://10.42.0.1:8098/$([uri]::EscapeDataString($t))"); return } catch { Start-Sleep 2 } } }
 say "logged on"
+for ($i = 0; $i -lt 60 -and ((Get-Service FlashrAutopilot -ErrorAction SilentlyContinue) -or (Test-Path C:\Windows\Temp\flashr-autopilot.ps1)); $i++) { Start-Sleep 5 }
+say "autopilot: service $([bool](Get-Service FlashrAutopilot -ErrorAction SilentlyContinue)), script $(Test-Path C:\Windows\Temp\flashr-autopilot.ps1)"
 for ($i = 0; $i -lt 30 -and "$((Get-NetConnectionProfile).IPv4Connectivity)" -ne "Internet"; $i++) { Start-Sleep 4 }
 say "network: $((Get-NetConnectionProfile).IPv4Connectivity)"
 $s = New-Object -ComObject Microsoft.Update.Session
@@ -60,16 +67,19 @@ $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
 $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
 $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(); opts = @{ internet = $true } } | ConvertTo-Json -Compress -Depth 5))
-Start-Sleep 20; Start-VM wu; $from = Get-Date; $said = ""; $net = $false
+Start-Sleep 20; Start-VM wu; $from = Get-Date; $said = ""; $net = $gone = $false
 while ($said -notlike "end *" -and ((Get-Date) - $from).TotalMinutes -lt 40) {
   if (-not $l.Pending()) { Start-Sleep 1; continue }
   $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $s.ReadTimeout = 5000
   try { $said = ([Uri]::UnescapeDataString([IO.StreamReader]::new($s).ReadLine()) -replace "^GET /| HTTP/1.*$"); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length) } catch { }
-  $c.Close(); if ($said -eq "network: Internet") { $net = $true }
+  $c.Close(); if ($said -eq "network: Internet") { $net = $true }; if ($said -eq "autopilot: service False, script False") { $gone = $true }
   "$([int]((Get-Date) - $from).TotalSeconds) s: $said"
 }
 Stop-VM wu -TurnOff -Force
 $p.StandardInput.WriteLine('{"cmd":"stop"}'); $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { $p.Kill() }
-$all.Result
-if ($net -and $said -eq "end download=2 install=2") { "ok   Windows Update"; exit 0 }
-"FAIL internet seen: $net, last: $said"; exit 1
+$all.Result -replace '"hash":"[^"]+', '"hash":"...'
+$ap = [regex]::Match($all.Result, '"hash":"([^"]+)').Groups[1].Value; $ok = $true
+if ($gone -and $ap.Length -gt 1000 -and $all.Result -match "sent its hash") { "ok   Autopilot hash, $($ap.Length) characters" } else { "FAIL Autopilot: $($ap.Length) characters, gone after that: $gone"; $ok = $false }
+if ($net -and $said -eq "end download=2 install=2") { "ok   Windows Update" } else { "FAIL internet seen: $net, last: $said"; $ok = $false }
+if (-not $ok) { exit 1 }
+exit 0

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["**"]
-    paths: [.github/workflows/update.yml, tools/try_update.ps1, src-tauri/src/relay.rs]
+    paths: [.github/workflows/update.yml, tools/try_update.ps1, src-tauri/src/relay.rs, src-tauri/netboot/drivers.ps1, src-tauri/netboot/autopilot.ps1]
 
 concurrency:
   group: update-${{ github.ref }}

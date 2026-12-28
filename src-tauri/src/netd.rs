@@ -900,6 +900,8 @@ fn pe_shell(boot: &Boot, idx: Option<&IsoIdx>, iso: &str) -> Option<(String, boo
 /// OSDCloud voert na het plaatsen van Windows alle scripts in Config\\Scripts\\Shutdown uit. Daar komt het script bij dat drivers ophaalt.
 const OSD: &str = "set OSD=\nif defined ISO if exist %ISO%\\OSDCloud set OSD=1\nif exist \"%ProgramFiles%\\WindowsPowerShell\\Modules\\OSD*\" set OSD=1\nif defined OSD md %SystemDrive%\\OSDCloud\\Config\\Scripts\\Shutdown >nul 2>&1\nif defined OSD copy /y %SystemRoot%\\System32\\flashr.ps1 %SystemDrive%\\OSDCloud\\Config\\Scripts\\Shutdown\\flashr-drivers.ps1 >nul\n";
 static DRIVERS: &str = include_str!("../netboot/drivers.ps1");
+/// Zit in het script hierboven en stuurt bij de eerste start van Windows de hash voor Autopilot.
+static AUTOPILOT: &str = include_str!("../netboot/autopilot.ps1");
 
 /// In WinPE: de hele ISO als dvd-station aankoppelen, dat blijft zo tot de pc herstart. Lukt dat niet, dan tenminste de map OSDCloud op X: zetten.
 fn pe_cmd(s: &Srv, n: usize, zip: bool) -> String {
@@ -1347,7 +1349,7 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
         }
         let raw = url.split('?').next().unwrap_or("/");
         // Geen bestanden maar tekst, met tekens die in een pad niet mogen: pas bij het lezen omzetten
-        let path = if raw.starts_with("/hw/") || raw.starts_with("/say/") { raw.to_string() } else { pct_decode(raw) };
+        let path = if ["/hw/", "/say/", "/ap/"].iter().any(|x| raw.starts_with(x)) { raw.to_string() } else { pct_decode(raw) };
         let head = method == "HEAD";
         if !safe_rel(&path) { not_found(&mut c)?; return Ok(()); }
         let p = path.trim_start_matches('/');
@@ -1395,7 +1397,17 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             let (maker, model, serial) = hardware(x);
             // Het logboek wordt gedeeld om problemen op te lossen: daar komt het serienummer niet in
             if !(maker.is_empty() && model.is_empty()) { s.log(format!("{peer} is a {}", format!("{maker} {model}").trim())); }
-            s.ev(serde_json::json!({"ev":"hw","id":id,"maker":maker,"model":model,"serial":serial}));
+            s.ev(serde_json::json!({"ev":"hw","id":id,"maker":maker,"model":model,"serial":serial,"make":bios_text(x, "m="),"product":bios_text(x, "p=")}));
+        }
+        return send_bytes(c, "text/plain", b"ok\n", head);
+    }
+    // De hash voor Autopilot, uit het pas geplaatste Windows. Komt net als het serienummer nooit in het logboek
+    if let Some(x) = p.strip_prefix("ap/") {
+        let Some(hash) = autopilot_hash(x) else { return not_found(c) };
+        if !head {
+            s.log_once(format!("{peer} sent hash"), || format!("{peer} sent its hash for Windows Autopilot"));
+            let (maker, model, serial) = hardware(x);
+            s.ev(serde_json::json!({"ev":"ap","id":who(s, peer),"maker":maker,"model":model,"serial":serial,"make":bios_text(x, "m="),"product":bios_text(x, "p="),"hash":hash}));
         }
         return send_bytes(c, "text/plain", b"ok\n", head);
     }
@@ -1457,7 +1469,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             return match (f, zip) {
                 ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
                 ("flashr.cmd", z) => send_bytes(c, "text/plain", pe_cmd(s, n, z.is_some()).as_bytes(), head),
-                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@SRV@", &s.srv()).as_bytes(), head),
+                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@SRV@", &s.srv()).as_bytes(), head),
                 ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
             };
@@ -1766,14 +1778,23 @@ fn first_script(s: &Srv, peer: &str) -> String {
     t.replacen("#!ipxe\n", &ask, 1)
 }
 
-/// Wat een pc over zichzelf vertelt: (merk, model, serienummer). Plaatshouders die fabrikanten laten staan tellen niet.
+/// Eén tekst uit de BIOS, precies zoals die er staat. Plaatshouders die fabrikanten laten staan tellen niet.
+fn bios_text(p: &str, k: &str) -> String {
+    let v = p.split('/').find_map(|x| x.strip_prefix(k)).unwrap_or("");
+    let v = pct_decode(v).chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().to_string();
+    let l = v.to_ascii_lowercase();
+    if ["to be filled", "o.e.m", "default string", "system product", "system manufacturer", "system version", "system serial", "not specified", "not applicable", "invalid"].iter().any(|b| l.contains(b)) || l == "none" || l == "n/a" || l.chars().all(|c| "0-. ".contains(c)) { String::new() } else { v }
+}
+
+/// De hash is base64, onderweg met - en _ omdat het in een adres staat.
+fn autopilot_hash(p: &str) -> Option<String> {
+    let h = p.split('/').find_map(|x| x.strip_prefix("h="))?.replace('-', "+").replace('_', "/");
+    (h.len() >= 1000 && h.len() % 4 == 0 && h.trim_end_matches('=').bytes().all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')).then_some(h)
+}
+
+/// Wat een pc over zichzelf vertelt: (merk, model, serienummer).
 fn hardware(p: &str) -> (String, String, String) {
-    let get = |k: &str| {
-        let v = p.split('/').find_map(|x| x.strip_prefix(k)).unwrap_or("");
-        let v = pct_decode(v).chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().to_string();
-        let l = v.to_ascii_lowercase();
-        if ["to be filled", "o.e.m", "default string", "system product", "system manufacturer", "system version", "system serial", "not specified", "not applicable", "invalid"].iter().any(|b| l.contains(b)) || l == "none" || l == "n/a" || l.chars().all(|c| "0-. ".contains(c)) { String::new() } else { v }
-    };
+    let get = |k: &str| bios_text(p, k);
     let (mut maker, product, version) = (get("m="), get("p="), get("v="));
     for (a, b) in [("lenovo", "Lenovo"), ("hewlett", "HP"), ("hp", "HP"), ("dell", "Dell"), ("asus", "ASUS"), ("acer", "Acer"), ("micro-star", "MSI"), ("microsoft", "Microsoft"), ("gigabyte", "Gigabyte")] { if maker.to_ascii_lowercase().starts_with(a) { maker = b.into(); break; } }
     let model = if maker == "Lenovo" && version.len() > 3 { version } else { product };
@@ -2240,6 +2261,10 @@ mod tests {
         assert_eq!(h("m=HP/p=HP%20EliteBook%20840/v=SBKPF/s="), "HP|EliteBook 840|");
         assert_eq!(h("m=ASUS/p=System%20Product%20Name/v=System%20Version/s=Default%20string"), "ASUS||");
         assert_eq!(h("nonsense"), "||");
+        assert_eq!(bios_text("m=LENOVO/p=21XX0000MH/v=ThinkBook%2014", "p="), "21XX0000MH");
+        let hash = "aB3-_z09".repeat(500);
+        assert_eq!(autopilot_hash(&format!("m=X/p=Y/s=1/h={hash}")).unwrap(), "aB3+/z09".repeat(500));
+        assert!(autopilot_hash("m=X/h=abcd").is_none() && autopilot_hash(&format!("h={}", "a\"b,".repeat(500))).is_none() && autopilot_hash("m=X").is_none());
         assert!(safe_rel("/hw/m=Dell%20Inc./p=Latitude%205450/v=/s=X1"));
     }
 

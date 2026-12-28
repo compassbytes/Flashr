@@ -21,7 +21,41 @@ pub struct NbItem { pub key: String, pub name: String, pub folder: String, pub s
 pub struct NbClient { pub id: String, pub ip: String, pub mac: String, pub bios: bool, pub key: String, pub name: String, pub state: String, pub bytes: u64, pub total: u64, pub file: String, pub ago: u64 }
 /// Merk, model en serienummer van een pc, alleen in het geheugen zolang de server aanstaat.
 #[derive(Serialize, Clone, Default)]
-pub struct Hw { pub maker: String, pub model: String, pub serial: String }
+pub struct Hw {
+    pub maker: String, pub model: String, pub serial: String,
+    /// Merk en model letterlijk uit de BIOS: zo wil Intune ze.
+    #[serde(skip)] pub make: String, #[serde(skip)] pub product: String,
+    /// De hash zelf gaat niet naar het scherm, alleen of hij er is.
+    #[serde(serialize_with = "is_there")] pub hash: String,
+}
+fn is_there<S: serde::Serializer>(v: &str, s: S) -> Result<S::Ok, S::Error> { s.serialize_bool(!v.is_empty()) }
+
+/// Een lijst voor Intune, elke pc één keer. `hash`: het Autopilot-bestand, anders merk, model en serienummer (corporate identifiers, zonder kopregel).
+/// Intune neemt hooguit 500 regels per Autopilot-bestand en 5000 per andere lijst: meer pc's worden meer bestanden.
+fn intune_csv<'a>(pcs: impl Iterator<Item = &'a Hw>, hash: bool) -> Vec<String> {
+    let rows: std::collections::BTreeMap<String, String> = pcs.filter(|h| !h.serial.is_empty()).filter_map(|h| {
+        // Alleen gewone tekens: Intune weigert een Autopilot-bestand in Unicode
+        let f = |v: &str| { let v: String = v.chars().filter(|c| c.is_ascii() && *c != '"').collect(); if v.contains(',') { format!("\"{v}\"") } else { v } };
+        if hash { (!h.hash.is_empty()).then(|| (h.serial.clone(), format!("{},,{}", h.serial.replace([',', '"'], ""), h.hash))) }
+        else { (!h.make.is_empty() && !h.product.is_empty()).then(|| (h.serial.clone(), format!("{},{},{}", f(&h.make), f(&h.product), h.serial.replace(['.', ',', '"'], "")))) }
+    }).collect();
+    let head = if hash { "Device Serial Number,Windows Product ID,Hardware Hash\r\n" } else { "" };
+    rows.into_values().collect::<Vec<_>>().chunks(if hash { 500 } else { 5000 }).map(|c| format!("{head}{}\r\n", c.join("\r\n"))).collect()
+}
+
+/// Schrijft zo'n lijst in Documenten/Flashr, van één pc of van alle.
+#[tauri::command]
+pub fn nb_intune(app: tauri::AppHandle, id: Option<String>, hash: bool) -> Result<String, String> {
+    use tauri::Manager;
+    let files = P.lock().unwrap().as_ref().map(|p| intune_csv(p.st.hw.iter().filter(|(k, _)| id.as_ref().is_none_or(|i| i == *k)).map(|(_, h)| h), hash)).unwrap_or_default();
+    if files.is_empty() { return Err("No PC has sent this yet".into()); }
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let base = format!("{}-{}", if hash { "autopilot" } else { "corporate-identifiers" }, now());
+    let path = |i: usize| dir.join(if i == 0 { format!("{base}.csv") } else { format!("{base}-{}.csv", i + 1) });
+    for (i, text) in files.iter().enumerate() { std::fs::write(path(i), text).map_err(|e| e.to_string())?; }
+    Ok(path(0).to_string_lossy().to_string())
+}
 /// Regel in het logboek, met de tijd (unix) erbij.
 #[derive(Serialize, Clone)]
 pub struct LogLine { pub at: u64, pub msg: String }
@@ -350,9 +384,13 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
             c.key = key; c.name = name; c.bytes = 0; c.total = v["total"].as_u64().unwrap_or(0); c.state = "load".into();
         }
         "broken" => if let Some(l) = p.live.get_mut(v["id"].as_str().unwrap_or("")) { l.broken = Some(std::time::Instant::now()); },
-        "hw" => {
+        "hw" | "ap" => {
             let t = |k: &str| v[k].as_str().unwrap_or("").to_string();
-            p.st.hw.insert(t("id"), Hw { maker: t("maker"), model: t("model"), serial: t("serial") });
+            let new = Hw { maker: t("maker"), model: t("model"), serial: t("serial"), make: t("make"), product: t("product"), hash: t("hash") };
+            let h = p.st.hw.entry(t("id")).or_default();
+            // Dezelfde pc: wat al bekend was blijft staan. Windows weet het gewone model van een Lenovo niet
+            let same = h.serial == new.serial;
+            if !same || h.maker.is_empty() { *h = new } else if !new.hash.is_empty() { *h = Hw { maker: h.maker.clone(), model: h.model.clone(), ..new } }
         }
         "client" => {
             let id = v["id"].as_str().unwrap_or("").to_string();
@@ -616,6 +654,19 @@ mod tests {
         client(&mut p, &serde_json::json!({"id":"a","ip":"192.168.1.5","mac":"a"}));
         client(&mut p, &serde_json::json!({"id":"a","ip":"192.168.1.9","mac":"a"}));
         assert_eq!(p.st.clients.iter().map(|c| (c.id.as_str(), c.ip.as_str())).collect::<Vec<_>>(), [("a", "192.168.1.9")]);
+    }
+    #[test]
+    fn files_for_intune() {
+        let pc = |make: &str, product: &str, serial: &str, hash: &str| Hw { make: make.into(), product: product.into(), serial: serial.into(), hash: hash.into(), ..Default::default() };
+        let l = [pc("LENOVO", "21XX0000MH", "B.2", "qq+/=="), pc("Micro-Star Co., Ltd.", "Modern 14", "A1", ""), pc("LENOVO", "21XX0000MH", "B.2", "qq+/=="), pc("X", "Y", "", "zz")];
+        assert_eq!(intune_csv(l.iter(), true), ["Device Serial Number,Windows Product ID,Hardware Hash\r\nB.2,,qq+/==\r\n"]);
+        assert_eq!(intune_csv(l.iter(), false), ["\"Micro-Star Co., Ltd.\",Modern 14,A1\r\nLENOVO,21XX0000MH,B2\r\n"]);
+        assert!(intune_csv(l[3..].iter(), true).is_empty());
+        let many: Vec<Hw> = (0..501).map(|i| pc("X", "Y", &format!("S{i:03}"), "zz")).collect();
+        assert_eq!(intune_csv(many.iter(), true).iter().map(|f| f.lines().count()).collect::<Vec<_>>(), [501, 2]);
+        assert_eq!(intune_csv(many.iter(), false).len(), 1);
+        let j = serde_json::to_string(&l[0]).unwrap();
+        assert!(j.contains("\"hash\":true") && !j.contains("qq+") && !j.contains("21XX"));
     }
     #[test]
     fn code_never_widens() {

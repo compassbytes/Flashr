@@ -661,7 +661,7 @@ export interface NbItem { key: string; name: string; folder: string; status: str
 /** `id` = MAC-adres (of IP als dat onbekend is), `total` = zoveel laadt hij ongeveer (0 = onbekend). */
 export interface NbClient { id: string; ip: string; mac: string; bios: boolean; key: string; name: string; state: "menu" | "get" | "load" | "done" | "stuck"; bytes: number; total: number; file: string; ago: number }
 export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: NbLog[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string; /** Merk, model en serienummer per pc, zolang de server aanstaat. */ hw: Record<string, NbHw> }
-export interface NbHw { maker: string; model: string; serial: string }
+export interface NbHw { maker: string; model: string; serial: string; /** Heeft de pc zijn hash voor Autopilot al gestuurd? */ hash: boolean }
 export interface NbLog { at: number; msg: string }
 export interface NbNote { kind: "boot" | "dl" | "stuck" | "new"; id: string; ip: string; name: string; at: number }
 export interface NbSession { id?: string; ip: string; name: string; start: number; secs: number; bytes: number; result: string }
@@ -690,7 +690,7 @@ let demoNb: { t0: number; st: NbState; offline: boolean; pick: { n: number; t: n
 /** Demo: huidige beheeropties (pauze, vaste keuzes, toegangscode...). */
 export const demoMenu = (): NbMenu | null => demoNb?.menu ?? null;
 /** Demo: de "andere pc" kiest een item uit het netwerkmenu. */
-const demoHw: Record<string, NbHw> = Object.fromEntries([["00:d8:61:9e:22:b1", "MSI", "PRO DP21"], ["a4:bb:6d:11:c0:3f", "Dell", "Latitude 5450"], ["f4:4d:30:7b:05:12", "Lenovo", "ThinkBook 14 G7"], ["f4:4d:30:7b:05:19", "Lenovo", "ThinkBook 14 G7"], ["00:1f:16:aa:90:4c", "HP", "EliteDesk 800"], ["d8:bb:c1:3e:77:08", "MSI", "Modern 14"], ["3c:52:82:4a:10:7e", "HP", "EliteBook 840"]].map(([id, maker, model], i) => [id, { maker, model, serial: `DEMO-000${i + 1}` }]));
+const demoHw: Record<string, NbHw> = Object.fromEntries([["00:d8:61:9e:22:b1", "MSI", "PRO DP21"], ["a4:bb:6d:11:c0:3f", "Dell", "Latitude 5450"], ["f4:4d:30:7b:05:12", "Lenovo", "ThinkBook 14 G7"], ["f4:4d:30:7b:05:19", "Lenovo", "ThinkBook 14 G7"], ["00:1f:16:aa:90:4c", "HP", "EliteDesk 800"], ["d8:bb:c1:3e:77:08", "MSI", "Modern 14"], ["3c:52:82:4a:10:7e", "HP", "EliteBook 840"]].map(([id, maker, model], i) => [id, { maker, model, serial: `DEMO-000${i + 1}`, hash: i % 2 === 0 }]));
 const logLine = (msg: string): NbLog => ({ at: Math.floor(Date.now() / 1000), msg });
 export function nbDemoPick(n: number) {
   const d = demoNb; if (!d || !d.st.running) return;
@@ -822,6 +822,11 @@ let demoTemp = 8.7e9;
 export async function nbMenu(menu: NbMenu): Promise<void> {
   if (isDemo) { if (demoNb) { if (menu.paused !== demoNb.menu.paused) demoNb.st.log.push(logLine(menu.paused ? "Paused: PCs start from their own disk" : "Running again")); demoNb.menu = menu; } return; }
   return invoke("nb_menu", { menu });
+}
+/** Bestand voor Intune, van één pc of van alle: de Autopilot-hash, of merk, model en serienummer. */
+export async function nbIntune(id: string | null, hash: boolean): Promise<string> {
+  if (isDemo) return `Documents/Flashr/${hash ? "autopilot" : "corporate-identifiers"}.csv`;
+  return invoke("nb_intune", { id, hash });
 }
 export async function nbStopAfter(mins: number): Promise<void> {
   if (isDemo) { if (demoNb) demoNb.st.stopAt = mins ? Date.now() / 1000 + mins * 60 : 0; return; }

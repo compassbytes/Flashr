@@ -39,8 +39,27 @@ function Add($id, $row) {
   $false
 }
 
+# The hash for Windows Autopilot only exists in a running Windows: a service sends it at the first start and then removes itself.
+# Not in SetupComplete.cmd: OSDCloud writes that file itself, and Windows skips it with a license from the BIOS
+function Autopilot {
+  $script = @'
+@AUTOPILOT@
+'@
+  $script | Set-Content "$Root\Windows\Temp\flashr-autopilot.ps1" -Encoding ascii
+  [void](& reg.exe load HKLM\FlashrSys "$Root\Windows\System32\config\SYSTEM"); if ($LASTEXITCODE) { throw "the registry does not open" }
+  try {
+    $n = (Get-ItemProperty HKLM:\FlashrSys\Select).Default
+    $k = "HKLM\FlashrSys\ControlSet{0:d3}\Services\FlashrAutopilot" -f $n
+    $run = '%SystemRoot%\System32\cmd.exe /c start "" /b powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %SystemRoot%\Temp\flashr-autopilot.ps1'
+    foreach ($v in @("Type", "REG_DWORD", 16), @("Start", "REG_DWORD", 2), @("ErrorControl", "REG_DWORD", 0), @("ObjectName", "REG_SZ", "LocalSystem"), @("ImagePath", "REG_EXPAND_SZ", $run.Replace('"', '\"'))) {
+      [void](& reg.exe add $k /v $v[0] /t $v[1] /d $v[2] /f); if ($LASTEXITCODE) { throw "the service was not added" }
+    }
+  } finally { [gc]::Collect(); [gc]::WaitForPendingFinalizers(); [void](& reg.exe unload HKLM\FlashrSys) }
+}
+
 try {
   if (-not (Test-Path "$Root\Windows\System32\ntoskrnl.exe")) { exit 0 }
+  try { Autopilot } catch { Say "no Autopilot hash from this PC: $($_.Exception.Message)" }
   [Net.ServicePointManager]::SecurityProtocol = "Tls12"
   $build = (Get-Item "$Root\Windows\System32\ntoskrnl.exe").VersionInfo.FileBuildPart
   if (-not $Ids) {
