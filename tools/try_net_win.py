@@ -42,7 +42,7 @@ if LAN != 'none':
     if not has('(Windows'): print('FAIL Windows Setup has no network')
     elif not done: print('FAIL Windows was not installed')
     else:
-        got = sh(f'L=$(losetup -fP --show {d}/disk.raw); mkdir {d}/w; mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls {d}/w/Windows/System32/DriverStore/FileRepository | grep -iE 'netkvm|flashr'; ls {d}/w {d}/w/Windows/Panther | tr '\\n' ' '; umount {d}/w; losetup -d $L', check=False)
+        got = sh(f'L=$(losetup -fP --show {d}/disk.raw); mkdir {d}/w; mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls {d}/w/Windows/System32/DriverStore/FileRepository | grep -iE "netkvm|flashr"; ls {d}/w {d}/w/Windows/Panther | tr "\\n" " "; umount {d}/w; losetup -d $L', check=False)
         print('in the new Windows:', got.strip() or 'no driver'); ok = 'netkvm' in got
 print('ok  ' if ok else 'FAIL', 'Windows over the network,', 'without drivers' if LAN == 'none' else 'with drivers')
 sys.exit(not ok)
