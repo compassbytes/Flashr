@@ -2557,7 +2557,7 @@ function InstallWatch({ items, disk, onClose }: { items: Item[]; disk?: UsbDisk;
       <div className="dialog nb-setup" onClick={(e) => e.stopPropagation()}>
         <div className={"nb-anim put " + (done ? "done" : "")}>
           <div className="put-apps">{items.slice(0, 4).map((i, k) => <span key={i.id} style={{ animationDelay: `${k * 0.35}s` }}><AppIcon item={i} size={46} /></span>)}</div>
-          <StickScene disk={disk} f={p} />
+          {stick === t.libChip ? <FolderScene f={p} /> : <StickScene disk={disk} f={p} />}
           {done && <span className="ready-badge small"><Icon name="check" /></span>}
         </div>
         <h2>{done ? fill(stick === t.libChip ? t.libDone : t.addDone, { n: names, s: stick }) : fill(t.ipBusy, { n: names })}</h2>
@@ -2582,10 +2582,29 @@ function CatWatch({ catalog }: { catalog: Catalog }) {
   return <InstallWatch key={on.join()} items={catalog.items.filter((i) => on.includes(i.id))} disk={catSticks.find((s) => s.name === stick)} onClose={() => openWatch(null)} />;
 }
 
-/** De liggende stick in een venster: loopt vol en toont het merk, of de F als het merk onbekend is. */
+/** De liggende stick in een venster: loopt vol en toont het merk, of de F in de lengte, zoals op de stick zelf, als het merk onbekend is. */
 function StickScene({ disk, f }: { disk?: UsbDisk; f: number }) {
   const brand = disk ? brandOf(disk) : null;
-  return <div className="nb-a-stick"><StickView color={brand?.color}><span className="nb-a-fill" style={{ width: `${f * 100}%` }} /><span className="nb-a-name">{brand?.name ?? <svg viewBox="215 258 86 144" aria-hidden><path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg>}</span></StickView></div>;
+  return <div className="nb-a-stick"><StickView color={brand?.color}><span className="nb-a-fill" style={{ width: `${f * 100}%` }} /><span className={"nb-a-name" + (brand ? "" : " own")}>{brand?.name ?? <svg viewBox="103 249 242 72" aria-hidden><path transform="translate(229 285) scale(.8) rotate(90) translate(-258 -330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg>}</span></StickView></div>;
+}
+
+/** Hetzelfde voor de offline map: een map op de pc die volloopt, in de stijl van de stick. */
+function FolderScene({ f }: { f: number }) {
+  return <div className="nb-a-stick nb-a-folder">
+    <svg viewBox="0 0 200 146" aria-hidden>
+      <defs>
+        <linearGradient id="fsb" x2="0" y2="1"><stop stopColor="#3a4150" /><stop offset=".3" stopColor="#1b1f28" /><stop offset="1" stopColor="#0b0e14" /></linearGradient>
+        <linearGradient id="fsf"><stop stopColor="#0b63e5" /><stop offset="1" stopColor="#1fb6f0" /></linearGradient>
+        <clipPath id="fsc"><rect x="12" y="50" width="176" height="84" rx="10" /></clipPath>
+      </defs>
+      <path d="M16 4H70Q77 4 81 9L88 18Q91 22 97 22H180Q194 22 194 36V110H6V14Q6 4 16 4Z" fill="#2b3240" />
+      <rect x="18" y="29" width="164" height="60" rx="6" fill="#dfe6ef" />
+      <path d="M14 38H186Q200 38 200 52V130Q200 146 184 146H16Q0 146 0 130V52Q0 38 14 38Z" fill="url(#fsb)" />
+      <path d="M14 39H186" stroke="#fff" strokeOpacity=".3" strokeWidth="1.6" strokeLinecap="round" />
+      <g clipPath="url(#fsc)"><path d="M12 50H188V134H12Z" fill="#070a10" /><rect className="fs-fill" x="12" y="50" width="176" height="84" fill="url(#fsf)" style={{ transform: `scaleX(${f})` }} /></g>
+      <path transform="translate(100 92) scale(.52) rotate(30) translate(-258 -330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" fill="#fff" />
+    </svg>
+  </div>;
 }
 
 /** Het instelvenster: animatie van stick naar pc's, voortgang en stappen. */
