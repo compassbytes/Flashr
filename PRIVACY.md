@@ -12,6 +12,7 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 | You choose a system, tool or driver | The official source of that item | Download it and its checksum |
 | You choose Windows 10 or 11 | Microsoft | Request the download link and download Windows |
 | You choose Drivers in the Catalog | Microsoft (Windows Update) | Download network drivers |
+| You start the FlashrNet server in the app | Microsoft (Windows Update) | Download network drivers for Windows Setup, if they are not on your PC yet |
 | You choose programs in Windows Applications | Microsoft (the public winget list) and the maker of each program | Look up the latest version and checksum and download the program |
 | You let Flashr take over the programs of this PC | Microsoft (winget), if it is on your PC | Recognise your programs; the resulting list stays on your PC |
 | You turn on the FlashrNet server for a stick | `github.com` | Download the server image |

@@ -1,32 +1,32 @@
 {
   "en": [
-    "New in the Catalog: Drivers. Network and Wi-Fi drivers of all big brands on your stick, and Windows Setup picks what your PC needs.",
-    "FlashrNet saves files for Intune: the Autopilot hash, or brand, model and serial number. Per PC or for all PCs in one file.",
-    "With Secure Boot on, FlashrNet in the app shows which systems need it off. Its text menu looks like the boot menu, and Flashr also offers stick updates."
+    "Windows installs over the network on new laptops too: the FlashrNet server in the app now sends network drivers along to Windows Setup.",
+    "The Flashr logo has a new, brighter blue in the app, the boot menu and FlashrNet. Flashr offers to update your stick.",
+    "Downloads to the offline folder now show a folder that fills up, and the logo on the stick lies along the stick."
   ],
   "nl": [
-    "Nieuw in de Catalogus: Drivers. Netwerk- en wifidrivers van alle grote merken op je stick, en Windows Setup kiest wat je pc nodig heeft.",
-    "FlashrNet bewaart bestanden voor Intune: de Autopilot-hash, of merk, model en serienummer. Per pc of van alle pc's in één bestand.",
-    "Met Secure Boot aan zie je in FlashrNet in de app bij welke systemen het uit moet. Het tekstmenu lijkt op het bootmenu, en Flashr biedt ook stick-updates aan."
+    "Windows installeert via het netwerk nu ook op nieuwe laptops: de FlashrNet-server in de app stuurt netwerkdrivers mee naar Windows Setup.",
+    "Het Flashr-logo heeft een nieuw, helderder blauw in de app, het bootmenu en FlashrNet. Flashr biedt aan om je stick bij te werken.",
+    "Downloads naar de offline map tonen nu een map die volloopt, en het logo op de stick ligt in de lengte."
   ],
   "de": [
-    "Neu im Katalog: Treiber. Netzwerk- und WLAN-Treiber aller großen Marken auf deinem Stick, und Windows Setup wählt, was dein PC braucht.",
-    "FlashrNet speichert Dateien für Intune: den Autopilot-Hash oder Marke, Modell und Seriennummer. Pro PC oder für alle PCs in einer Datei.",
-    "Mit Secure Boot zeigt FlashrNet in der App, wo es ausgeschaltet sein muss. Das Textmenü gleicht dem Bootmenü, und Flashr bietet auch Stick-Updates an."
+    "Windows lässt sich nun auch auf neuen Laptops über das Netzwerk installieren: Der FlashrNet-Server der App gibt Windows Setup Netzwerktreiber mit.",
+    "Das Flashr-Logo hat ein neues, helleres Blau in der App, im Bootmenü und in FlashrNet. Flashr bietet an, deinen Stick zu aktualisieren.",
+    "Downloads in den Offline-Ordner zeigen jetzt einen Ordner, der sich füllt, und das Logo auf dem Stick liegt längs."
   ],
   "fr": [
-    "Nouveau dans le catalogue : les pilotes réseau et Wi-Fi des grandes marques sur votre clé. L'installation de Windows prend ce qu'il faut.",
-    "FlashrNet enregistre des fichiers pour Intune : le hash Autopilot, ou marque, modèle et numéro de série. Par PC ou pour tous les PC.",
-    "Avec Secure Boot, FlashrNet dans l'app indique les systèmes qui exigent de le couper. Flashr propose aussi de mettre à jour la clé après chaque mise à jour."
+    "Windows s'installe aussi par le réseau sur les nouveaux portables : le serveur FlashrNet de l'app fournit les pilotes réseau à l'installation.",
+    "Le logo Flashr a un nouveau bleu, plus vif, dans l'app, le menu de démarrage et FlashrNet. Flashr propose de mettre à jour votre clé.",
+    "Les téléchargements vers le dossier hors ligne montrent un dossier qui se remplit, et le logo est placé dans la longueur de la clé."
   ],
   "es": [
-    "Nuevo en el catálogo: controladores de red y Wi-Fi de todas las grandes marcas en tu USB. La instalación de Windows elige lo que hace falta.",
-    "FlashrNet guarda archivos para Intune: el hash de Autopilot, o marca, modelo y número de serie. Por PC o de todos los PC en un archivo.",
-    "Con Secure Boot, FlashrNet en la app indica qué sistemas piden desactivarlo. Su menú se parece al de arranque, y Flashr también ofrece actualizar el USB."
+    "Windows se instala por red también en portátiles nuevos: el servidor FlashrNet de la app envía los controladores de red a la instalación.",
+    "El logo de Flashr tiene un azul nuevo y más vivo en la app, el menú de arranque y FlashrNet. Flashr ofrece actualizar tu USB.",
+    "Las descargas a la carpeta sin conexión muestran una carpeta que se llena, y el logo del USB va a lo largo."
   ],
   "it": [
-    "Novità nel catalogo: driver di rete e Wi-Fi di tutte le grandi marche sulla chiavetta. L'installazione di Windows sceglie quelli che servono.",
-    "FlashrNet salva file per Intune: l'hash Autopilot, oppure marca, modello e numero di serie. Per un PC o per tutti i PC in un file.",
-    "Con Secure Boot, FlashrNet nell'app indica i sistemi che chiedono di spegnerlo. Il menu somiglia a quello di avvio, e Flashr propone di aggiornare la chiavetta."
+    "Windows si installa via rete anche sui portatili nuovi: il server FlashrNet dell'app invia i driver di rete all'installazione.",
+    "Il logo Flashr ha un nuovo blu più vivace nell'app, nel menu di avvio e in FlashrNet. Flashr propone di aggiornare la chiavetta.",
+    "I download nella cartella offline mostrano una cartella che si riempie, e il logo sulla chiavetta è disposto per il lungo."
   ]
 }
