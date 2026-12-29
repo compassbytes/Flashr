@@ -308,7 +308,8 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     }).collect();
     let default = opts.default_key.as_ref().and_then(|k| list.iter().position(|o| &o.0.key == k));
     let macs: Vec<String> = opts.macs.iter().map(|m| m.trim().to_lowercase().replace('-', ":")).filter(|m| m.len() == 17).collect();
-    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall,
+    let lan = builder::cache_dir(&app)?.join("network-drivers");
+    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan,
         "opts": menu_json(&list.iter().map(|x| x.0.key.clone()).collect::<Vec<_>>(), &opts.menu) });
     let tmpdir = builder::cache_dir(&app)?.join("netboot");
     let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {
@@ -322,6 +323,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
         push_log(p, format!("Network: {} on {}, {}. Internet for other PCs: {}. Firewall rules: {}. {} systems in the menu", opts.ip, opts.iface.as_deref().unwrap_or("?"), if opts.direct { "direct cable" } else { "with a router" }, yes(opts.direct && opts.menu.internet), yes(opts.firewall), list.len()));
     }
     { let app = app.clone(); std::thread::spawn(move || watch(app)); }
+    tauri::async_runtime::spawn(fetch_lan(lan));
 
     // Hulpproces starten: Windows = deze exe (de app draait al als beheerder), Linux = via pkexec.
     let exe = std::env::var("APPIMAGE").ok().map(PathBuf::from).unwrap_or(std::env::current_exe().map_err(|e| e.to_string())?);
@@ -517,6 +519,22 @@ async fn fetch_for(app: AppHandle, n: usize, mut it: catalog::Item, offline: boo
         Ok(dest)
     }.await;
     fetched(&app, n, &it.name, offline, r);
+}
+
+/// Netwerkdrivers voor Windows Setup op nieuwe laptops (samen een paar MB, uit het item Drivers van de catalogus, rechtstreeks van Microsoft).
+/// Zonder internet blijft het bij wat er al staat.
+async fn fetch_lan(dir: PathBuf) {
+    let parts: Vec<_> = catalog::load().items.into_iter().filter(|i| i.sub.as_deref() == Some("drivers")).flat_map(|i| i.parts).filter(|p| p.name.contains("Ethernet")).collect();
+    if parts.is_empty() || std::fs::create_dir_all(&dir).is_err() { return; }
+    let name = |p: &catalog::Part| format!("flashr-lan-{}.cab", &p.sha256[..8]);
+    // Oude versies weg
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let f = e.file_name().to_string_lossy().to_string();
+        if !parts.iter().any(|p| f.starts_with(name(p).trim_end_matches(".cab"))) { let _ = std::fs::remove_file(e.path()); }
+    }
+    let mut bad = None;
+    for p in &parts { if let Err(e) = crate::util::download_verified(&p.url, &p.sha256, &dir.join(name(p)), |_, _| {}).await { bad = Some(e); } }
+    if let (Some(e), Some(p)) = (bad, P.lock().unwrap().as_mut()) { push_log(p, format!("Not all network drivers for Windows Setup could be downloaded: {e}")); }
 }
 
 #[tauri::command]

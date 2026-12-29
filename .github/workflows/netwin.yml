@@ -1,0 +1,58 @@
+name: Windows over the network
+
+# A network card that Windows Setup does not know: with the drivers FlashrNet sends along Windows must still install
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs]
+
+concurrency:
+  group: netwin-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { win: WIN11, drivers: lan }
+          - { win: WIN10, drivers: lan }
+          - { win: WIN11, drivers: none }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare
+        run: |
+          sudo chmod 666 /dev/kvm; sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          curl -fsSL --retry 4 --retry-all-errors -A curl -o win.iso "$(sed -n "s/^${{ matrix.win }} = '\(.*\)'/\1/p" tools/app_stick.py)" &
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf ipxe-qemu mtools dosfstools ntfs-3g gcab p7zip-full imagemagick tesseract-ocr libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
+          wait $!
+      - run: |
+          rustup toolchain install $RUST --profile minimal; rustup default $RUST
+          mkdir -p dist; cd src-tauri; cargo build --locked
+      # The drivers the app fetches, and the one for the network card of the virtual PC (signed by Microsoft, from the virtio project)
+      - if: matrix.drivers != 'none'
+        run: |
+          mkdir lan; python3 - <<'P'
+          import hashlib, json, urllib.request
+          for p in json.load(open('src-tauri/catalog.json'))['drivers'][0]['parts']:
+              if 'Ethernet' in p['name']:
+                  b = urllib.request.urlopen(p['url']).read(); assert hashlib.sha256(b).hexdigest() == p['sha256']
+                  open(f"lan/flashr-lan-{p['sha256'][:8]}.cab", 'wb').write(b); print(p['name'], len(b))
+          P
+          for f in lan/*.cab; do 7z x -y -ox/$(basename $f) $f > /dev/null; done; echo "Lenovo and other new laptops, Intel I219 in the drivers:"; grep -raohE 'V.?E.?N.?_.?8.?0.?8.?6.?&.?D.?E.?V.?_.?[0-9A-Fa-f].?[0-9A-Fa-f].?[0-9A-Fa-f].?[0-9A-Fa-f]' x --include=*.inf | tr -d '\0' | sort -u | tr '\n' ' '
+          curl -fsSL --retry 4 -o v.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
+          7z e -y -ov v.iso 'NetKVM/${{ matrix.win == 'WIN10' && 'w10' || 'w11' }}/amd64/*' > /dev/null; rm v.iso v/*.pdb; ls v; (cd v; gcab -c ../lan/flashr-lan-test.cab *); ls -la lan
+      - run: sudo python3 -u tools/try_net_win.py src-tauri/target/debug/flashr-app win.iso ${{ matrix.drivers == 'none' && 'none' || 'lan' }}
