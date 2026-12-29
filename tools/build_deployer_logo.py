@@ -28,7 +28,7 @@ for i, c in enumerate("DEPLOYER"):
     x += (r - l) * k + GAP
 right = x - GAP + PAD
 label = f'<rect x="{left:.1f}" y="{BASE - CAP:.1f}" width="{right - left:.1f}" height="{CAP}" rx="16" fill="url(#adp)"/><path fill="#fff" d="{text}"/>\n'
-blue = f'<linearGradient id="adp" gradientUnits="userSpaceOnUse" x1="{left:.0f}" y1="0" x2="{right:.0f}" y2="0"><stop offset="0" stop-color="#0A32C2"/><stop offset="1" stop-color="#1C93F0"/></linearGradient>'
+blue = f'<linearGradient id="adp" gradientUnits="userSpaceOnUse" x1="{left:.0f}" y1="0" x2="{right:.0f}" y2="0"><stop offset="0" stop-color="#1546E0"/><stop offset="1" stop-color="#1FADF3"/></linearGradient>'
 for tone in ("light", "dark"):
     s = open(f"{b}logo-{tone}.svg").read()
     s = s.replace("</defs>", blue + "</defs>", 1)
