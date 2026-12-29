@@ -34,7 +34,7 @@ def stopped():
 old = ''; done = False; has = lambda x: any(x in l for l in log); ok = False
 while not done and time.time() - begin < 1500:
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
-    if t != old: print(f'{time.time() - begin:.0f} s: {t[-700:]}', flush=True); old = t
+    if t != old: print(f'{time.time() - begin:.0f} s: {t[-260:]}', flush=True); old = t
     if LAN == 'none' and has('did not ask for an address'): ok = not has('(Windows'); break
     if re.search('installation has failed|unexpected error', t): break
 vm.kill(); app.stdin.close(); time.sleep(3); app.kill()
