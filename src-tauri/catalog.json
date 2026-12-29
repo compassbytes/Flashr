@@ -17,10 +17,10 @@
     }
   },
   "netserver": {
-    "version": "1.13",
-    "url": "https://github.com/compassbytes/Flashr/releases/download/netserver-1.13/FlashrNet-1.13.iso",
-    "sha256": "bad1755de706ad2ab435b54ab2332e5988f0b2fbcab1964b5581d58c3a0e8cf0",
-    "file": "flashr-netserver-1.13.iso"
+    "version": "1.14",
+    "url": "https://github.com/compassbytes/Flashr/releases/download/netserver-1.14/FlashrNet-1.14.iso",
+    "sha256": "f4b85753e22dbb5dee93399bfd351fffc9a7c44e347465716862090d3fa48cf9",
+    "file": "flashr-netserver-1.14.iso"
   },
   "items": [
     {
