@@ -2286,14 +2286,14 @@ function StickIcon({ disk, size = 64 }: { disk: UsbDisk; size?: number }) {
         <linearGradient id={id + "b"} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4a5468" /><stop offset=".18" stopColor="#1a1e27" /><stop offset=".6" stopColor="#07090d" /><stop offset="1" stopColor="#181c25" /></linearGradient>
         <linearGradient id={id + "s"} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".3" /><stop offset=".25" stopColor="#fff" stopOpacity="0" /><stop offset=".7" stopColor="#000" stopOpacity=".1" /><stop offset="1" stopColor="#000" stopOpacity=".2" /></linearGradient>
         <linearGradient id={id + "m"} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#9aa5b5" /><stop offset=".35" stopColor="#f2f5f9" /><stop offset="1" stopColor="#b7c1cf" /></linearGradient>
-        <linearGradient id={id + "f"} x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#1f5bff" /><stop offset="1" stopColor="#22c7f5" /></linearGradient>
+        <linearGradient id={id + "f"} x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#0A32C2" /><stop offset="1" stopColor="#1C93F0" /></linearGradient>
       </defs>
       <rect x="233" y="13" width="104" height="26" rx="8" fill="#232833" />
       <rect x="508" y="50" width="134" height="96" rx="10" fill={`url(#${id}m)`} />
       <rect x="566" y="66" width="32" height="20" rx="3" fill="#0b1020" opacity=".8" /><rect x="566" y="110" width="32" height="20" rx="3" fill="#0b1020" opacity=".8" />
       <path d={body} fill={b ? b.color : `url(#${id}b)`} />
       <path d={body} fill={`url(#${id}s)`} />
-      <path d={body} fill="none" stroke={b ? "#fff" : "#5f7fd6"} strokeOpacity={b ? 0.3 : 0.8} strokeWidth="4" />
+      <path d={body} fill="none" stroke={b ? "#fff" : "#5F8BF5"} strokeOpacity={b ? 0.3 : 0.8} strokeWidth="4" />
       {b
         ? <text x="274" y="118" textAnchor="middle" fontFamily="Sora, sans-serif" fontWeight="800" fontSize={b.name.length > 8 ? 58 : 70} letterSpacing="-1" fill="#fff">{b.name}</text>
         : <path transform="translate(150 98) rotate(14) scale(.75) translate(-258 -330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" fill={`url(#${id}f)`} />}

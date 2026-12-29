@@ -19,13 +19,13 @@ vec3 env(vec3 r){ vec3 c=mix(vec3(.05,.07,.12),vec3(.30,.36,.46),smoothstep(-.9,
 void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,n); float nv=max(dot(n,v),0.), f=pow(1.-nv,5.); vec3 e=env(r), c;
   float key=max(dot(n,normalize(vec3(-.45,.75,.7))),0.);
   if(vm<.5){ float d=bolt(vl.xy)*step(.5,abs(vq.z)); vec3 base=mix(vec3(.020,.024,.034),vec3(.034,.040,.055),dark);
-    c=base*(.5+2.2*key)+e*(.12+.75*f); c+=vec3(.12,.30,.95)*pow(1.-nv,2.2)*(.42+.2*dark);
-    if(abs(vq.z)>.5){ c+=vec3(.05,.42,1.)*exp(-max(d,0.)*9.)*(.20+.5*pulse); c*=mix(.55,1.,smoothstep(0.,.035,d)); } }
+    c=base*(.5+2.2*key)+e*(.12+.75*f); c+=vec3(.09,.26,.91)*pow(1.-nv,2.2)*(.42+.2*dark);
+    if(abs(vq.z)>.5){ c+=vec3(.03,.28,.90)*exp(-max(d,0.)*9.)*(.20+.5*pulse); c*=mix(.55,1.,smoothstep(0.,.035,d)); } }
   else if(vm<1.5){ float br=fract(sin(floor(vl.y*190.)*12.9)*437.5)*.05; c=vec3(.60,.64,.70)*(.42+.5*key)+e*(.52+br)*vec3(.95,.98,1.02);
     if(abs(vq.z)>.9){ float h=min(rr(vl.xy,vec2(-.27,1.47),vec2(.10,.09),.02),rr(vl.xy,vec2(.09,1.47),vec2(.10,.09),.02)); c=mix(vec3(.03,.045,.08)+vec3(.05,.35,.9)*pulse*.5,c,smoothstep(-.008,.008,h)); c*=mix(1.,.72,(1.-smoothstep(0.,.03,h))*step(0.,h)); }
     c*=mix(.45,1.,smoothstep(.88,1.02,vy)); }
   else if(vm<2.5){ c=vec3(.07,.08,.11)*(.5+key)+e*.09; }
-  else { float k=clamp((vl.y+1.02)/1.32+vl.x*.25,0.,1.); vec3 a=mix(vec3(.085,.33,1.),vec3(.13,.80,.98),k); float s=1.-smoothstep(0.,.16,abs(k-(1.25-1.5*pulse)));
+  else { float k=clamp((vl.y+1.02)/1.32+vl.x*.25,0.,1.); vec3 a=mix(vec3(.023,.150,.728),vec3(.077,.527,.932),k); float s=1.-smoothstep(0.,.16,abs(k-(1.25-1.5*pulse)));
     c=a*(.92+.12*key)+vec3(.65,.9,1.)*s*step(.001,pulse)*.8+e*(.05+.5*f); if(abs(vq.z)<.5) c=a*.62; }
   c=pow(clamp(c,0.,1.),vec3(.86)); gl_FragColor=vec4(c,1.); }`;
   const pr = g.createProgram()!; for (const [k, s] of [[g.VERTEX_SHADER, VS], [g.FRAGMENT_SHADER, FS]] as [number, string][]) { const o = g.createShader(k)!; g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o) ?? "shader"); g.attachShader(pr, o); }

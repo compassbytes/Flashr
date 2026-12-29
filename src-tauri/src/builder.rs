@@ -759,7 +759,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "35";
+pub const THEME_VERSION: &str = "36";
 
 fn theme_stamp() -> String { format!("{}.{THEME_VERSION}", env!("CARGO_PKG_VERSION")) }
 
