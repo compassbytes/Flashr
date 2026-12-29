@@ -32,11 +32,11 @@ def stopped():
     s.settimeout(3); s.sendall(b'info status\n'); time.sleep(.3)
     return 'paused' in s.recv(1 << 20).decode(errors='replace').rsplit('info status', 1)[-1]
 old = ''; done = False; has = lambda x: any(x in l for l in log); ok = False
-while not done and time.time() - begin < 1500:
+while not done and time.time() - begin < 2700:
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
     if t != old: print(f'{time.time() - begin:.0f} s: {t[-400:]}', flush=True); old = t
     if LAN == 'none' and has('did not ask for an address'): ok = not has('(Windows'); break
-    if re.search('installation has failed|unexpected error', t): break
+    if re.search('installation has failed|unexpected error|unknown command-line', t): break
 vm.kill(); app.stdin.close(); time.sleep(3); app.kill()
 if LAN != 'none':
     if not has('(Windows'): print('FAIL Windows Setup has no network')

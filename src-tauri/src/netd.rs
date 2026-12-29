@@ -942,13 +942,15 @@ fn lan_files(s: &Srv) -> Vec<String> {
 }
 
 /// Opdrachten voor WinPE: geen adres in dit netwerk gekregen, dan de meegestuurde drivers laden en nog eens proberen.
-/// Setup zet ze daarna ook in de nieuwe Windows (%DRV%). Niet via de map $WinPEDriver$: dan laadt Setup ze nog eens en valt het netwerk weg.
+/// Setup zet ze daarna ook in de nieuwe Windows: vanaf 24H2 met een optie (%DRV%), want via de map $WinPEDriver$ laadt die ze nog eens en valt het netwerk weg. Ouder kent de optie niet, wel de map.
 fn lan_cmd(ip: &str) -> String {
     let net = ip.rsplit_once('.').map_or(ip, |x| x.0);
     format!("set DRV=\nset NONET=\nif not exist %SystemRoot%\\System32\\flashr-lan*.cab goto lanok\nwpeutil InitializeNetwork >nul 2>&1\nset n=0\n:lanwait\n\
 ipconfig | find \" {net}.\" >nul && goto lanok\nset /a n+=1\nif %n% LSS 5 ping -n 3 127.0.0.1 >nul& goto lanwait\n\
 if %n% GEQ 20 goto lanno\nif not %n%==5 ping -n 3 127.0.0.1 >nul& goto lanwait\n\
-echo   No network yet: loading network drivers...\nset LAN=%SystemDrive%\\flashr-lan\nset DRV=/InstallDrivers %SystemDrive%\\flashr-lan\n\
+echo   No network yet: loading network drivers...\nset LAN=%SystemDrive%\\$WinPEDriver$\\Flashr\nset B=0\n\
+for /f \"tokens=3 delims=.\" %%b in ('ver') do set B=%%b\n\
+if %B% GEQ 26100 set LAN=%SystemDrive%\\flashr-lan\nif %B% GEQ 26100 set DRV=/InstallDrivers %SystemDrive%\\flashr-lan\n\
 for %%f in (%SystemRoot%\\System32\\flashr-lan*.cab) do md %LAN%\\%%~nf >nul 2>&1& expand %%f -F:* %LAN%\\%%~nf >nul 2>&1\n\
 for /r %LAN% %%i in (*.inf) do drvload \"%%i\" >nul 2>&1\nwpeutil InitializeNetwork >nul 2>&1\ngoto lanwait\n\
 :lanno\nset NONET=1\necho   This PC has no network in Windows yet. Its network card may need a driver that Flashr does not have.\n:lanok\n")
