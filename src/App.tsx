@@ -2582,10 +2582,10 @@ function CatWatch({ catalog }: { catalog: Catalog }) {
   return <InstallWatch key={on.join()} items={catalog.items.filter((i) => on.includes(i.id))} disk={catSticks.find((s) => s.name === stick)} onClose={() => openWatch(null)} />;
 }
 
-/** De liggende stick in een venster: loopt vol en toont het merk, of de F als het merk onbekend is. */
+/** De liggende stick in een venster: loopt vol en toont het merk, of de F in de lengte, zoals op de stick zelf, als het merk onbekend is. */
 function StickScene({ disk, f }: { disk?: UsbDisk; f: number }) {
   const brand = disk ? brandOf(disk) : null;
-  return <div className="nb-a-stick"><StickView color={brand?.color}><span className="nb-a-fill" style={{ width: `${f * 100}%` }} /><span className="nb-a-name">{brand?.name ?? <svg viewBox="215 258 86 144" aria-hidden><path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg>}</span></StickView></div>;
+  return <div className="nb-a-stick"><StickView color={brand?.color}><span className="nb-a-fill" style={{ width: `${f * 100}%` }} /><span className={"nb-a-name" + (brand ? "" : " own")}>{brand?.name ?? <svg viewBox="103 249 242 72" aria-hidden><path transform="translate(229 285) scale(.8) rotate(90) translate(-258 -330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg>}</span></StickView></div>;
 }
 
 /** Het instelvenster: animatie van stick naar pc's, voortgang en stappen. */
