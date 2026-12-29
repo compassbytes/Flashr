@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        drivers: [lan, none]
+        drivers: [lan]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

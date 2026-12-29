@@ -1202,7 +1202,7 @@ fn win_cmd(s: &Srv, n: usize) -> String {
     format!("@echo off\ntitle Flashr network install\ncolor f1\necho.\necho   Flashr - Windows network install\necho   Connecting to the Flashr server {ip} ...\nwpeinit\n{lan}{attach}\
 if defined ISO if exist %ISO%\\setup.exe goto go\nset ISO=Z:\nset n=0\n:retry\n\
 net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n\
-echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
+echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe\necho CODE %errorlevel%\ntasklist | findstr /i setup\ntype X:\\Windows\\Panther\\setuperr.log\nping -n 40 127.0.0.1 >nul\ncls\ntasklist | findstr /i setup\ndir /b X:\\Windows\\Panther %TEMP%\nping -n 40 127.0.0.1 >nul\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
         ip = s.cfg.ip, lan = lan_cmd(&s.cfg.ip), pw = s.smb_pass, host = s.host, attach = crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string())).replace('\n', "\r\n")
 }
 

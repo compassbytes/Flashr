@@ -29,10 +29,10 @@ def screen():
     return re.sub(r'\s*\n\s*', ' | ', sh(f'tesseract {d}/s.png - --psm 11', check=False).strip())
 old = ''; has = lambda x: any(x in l for l in log); ok = False
 while vm.poll() is None and time.time() - begin < 1500:
-    time.sleep(8)
+    time.sleep(4)
     try: t = screen()
     except OSError: break
-    if t != old: print(f'{time.time() - begin:.0f} s: {t[-260:]}', flush=True); old = t
+    if t != old: print(f'{time.time() - begin:.0f} s: {t[-700:]}', flush=True); old = t
     if LAN == 'none' and has('did not ask for an address'): ok = not has('(Windows'); break
     if re.search('installation has failed|unexpected error', t): break
 done = vm.poll() is not None; vm.kill(); app.stdin.close(); time.sleep(3); app.kill()
