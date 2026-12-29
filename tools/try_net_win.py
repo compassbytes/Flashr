@@ -22,7 +22,7 @@ vm = subprocess.Popen(['qemu-system-x86_64', '-m', '8192', '-smp', '4', '-accel'
     '-global', 'driver=cfi.pflash01,property=secure,value=on', '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.ms.fd', '-drive', f'if=pflash,format=raw,file={d}/v.fd',
     '-device', 'qemu-xhci', '-drive', f'if=none,id=a,format=raw,file={d}/a.img', '-device', 'usb-storage,drive=a,removable=on',
     '-drive', f'if=none,id=t,format=raw,file={d}/disk.raw,cache=unsafe', '-device', 'ide-hd,drive=t,bus=ide.0',
-    '-netdev', 'tap,id=n,ifname=cable0,script=no,downscript=no', '-device', os.environ.get('CARD', 'virtio-net-pci') + ',netdev=n,bootindex=0']); time.sleep(2)
+    '-netdev', 'tap,id=n,ifname=cable0,script=no,downscript=no', '-device', 'virtio-net-pci,netdev=n,bootindex=0']); time.sleep(2)
 s = socket.socket(socket.AF_UNIX); s.connect(d + '/m')
 def screen():
     s.sendall(f'screendump {d}/s.ppm\n'.encode()); time.sleep(1); sh(f"convert {d}/s.ppm -colorspace Gray -resize 200% {d}/s.png", check=False)
@@ -34,7 +34,7 @@ def stopped():
 old = ''; done = False; has = lambda x: any(x in l for l in log); ok = False
 while not done and time.time() - begin < 1500:
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
-    if t != old: print(f'{time.time() - begin:.0f} s: {t[-260:]}', flush=True); old = t
+    if t != old: print(f'{time.time() - begin:.0f} s: {t[-400:]}', flush=True); old = t
     if LAN == 'none' and has('did not ask for an address'): ok = not has('(Windows'); break
     if re.search('installation has failed|unexpected error', t): break
 vm.kill(); app.stdin.close(); time.sleep(3); app.kill()

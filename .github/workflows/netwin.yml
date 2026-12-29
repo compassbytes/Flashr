@@ -22,8 +22,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        drivers: [lan]
-        win: [WIN11, WIN10]
+        include:
+          - { win: WIN11, drivers: lan }
+          - { win: WIN10, drivers: lan }
+          - { win: WIN11, drivers: none }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -52,5 +54,5 @@ jobs:
           P
           for f in lan/*.cab; do 7z x -y -ox/$(basename $f) $f > /dev/null; done; echo "Lenovo and other new laptops, Intel I219 in the drivers:"; grep -raohE 'V.?E.?N.?_.?8.?0.?8.?6.?&.?D.?E.?V.?_.?[0-9A-Fa-f].?[0-9A-Fa-f].?[0-9A-Fa-f].?[0-9A-Fa-f]' x --include=*.inf | tr -d '\0' | sort -u | tr '\n' ' '
           curl -fsSL --retry 4 -o v.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
-          7z e -y -ov v.iso 'NetKVM/w11/amd64/*' > /dev/null; rm v.iso v/*.pdb; ls v; (cd v; gcab -c ../lan/flashr-lan-test.cab *); ls -la lan
-      - run: sudo CARD=${{ matrix.drivers == 'known' && 'e1000e' || 'virtio-net-pci' }} python3 -u tools/try_net_win.py src-tauri/target/debug/flashr-app win.iso ${{ matrix.drivers == 'none' && 'none' || 'lan' }}
+          7z e -y -ov v.iso 'NetKVM/${{ matrix.win == 'WIN10' && 'w10' || 'w11' }}/amd64/*' > /dev/null; rm v.iso v/*.pdb; ls v; (cd v; gcab -c ../lan/flashr-lan-test.cab *); ls -la lan
+      - run: sudo python3 -u tools/try_net_win.py src-tauri/target/debug/flashr-app win.iso ${{ matrix.drivers == 'none' && 'none' || 'lan' }}

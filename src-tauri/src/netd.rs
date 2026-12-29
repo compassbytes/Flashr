@@ -945,13 +945,13 @@ fn lan_files(s: &Srv) -> Vec<String> {
 /// Setup zet ze daarna ook in de nieuwe Windows (%DRV%). Niet via de map $WinPEDriver$: dan laadt Setup ze nog eens en valt het netwerk weg.
 fn lan_cmd(ip: &str) -> String {
     let net = ip.rsplit_once('.').map_or(ip, |x| x.0);
-    format!("set DRV=\nif not exist %SystemRoot%\\System32\\flashr-lan*.cab goto lanok\nwpeutil InitializeNetwork >nul 2>&1\nset n=0\n:lanwait\n\
+    format!("set DRV=\nset NONET=\nif not exist %SystemRoot%\\System32\\flashr-lan*.cab goto lanok\nwpeutil InitializeNetwork >nul 2>&1\nset n=0\n:lanwait\n\
 ipconfig | find \" {net}.\" >nul && goto lanok\nset /a n+=1\nif %n% LSS 5 ping -n 3 127.0.0.1 >nul& goto lanwait\n\
 if %n% GEQ 20 goto lanno\nif not %n%==5 ping -n 3 127.0.0.1 >nul& goto lanwait\n\
 echo   No network yet: loading network drivers...\nset LAN=%SystemDrive%\\flashr-lan\nset DRV=/InstallDrivers %SystemDrive%\\flashr-lan\n\
 for %%f in (%SystemRoot%\\System32\\flashr-lan*.cab) do md %LAN%\\%%~nf >nul 2>&1& expand %%f -F:* %LAN%\\%%~nf >nul 2>&1\n\
 for /r %LAN% %%i in (*.inf) do drvload \"%%i\" >nul 2>&1\nwpeutil InitializeNetwork >nul 2>&1\ngoto lanwait\n\
-:lanno\necho   This PC has no network in Windows yet. Its network card may need a driver that Flashr does not have.\n:lanok\n")
+:lanno\nset NONET=1\necho   This PC has no network in Windows yet. Its network card may need a driver that Flashr does not have.\n:lanok\n")
 }
 
 /// In WinPE: de hele ISO als dvd-station aankoppelen, dat blijft zo tot de pc herstart. Lukt dat niet, dan tenminste de map OSDCloud op X: zetten.
@@ -1200,7 +1200,7 @@ fn win_user(s: &Srv) {
 fn win_cmd(s: &Srv, n: usize) -> String {
     // Eerst de ISO als dvd-station; lukt dat niet, dan de gedeelde map
     format!("@echo off\ntitle Flashr network install\ncolor f1\necho.\necho   Flashr - Windows network install\necho   Connecting to the Flashr server {ip} ...\nwpeinit\n{lan}{attach}\
-if defined ISO if exist %ISO%\\setup.exe goto go\nset ISO=Z:\nset n=0\n:retry\n\
+if defined ISO if exist %ISO%\\setup.exe goto go\nif defined NONET goto fail\nset ISO=Z:\nset n=0\n:retry\n\
 net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n\
 echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe %DRV%\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
         ip = s.cfg.ip, lan = lan_cmd(&s.cfg.ip), pw = s.smb_pass, host = s.host, attach = crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string())).replace('\n', "\r\n")
