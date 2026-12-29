@@ -319,6 +319,7 @@ button.card:hover:not(:disabled) { transform: none; border-color: color-mix(in s
 .nb-a-name { position: relative; margin: auto; color: #fff; font: 700 14px/1 Sora; display: grid; } .nb-a-name.own { position: absolute; inset: 0; } .nb-a-name svg { width: 100%; height: 100%; fill: #fff; }
 .nb-a-line { stroke: var(--line); stroke-width: 2.5; stroke-dasharray: 2 8; stroke-linecap: round; fill: none; transition: stroke .4s; } .lit .nb-a-line { stroke: #1fb6f0; stroke-dasharray: none; }
 .nb-a-dot { fill: #0b63e5; }
+.nb-anim.put .nb-a-stick.nb-a-folder { width: 34%; transform: translate(-50%, -50%); } .nb-a-folder svg { display: block; width: 100%; filter: drop-shadow(0 14px 14px rgba(10, 25, 60, .2)); } .fs-fill { transform-origin: 12px 0; transition: transform .3s; }
 .nb-a-pc { fill: var(--ink); } .nb-a-pc .scr { fill: #2b3342; transition: fill .4s; } .nb-a-pc .bolt { fill: #fff; opacity: 0; transition: opacity .4s; }
 .lit .nb-a-pc .scr { fill: #0b63e5; } .lit .nb-a-pc .bolt { opacity: 1; } .lit .nb-a-pc { animation: nb-pop .45s cubic-bezier(.3, 1.6, .5, 1); }
 @keyframes nb-in { from { transform: translate(-50%, -44%) translateX(90px); opacity: 0; } } @keyframes nb-pop { 40% { transform: scale(1.14); } }
