@@ -52,6 +52,8 @@ struct Cfg {
     #[serde(default)] timeout: u32,
     #[serde(default)] macs: Vec<String>,
     #[serde(default)] firewall: bool,
+    /// Map met netwerkdrivers (.cab van Microsoft) voor Windows Setup; de app vult hem.
+    #[serde(default)] lan: Option<String>,
     #[serde(default)] opts: Opts,
 }
 /// Beheeropties die tijdens het draaien kunnen wijzigen.
@@ -134,6 +136,8 @@ struct Srv {
     /// ISO's die een pc niet zelf als dvd-station kon aankoppelen: die gaan via iPXE.
     slow: Mutex<std::collections::HashSet<usize>>,
     opts: Mutex<Opts>,
+    /// Pc's (MAC) die Windows of WinPE laadden en daarna nog geen adres vroegen.
+    silent: Mutex<HashMap<String, Instant>>,
     /// Pc's die hun merk en model al doorgaven.
     hw: Mutex<std::collections::HashSet<String>>,
     /// Sites die een pc via deze pc bezocht: elke komt één keer in het logboek.
@@ -207,7 +211,7 @@ pub fn main() -> i32 {
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
         cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
-        stop: false.into(), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
+        stop: false.into(), silent: Mutex::new(HashMap::new()), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
     if let Err(e) = start(&srv) {
@@ -607,6 +611,7 @@ fn dhcp_loop(s: Arc<Srv>, mut sock: netcard::Port, ip: Ipv4Addr, is4011: bool) {
             else if from.ip().is_unspecified() { SocketAddr::from(([255, 255, 255, 255], 68)) } else { from };
         if let (Some(g), 3) = (give, mtype) {
             let what = if pxe { "network start" } else if class.starts_with("MSFT") { "Windows" } else if class.is_empty() { "other system" } else { "Linux or other system" };
+            if what == "Windows" { s.silent.lock().unwrap().remove(&mac); }
             let key = format!("{mac} {what}");
             if seen.get(&key).is_none_or(|t| t.elapsed() > Duration::from_secs(90)) { s.log(format!("PC {mac} gets address {g} ({what}{})", if s.opts.lock().unwrap().internet { ", with internet" } else { "" })); }
             seen.insert(key, Instant::now());
@@ -928,9 +933,30 @@ static DRIVERS: &str = include_str!("../netboot/drivers.ps1");
 /// Zit in het script hierboven en stuurt bij de eerste start van Windows de hash voor Autopilot.
 static AUTOPILOT: &str = include_str!("../netboot/autopilot.ps1");
 
+/// Drivers voor netwerkkaarten die Windows Setup zelf niet kent (nieuwe laptops): de namen in de map die de app vult.
+fn lan_files(s: &Srv) -> Vec<String> {
+    let mut v: Vec<String> = s.cfg.lan.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|f| f.starts_with("flashr-lan") && f.ends_with(".cab")).collect();
+    v.sort();
+    v
+}
+
+/// Opdrachten voor WinPE: geen adres in dit netwerk gekregen, dan de meegestuurde drivers laden en nog eens proberen.
+/// Ze staan daarna in de map die Windows Setup zelf ook doorzoekt, zodat de nieuwe Windows ze ook heeft.
+fn lan_cmd(ip: &str) -> String {
+    let net = ip.rsplit_once('.').map_or(ip, |x| x.0);
+    format!("if not exist %SystemRoot%\\System32\\flashr-lan*.cab goto lanok\nwpeutil InitializeNetwork >nul 2>&1\nset n=0\n:lanwait\n\
+ipconfig | find \" {net}.\" >nul && goto lanok\nset /a n+=1\nif %n% LSS 5 ping -n 3 127.0.0.1 >nul& goto lanwait\n\
+if %n% GEQ 20 goto lanno\nif not %n%==5 ping -n 3 127.0.0.1 >nul& goto lanwait\n\
+echo   No network yet: loading network drivers...\nset LAN=%SystemDrive%\\$WinPEDriver$\\Flashr\n\
+for %%f in (%SystemRoot%\\System32\\flashr-lan*.cab) do md %LAN%\\%%~nf >nul 2>&1& expand %%f -F:* %LAN%\\%%~nf >nul 2>&1\n\
+for /r %LAN% %%i in (*.inf) do drvload \"%%i\" >nul 2>&1\nwpeutil InitializeNetwork >nul 2>&1\ngoto lanwait\n\
+:lanno\necho   This PC has no network in Windows yet. Its network card may need a driver that Flashr does not have.\n:lanok\n")
+}
+
 /// In WinPE: de hele ISO als dvd-station aankoppelen, dat blijft zo tot de pc herstart. Lukt dat niet, dan tenminste de map OSDCloud op X: zetten.
 fn pe_cmd(s: &Srv, n: usize, zip: bool) -> String {
-    let mut o = format!("@echo off\ntitle Flashr\necho Flashr: connecting the ISO as a drive...\n{}if defined ISO echo Flashr: the ISO is drive %ISO%\n{OSD}", crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string()));
+    let mut o = format!("@echo off\ntitle Flashr\necho Flashr: connecting the ISO as a drive...\n{}{}if defined ISO echo Flashr: the ISO is drive %ISO%\n{OSD}", lan_cmd(&s.cfg.ip), crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string()));
     if zip { o += "if defined ISO exit /b\necho Flashr: copying the OSDCloud folder...\npowershell -NoProfile -ExecutionPolicy Bypass -Command \"Add-Type -A System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::OpenRead($env:SystemRoot + '\\System32\\flashr.zip'); foreach ($e in $z.Entries) { $f = Join-Path ($env:SystemDrive + '\\') $e.FullName; if (-not (Test-Path -LiteralPath $f)) { [void](New-Item -Force -ItemType Directory (Split-Path $f)); [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $f) } }\"\n"; }
     o.replace('\n', "\r\n")
 }
@@ -1173,11 +1199,11 @@ fn win_user(s: &Srv) {
 
 fn win_cmd(s: &Srv, n: usize) -> String {
     // Eerst de ISO als dvd-station; lukt dat niet, dan de gedeelde map
-    format!("@echo off\ntitle Flashr network install\ncolor f1\necho.\necho   Flashr - Windows network install\necho   Connecting to the Flashr server {ip} ...\nwpeinit\n{attach}\
+    format!("@echo off\ntitle Flashr network install\ncolor f1\necho.\necho   Flashr - Windows network install\necho   Connecting to the Flashr server {ip} ...\nwpeinit\n{lan}{attach}\
 if defined ISO if exist %ISO%\\setup.exe goto go\nset ISO=Z:\nset n=0\n:retry\n\
 net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n\
 echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
-        ip = s.cfg.ip, pw = s.smb_pass, host = s.host, attach = crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string())).replace('\n', "\r\n")
+        ip = s.cfg.ip, lan = lan_cmd(&s.cfg.ip), pw = s.smb_pass, host = s.host, attach = crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string())).replace('\n', "\r\n")
 }
 
 fn password() -> String {
@@ -1290,6 +1316,11 @@ fn idle_watch(s: Arc<Srv>) {
 /// Uitleg in het logboek als een pc halverwege blijft hangen: zo weet je wat je moet doen.
 fn diag_watch(s: Arc<Srv>) {
     while !s.stopped() {
+        s.silent.lock().unwrap().retain(|mac, t| {
+            let wait = t.elapsed() < Duration::from_secs(300);
+            if !wait { s.log(format!("PC {mac}: Windows was loaded 5 minutes ago, but it did not ask for an address. Its network card may need a driver that Windows does not have")); }
+            wait
+        });
         std::thread::sleep(Duration::from_secs(5));
         let last = *s.last_tftp.lock().unwrap();
         let mut gone = vec![];
@@ -1488,6 +1519,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
         let n: usize = n.parse().unwrap_or(usize::MAX);
         if f == "flashriso.exe" { return send_bytes(c, "application/octet-stream", include_bytes!("../netboot/flashriso.exe"), head); }
+        if lan_files(s).iter().any(|x| x == f) { if let Ok(b) = std::fs::read(std::path::Path::new(s.cfg.lan.as_deref().unwrap_or("")).join(f)) { return send_bytes(c, "application/octet-stream", &b, head); } }
         if f == "nodisc" { if !head && s.slow.lock().unwrap().insert(n) { s.log(format!("{peer}: connecting the ISO as a drive did not work, the next start does it another way")); } return send_bytes(c, "text/plain", b"ok", head); }
         let pe = match s.items.lock().unwrap().get(n).map(|x| &x.st) { Some(St::Ready(r)) => r.shell.clone().map(|x| (x, r.extra.clone())), _ => None };
         if let Some((ini, zip)) = pe {
@@ -1744,6 +1776,11 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
             // Kan de andere pc de ISO zelf aankoppelen, dan niet via iPXE: Windows start dan minuten later
             let own = match &r.boot { Boot::Windows { .. } => true, Boot::WinPe { .. } => r.shell.is_some(), _ => false } && !s.slow.lock().unwrap().contains(&n);
             let disc = if own { String::new() } else { crate::iscsi::hook(&ip, s.cfg.port, n) };
+            // Zonder netwerkdriver vraagt Windows geen adres aan: dan staat in het logboek waarom het stil blijft
+            if let (true, Boot::Windows { .. } | Boot::WinPe { .. }, Some(mac)) = (s.cfg.direct, &r.boot, mac_of(s, peer)) {
+                s.silent.lock().unwrap().insert(mac, Instant::now());
+            }
+            let lan: String = lan_files(s).iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} {f} || goto failed\n")).collect();
             match &r.boot {
                 // Memtest86+ en dergelijke: de ISO is niet meer dan één UEFI-programma, dat start rechtstreeks.
                 Boot::San if one_efi(r) => format!("#!ipxe\n{clean_up}echo Starting {name}...\niseq ${{platform}} efi || goto bios\n{RESET}\
@@ -1761,9 +1798,9 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                 }
                 Boot::WinPe { wim, bcd, sdi, .. } => { let files: &[&str] = match (&r.shell, &r.extra) { (None, _) => &[], (_, None) => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.ps1"], _ => &["winpeshl.ini", "flashr.cmd", "flashriso.exe", "flashr.ps1", "flashr.zip"] };
                     let more: String = files.iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} {f} || goto failed\n")).collect();
-                    format!("#!ipxe\n{clean_up}echo Starting {name}...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{more}\
+                    format!("#!ipxe\n{clean_up}echo Starting {name}...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{more}{lan}\
 initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}") }
-                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n\
+                Boot::Windows { wim, bcd, sdi, .. } => format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{lan}\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd flashr.cmd || goto failed\ninitrd --name flashriso.exe http://{srv}/w/{n}/flashriso.exe flashriso.exe || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}"),
             }
