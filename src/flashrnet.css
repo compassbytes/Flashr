@@ -21,7 +21,7 @@
 @keyframes fn-led { 50% { opacity: .15; } }
 
 .fn-server { position: absolute; left: 6px; top: 104px; width: 122px; text-align: center; } .fn-server > span { display: grid; place-items: center; height: 86px; border-radius: 16px; border: 5px solid #16213a; background: #2b3650; transition: background .6s; }
-.fn-server img { height: 44px; opacity: .3; filter: brightness(0) invert(1); transition: opacity .6s; } .fn-server.on > span, .fn-server.wait > span { background: linear-gradient(150deg, #0b63e5, #1fb6f0); } .fn-server.on img { opacity: 1; } .fn-server.wait img { animation: fn-breathe .8s ease-in-out infinite alternate; }
+.fn-server svg { height: 46px; fill: #fff; opacity: .3; transition: opacity .6s; } .fn-server.on > span, .fn-server.wait > span { background: linear-gradient(150deg, #0b63e5, #1fb6f0); } .fn-server.on svg { opacity: 1; } .fn-server.wait svg { animation: fn-breathe .8s ease-in-out infinite alternate; }
 @keyframes fn-breathe { from { opacity: .3; } to { opacity: 1; } }
 .fn-server::after, .fn-seat .foot { content: ""; display: block; margin: 0 auto; background: #16213a; } .fn-server::after { position: absolute; left: 41px; top: 86px; width: 40px; height: 10px; border-radius: 0 0 8px 8px; } .fn-server em { display: block; margin-top: 16px; font: 600 13px Inter; }
 :root[data-theme="dark"] .fn-server > span { border-color: #0d0f13; } :root[data-theme="dark"] .fn-server::after, :root[data-theme="dark"] .fn-seat .foot { background: #0d0f13; }

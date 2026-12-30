@@ -7,7 +7,6 @@ import { Select } from "./Select";
 import { fill } from "./i18n";
 import { NB_DEF, NO_CARD, autosOf, closed, forget, getNet, offlineMode, put, setNet as set, startNet, useNet } from "./net";
 import { netTexts, type NetTexts } from "./netTexts";
-import mark from "./assets/brand/mark.svg";
 import "./flashrnet.css";
 
 type State = "wait" | "menu" | "get" | "load" | "done" | "stuck" | "blocked" | "off";
@@ -68,7 +67,7 @@ function Scene({ st, pcs, catalog, direct, open }: { st: api.NbState | null; pcs
       {!direct && <g className="hub"><rect x="166" y={mid - 34} width="30" height="68" rx="9" />
         {all.map((s, i) => <circle key={i} cx="181" cy={s.lane} r="2.4" className={s.pc?.state ?? "vacant"} style={{ animationDelay: `${i * 130}ms` }} />)}</g>}
     </svg>
-    <div className={"fn-server" + (st?.starting ? " wait" : live ? " on" : "")}><span><img src={mark} alt="" /></span><em>{x.thisPc}</em></div>
+    <div className={"fn-server" + (st?.starting ? " wait" : live ? " on" : "")}><span><svg viewBox="215 259 95 131" aria-hidden><path transform="rotate(14 258 330)" d="M237.7 264.5 L292.8 264.5 L286.6 285.3 L260.6 285.3 L256.4 301.9 L284.5 301.9 L232.5 395.5 L245.0 323.8 L223.2 323.8 Z" /></svg></span><em>{x.thisPc}</em></div>
     {all.map((s, i) => {
       const inner = <><Screen pc={s.pc} catalog={catalog} live={!!st?.running} /><span className="foot" /></>;
       const css = { left: s.x - 50, top: s.y, "--i": i } as React.CSSProperties;
