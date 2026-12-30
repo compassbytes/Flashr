@@ -1,9 +1,21 @@
 # Flashr: runs once in the Windows that was just installed, before anyone signs in. Sends the hardware hash for Windows Autopilot
 # over the cable to the PC that Flashr runs on, and nowhere else. After that, or after a day, this script and its service are gone.
+# It also sets the clock: a new Windows can be hours off, and Autopilot does not work then.
 param($Server = "@SRV@")
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 $since = (Get-Item $PSCommandPath).LastWriteTimeUtc
+$clock = $false
+function Say($text) { try { [void](Invoke-WebRequest "http://$Server/say/$([uri]::EscapeDataString($text))" -UseBasicParsing -TimeoutSec 5) } catch { } }
 while ([math]::Abs(((Get-Date).ToUniversalTime() - $since).TotalHours) -lt 24) {
+  if (-not $clock) {
+    try {
+      $now = [DateTimeOffset]::FromUnixTimeSeconds([long]"$((Invoke-WebRequest "http://$Server/time" -UseBasicParsing -TimeoutSec 10).Content)")
+      $off = [int64]($now - [DateTimeOffset]::UtcNow).TotalSeconds
+      if ([math]::Abs($off) -gt 30) { [void](Set-Date $now.LocalDateTime); $since = $since.AddSeconds($off); Say "the clock was $([math]::Round([math]::Abs($off) / 60)) minutes $(if ($off -gt 0) { 'slow' } else { 'fast' }) and is now right" }
+      else { Say "the clock is right" }
+      $clock = $true
+    } catch { }
+  }
   try {
     $hash = (Get-CimInstance -Namespace root/cimv2/mdm/dmmap -ClassName MDM_DevDetail_Ext01 -Filter "InstanceID='Ext' AND ParentID='./DevDetail'").DeviceHardwareData
     if ($hash) {

@@ -1,5 +1,5 @@
 # An installed Windows 11 on a virtual PC with only the cable to FlashrNet: does it see the internet that Flashr passes on,
-# and can Windows Update find, download and install something? The hash for Autopilot must also arrive by itself. Usage: try_update.ps1 <program>
+# and can Windows Update find, download and install something? The clock must be right and the hash for Autopilot must arrive by themselves. Usage: try_update.ps1 <program>
 param($exe)
 $ErrorActionPreference = "Stop"
 $w = "$env:TEMP\wu"; New-Item -ItemType Directory $w -Force | Out-Null
@@ -38,6 +38,7 @@ for ($i = 0; $i -lt 60 -and ((Get-Service FlashrAutopilot -ErrorAction SilentlyC
 say "autopilot: service $([bool](Get-Service FlashrAutopilot -ErrorAction SilentlyContinue)), script $(Test-Path C:\Windows\Temp\flashr-autopilot.ps1)"
 for ($i = 0; $i -lt 30 -and "$((Get-NetConnectionProfile).IPv4Connectivity)" -ne "Internet"; $i++) { Start-Sleep 4 }
 say "network: $((Get-NetConnectionProfile).IPv4Connectivity)"
+say "time: $(& w32tm.exe /stripchart /computer:time.windows.com /samples:1 /dataonly)"
 $s = New-Object -ComObject Microsoft.Update.Session
 for ($i = 1; $i -le 4; $i++) {
   try { $r = $s.CreateUpdateSearcher().Search("IsInstalled=0"); break } catch { say "search $i failed: $($_.Exception.Message)"; Start-Sleep 30 }
@@ -60,6 +61,8 @@ Dismount-VHD "$w\pc.vhdx"; Dismount-DiskImage "$w\win.iso" | Out-Null; Remove-It
 New-VMSwitch -Name cable -SwitchType Internal | Out-Null
 Get-NetAdapter | Where-Object Name -like "*cable*" | Rename-NetAdapter -NewName "Cable"
 New-VM -Name wu -Generation 2 -MemoryStartupBytes 6GB -VHDPath "$w\pc.vhdx" -SwitchName cable | Out-Null
+# The clock may only come from Flashr, not from this PC through Hyper-V
+Disable-VMIntegrationService wu -Name "Time Synchronization"
 Set-VMMemory wu -DynamicMemoryEnabled $false; Set-VMProcessor wu -Count 4
 Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue
 netsh advfirewall firewall add rule name=try dir=in action=allow protocol=TCP localport=8098 profile=any | Out-Null
@@ -67,12 +70,12 @@ $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8098); $l.Start()
 $i = [Diagnostics.ProcessStartInfo]::new($exe, "--netserver"); $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.UseShellExecute = $false
 $p = [Diagnostics.Process]::Start($i); $all = $p.StandardOutput.ReadToEndAsync()
 $p.StandardInput.WriteLine((@{ ip = ""; iface = "Cable"; direct = $true; port = 8099; firewall = $true; default = 0; timeout = 2; items = @(); opts = @{ internet = $true } } | ConvertTo-Json -Compress -Depth 5))
-Start-Sleep 20; Start-VM wu; $from = Get-Date; $said = ""; $net = $gone = $false
+Start-Sleep 20; Start-VM wu; $from = Get-Date; $said = ""; $net = $gone = $time = $false
 while ($said -notlike "end *" -and ((Get-Date) - $from).TotalMinutes -lt 40) {
   if (-not $l.Pending()) { Start-Sleep 1; continue }
   $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $s.ReadTimeout = 5000
   try { $said = ([Uri]::UnescapeDataString([IO.StreamReader]::new($s).ReadLine()) -replace "^GET /| HTTP/1.*$"); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length) } catch { }
-  $c.Close(); if ($said -eq "network: Internet") { $net = $true }; if ($said -eq "autopilot: service False, script False") { $gone = $true }
+  $c.Close(); if ($said -eq "network: Internet") { $net = $true }; if ($said -match "^time: .*, [+-]0[0-9]\.\d+s") { $time = $true }; if ($said -eq "autopilot: service False, script False") { $gone = $true }
   "$([int]((Get-Date) - $from).TotalSeconds) s: $said"
 }
 Stop-VM wu -TurnOff -Force
@@ -81,5 +84,6 @@ $all.Result -replace '"hash":"[^"]+', '"hash":"...'
 $ap = [regex]::Match($all.Result, '"hash":"([^"]+)').Groups[1].Value; $ok = $true
 if ($gone -and $ap.Length -gt 1000 -and $all.Result -match "sent its hash") { "ok   Autopilot hash, $($ap.Length) characters" } else { "FAIL Autopilot: $($ap.Length) characters, gone after that: $gone"; $ok = $false }
 if ($net -and $said -eq "end download=2 install=2") { "ok   Windows Update" } else { "FAIL internet seen: $net, last: $said"; $ok = $false }
+if ($time -and $all.Result -match "the clock (is right|was \d+ minutes)") { "ok   $($Matches[0])" } else { "FAIL clock: time from Flashr $time"; $ok = $false }
 if (-not $ok) { exit 1 }
 exit 0

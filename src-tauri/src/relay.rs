@@ -1,5 +1,5 @@
 //! Internet doorgeven aan een pc die met een losse kabel aan deze pc zit. Zonder NAT en zonder iets aan Windows of Linux te
-//! veranderen: op elke vraag naar een naam (DNS) antwoordt deze pc met zijn eigen adres. De verbinding komt dan hier binnen, en
+//! veranderen: op elke vraag naar een naam (DNS) antwoordt deze pc met een adres van zichzelf. De verbinding komt dan hier binnen, en
 //! het begin ervan noemt de echte site (HTTP: Host, HTTPS: de naam uit de TLS-begroeting). Daarna gaan de bytes ongelezen door.
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
@@ -7,6 +7,42 @@ use std::time::Duration;
 
 /// Hiermee kijkt Windows of er internet is; dat wil het echte adres zien.
 const REAL: [&str; 1] = ["dns.msftncsi.com"];
+
+/// Vraagt een pc hiermee hoe laat het is? Dat gaat niet over een website: deze pc antwoordt zelf, op zijn gewone adres (zie `clock`).
+fn is_clock(name: &str) -> bool { name.split('.').any(|p| p == "time" || p == "ntp") || name.ends_with(".pool.ntp.org") }
+
+/// Elke site een eigen adres. Kregen ze allemaal hetzelfde, dan stuurt een browser een verzoek voor de ene site over de open
+/// verbinding (HTTP/2) van een andere als het certificaat voor allebei geldt, en die andere site kent het niet (fout 421 of 404).
+#[derive(Default)]
+pub struct Places { list: Vec<(String, u8)> }
+impl Places {
+    /// Laatste getal van het adres voor deze naam. Alles op? Dan dat van de naam waar het langst niet naar gevraagd is.
+    pub fn of(&mut self, name: &str) -> u8 {
+        let n = match self.list.iter().position(|x| x.0 == name) {
+            Some(i) => self.list.remove(i).1,
+            None => crate::netcard::EXTRA.into_iter().find(|n| !self.list.iter().any(|x| x.1 == *n)).unwrap_or_else(|| self.list.remove(0).1),
+        };
+        self.list.push((name.to_string(), n));
+        n
+    }
+}
+
+/// Antwoord op de vraag hoe laat het is (NTP), met de klok van deze pc. `now`: tijd sinds 1970.
+pub fn clock(q: &[u8], now: Duration) -> Option<[u8; 48]> {
+    let mode = q.first()? & 7;
+    if q.len() < 48 || !(mode == 1 || mode == 3) { return None; }
+    let mut t = [0u8; 8];
+    // NTP telt vanaf 1900
+    t[..4].copy_from_slice(&((now.as_secs() + 2_208_988_800) as u32).to_be_bytes());
+    t[4..].copy_from_slice(&(((now.subsec_nanos() as u64) << 32) / 1_000_000_000).to_be_bytes()[4..]);
+    let mut r = [0u8; 48];
+    r[0] = q[0] & 0x38 | (mode + 1); r[1] = 3; r[2] = q[2]; r[3] = 0xec;
+    r[10] = 1; // afwijking hooguit 1/256 seconde
+    r[12..16].copy_from_slice(&[127, 127, 1, 0]);
+    r[24..32].copy_from_slice(&q[40..48]);
+    for i in [16, 32, 40] { r[i..i + 8].copy_from_slice(&t); }
+    Some(r)
+}
 
 /// Naam en soort uit een DNS-vraag, en waar de vraag ophoudt.
 fn question(q: &[u8]) -> Option<(String, u16, usize)> {
@@ -26,8 +62,8 @@ fn question(q: &[u8]) -> Option<(String, u16, usize)> {
     Some((name.to_ascii_lowercase(), u16::from_be_bytes([t[0], t[1]]), i + 4))
 }
 
-/// Antwoord op een DNS-vraag. `find`: de adressen die deze pc zelf voor een naam vindt.
-pub fn dns(q: &[u8], me: Ipv4Addr, find: impl Fn(&str) -> Vec<IpAddr>) -> Option<Vec<u8>> {
+/// Antwoord op een DNS-vraag. `place`: het adres van deze pc voor een site. `find`: de adressen die deze pc zelf voor een naam vindt.
+pub fn dns(q: &[u8], me: Ipv4Addr, place: impl Fn(&str) -> Ipv4Addr, find: impl Fn(&str) -> Vec<IpAddr>) -> Option<Vec<u8>> {
     let (name, kind, end) = question(q)?;
     let found = if kind == 1 || kind == 28 { find(&name) } else { vec![] };
     let known = !(kind == 1 || kind == 28) || !found.is_empty();
@@ -36,7 +72,7 @@ pub fn dns(q: &[u8], me: Ipv4Addr, find: impl Fn(&str) -> Vec<IpAddr>) -> Option
     r[6..12].fill(0);
     if kind == 1 && known {
         let real = found.iter().find_map(|a| if let IpAddr::V4(a) = a { Some(*a) } else { None });
-        let a = if REAL.contains(&name.as_str()) { real? } else { me };
+        let a = if REAL.contains(&name.as_str()) { real? } else if is_clock(&name) { me } else { place(&name) };
         r[7] = 1;
         r.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4]); r.extend_from_slice(&a.octets());
     }
@@ -92,10 +128,10 @@ fn http_name(b: &[u8]) -> Said {
     if end.is_some() { Said::No } else { Said::More }
 }
 
-/// Mag een pc aan de kabel hierheen? Niet naar deze pc zelf.
+/// Mag een pc aan de kabel hierheen? Niet naar deze pc zelf, ook niet via een van de adressen voor de sites.
 fn outside(a: IpAddr, me: Ipv4Addr) -> bool {
     match a {
-        IpAddr::V4(a) => !(a == me || a.is_loopback() || a.is_unspecified() || a.is_link_local() || a.is_broadcast() || a.is_multicast()),
+        IpAddr::V4(a) => !(a.octets()[..3] == me.octets()[..3] || a.is_loopback() || a.is_unspecified() || a.is_link_local() || a.is_broadcast() || a.is_multicast()),
         IpAddr::V6(a) => !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || a.to_ipv4_mapped().is_some()),
     }
 }
@@ -180,13 +216,35 @@ mod tests {
     #[test]
     fn answers_names_with_its_own_address() {
         let some = |_: &str| vec![IpAddr::from([1, 2, 3, 4])];
-        let r = dns(&ask("dl.delivery.mp.microsoft.com", 1), ME, some).unwrap();
-        assert_eq!((&r[..2], r[3], r[7], &r[r.len() - 4..]), (&[7u8, 7][..], 0x80, 1, &[10u8, 42, 0, 1][..]));
-        assert_eq!(dns(&ask("dns.msftncsi.com", 1), ME, some).unwrap().last(), Some(&4));
+        let site = |_: &str| Ipv4Addr::new(10, 42, 0, 9);
+        let r = dns(&ask("dl.delivery.mp.microsoft.com", 1), ME, site, some).unwrap();
+        assert_eq!((&r[..2], r[3], r[7], &r[r.len() - 4..]), (&[7u8, 7][..], 0x80, 1, &[10u8, 42, 0, 9][..]));
+        // De tijd komt van deze pc zelf
+        for n in ["time.windows.com", "ntp.ubuntu.com", "0.pool.ntp.org"] { assert_eq!(dns(&ask(n, 1), ME, site, some).unwrap().last(), Some(&1), "{n}"); }
+        assert_eq!(dns(&ask("dns.msftncsi.com", 1), ME, site, some).unwrap().last(), Some(&4));
         // Geen IPv6-adres, wel een geldig antwoord; en een naam die niet bestaat, bestaat hier ook niet
-        let r = dns(&ask("a.nl", 28), ME, some).unwrap(); assert_eq!((r[3], r[7]), (0x80, 0));
-        let r = dns(&ask("a.nl", 1), ME, |_| vec![]).unwrap(); assert_eq!((r[3], r[7]), (0x83, 0));
-        for bad in [&b""[..], &[0; 12], &[0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 60, 1, 2, 3, 4, 5, 6]] { assert!(dns(bad, ME, some).is_none()); }
+        let r = dns(&ask("a.nl", 28), ME, site, some).unwrap(); assert_eq!((r[3], r[7]), (0x80, 0));
+        let r = dns(&ask("a.nl", 1), ME, site, |_| vec![]).unwrap(); assert_eq!((r[3], r[7]), (0x83, 0));
+        for bad in [&b""[..], &[0; 12], &[0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 60, 1, 2, 3, 4, 5, 6]] { assert!(dns(bad, ME, site, some).is_none()); }
+    }
+
+    #[test]
+    fn gives_every_site_its_own_address() {
+        let mut p = Places::default();
+        let all: Vec<u8> = (0..crate::netcard::EXTRA.count()).map(|i| p.of(&format!("s{i}"))).collect();
+        assert!(all.iter().all(|n| crate::netcard::EXTRA.contains(n)) && all.iter().collect::<std::collections::HashSet<_>>().len() == all.len());
+        // Zelfde naam, zelfde adres; en pas als alles op is krijgt een nieuwe naam het adres waar het langst niet naar gevraagd is
+        assert_eq!(p.of("s0"), all[0]);
+        assert_eq!((p.of("new"), p.of("s0")), (all[1], all[0]));
+    }
+
+    #[test]
+    fn tells_the_time() {
+        let mut q = [0u8; 48]; q[0] = 0x1b; q[40..48].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let r = clock(&q, Duration::new(1_798_646_400, 500_000_000)).unwrap();
+        assert_eq!((r[0], &r[24..32]), (0x1c, &q[40..48]));
+        assert_eq!((u32::from_be_bytes(r[40..44].try_into().unwrap()), &r[44..48]), (4_007_635_200, &[0x80, 0, 0, 0][..]));
+        assert!(clock(&q[..47], Duration::ZERO).is_none() && clock(&[0x1c; 48], Duration::ZERO).is_none() && clock(&[], Duration::ZERO).is_none());
     }
 
     #[test]
@@ -227,7 +285,7 @@ mod tests {
 
     #[test]
     fn never_reaches_this_pc() {
-        for a in ["127.0.0.1", "10.42.0.1", "0.0.0.0", "169.254.169.254", "::1", "::ffff:127.0.0.1"] { assert!(!outside(a.parse().unwrap(), ME), "{a}"); }
+        for a in ["127.0.0.1", "10.42.0.1", "10.42.0.9", "0.0.0.0", "169.254.169.254", "::1", "::ffff:127.0.0.1"] { assert!(!outside(a.parse().unwrap(), ME), "{a}"); }
         assert!(outside("192.168.1.10".parse().unwrap(), ME));
     }
 }

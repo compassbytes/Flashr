@@ -15,6 +15,10 @@ pub struct Card {
     pub ips: Vec<(Ipv4Addr, bool)>,
 }
 
+/// Laatste getallen van de adressen die er voor de sites bij komen als deze pc zijn internet doorgeeft. Andere pc's krijgen 100 tot 200.
+pub const EXTRA: std::ops::RangeInclusive<u8> = 2..=99;
+fn in_extra(a: Ipv4Addr, own: Ipv4Addr) -> bool { a.octets()[..3] == own.octets()[..3] && EXTRA.contains(&a.octets()[3]) }
+
 pub fn is_virtual(name: &str) -> bool {
     let n = name.to_lowercase();
     ["vethernet", "docker", "virbr", "virtualbox", "vmware", "br-", "veth", "tailscale", "zt", "wg", "tun", "tap", "bluetooth"].iter().any(|p| n.contains(p))
@@ -32,7 +36,7 @@ impl Card {
     /// Gewoon adres van de router (of vast ingesteld). Geen 169.254.x.x en niet het adres dat Flashr er zelf op zette.
     pub fn ip(&self) -> Option<Ipv4Addr> {
         let own = marked().filter(|m| m.0 == self.name).map(|m| m.1);
-        self.ips.iter().map(|x| x.0).find(|i| !i.is_link_local() && !i.is_loopback() && !i.is_unspecified() && Some(*i) != own)
+        self.ips.iter().filter(|x| !own.is_some_and(|o| x.0 == o || !x.1 && in_extra(x.0, o))).map(|x| x.0).find(|i| !i.is_link_local() && !i.is_loopback() && !i.is_unspecified())
     }
     /// Zonder router te gebruiken: bekabeld en zonder gewoon adres.
     pub fn direct(&self) -> bool { self.wired && self.ip().is_none() }
@@ -146,7 +150,7 @@ fn output(c: &str, a: &[&str]) -> Option<String> {
 }
 
 /// Een kaart zolang de server draait een eigen adres geven. Weg bij drop, en in elk geval na opnieuw opstarten van de pc.
-pub struct OwnAddress { name: String, ip: Ipv4Addr }
+pub struct OwnAddress { name: String, ip: Ipv4Addr, #[cfg(target_os = "linux")] extra: std::cell::Cell<bool> }
 impl OwnAddress {
     pub fn set(c: &Card, ip: Ipv4Addr) -> Result<OwnAddress, String> {
         clean_up();
@@ -154,17 +158,19 @@ impl OwnAddress {
         // NetworkManager blijft anders om een router vragen en haalt ons adres steeds weg
         let nm = cfg!(target_os = "linux") && output("nmcli", &["-g", "GENERAL.STATE", "device", "show", &c.name]).is_some_and(|s| !s.starts_with("10")) && run("nmcli", &["device", "set", &c.name, "managed", "no"]);
         if nm { let _ = std::fs::write(marker().with_extension("nm"), &c.name); std::thread::sleep(Duration::from_millis(400)); }
-        let o = OwnAddress { name: c.name.clone(), ip };
-        o.keep();
+        let o = OwnAddress { name: c.name.clone(), ip, #[cfg(target_os = "linux")] extra: false.into() };
+        o.keep(false);
         if cfg!(windows) && !card(&c.name).is_some_and(|c| c.ips.iter().any(|x| x.0 == ip)) && c.up {
             return Err(format!("Could not give network card {} an address.", c.name));
         }
         Ok(o)
     }
-    /// Adres (weer) zetten als het er niet is.
-    pub fn keep(&self) {
+    /// Adres (weer) zetten als het er niet is. `extra`: ook de adressen voor de sites (zie `EXTRA`).
+    pub fn keep(&self, extra: bool) {
         let Some(c) = card(&self.name) else { return };
-        if c.ips.iter().any(|x| x.0 == self.ip) { return; }
+        if c.ips.iter().any(|x| x.0 == self.ip) { if extra { self.add_extra(&c); } return; }
+        #[cfg(target_os = "linux")]
+        self.extra.set(false);
         #[cfg(target_os = "linux")]
         {
             run("ip", &["link", "set", &self.name, "up"]);
@@ -178,6 +184,55 @@ impl OwnAddress {
             run("netsh", &["interface", "ipv4", "add", "address", &i, &self.ip.to_string(), "255.255.255.0", "store=active"]);
         }
     }
+    #[cfg(target_os = "linux")]
+    fn add_extra(&self, _: &Card) {
+        if self.extra.replace(true) { return; }
+        for r in extra_ranges(self.ip) { run("ip", &["route", "replace", "local", &r, "dev", &self.name]); }
+    }
+    #[cfg(windows)]
+    fn add_extra(&self, c: &Card) {
+        use windows_sys::Win32::NetworkManagement::IpHelper::*;
+        for n in EXTRA {
+            let a = extra_address(self.ip, n);
+            if c.ips.iter().any(|x| x.0 == a) { continue; }
+            let mut r = extra_row(c.index, a);
+            // Nooit het afzenderadres van deze pc, en niet wachten of een ander het al heeft
+            r.SkipAsSource = true; r.OnLinkPrefixLength = 24; r.DadState = 4;
+            // SAFETY: r is helemaal ingevuld en leeft tijdens de aanroep. Zo'n adres is weg na opnieuw opstarten.
+            unsafe { CreateUnicastIpAddressEntry(&r); }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    fn add_extra(&self, _: &Card) {}
+}
+
+pub fn extra_address(ip: Ipv4Addr, n: u8) -> Ipv4Addr { let mut o = ip.octets(); o[3] = n; o.into() }
+
+/// `EXTRA` in zo weinig mogelijk reeksen. Linux neemt een hele reeks in één keer aan, zonder losse adressen op de kaart.
+#[cfg(any(target_os = "linux", test))]
+fn extra_ranges(ip: Ipv4Addr) -> Vec<String> {
+    let (mut n, end, mut v) = (*EXTRA.start() as u32, *EXTRA.end() as u32 + 1, vec![]);
+    while n < end {
+        let mut size = 1 << n.trailing_zeros();
+        while n + size > end { size /= 2; }
+        v.push(format!("{}/{}", extra_address(ip, n as u8), 32 - size.trailing_zeros()));
+        n += size;
+    }
+    v
+}
+
+#[cfg(windows)]
+fn extra_row(index: u32, a: Ipv4Addr) -> windows_sys::Win32::NetworkManagement::IpHelper::MIB_UNICASTIPADDRESS_ROW {
+    use windows_sys::Win32::{NetworkManagement::IpHelper::InitializeUnicastIpAddressEntry, Networking::WinSock::AF_INET};
+    // SAFETY: een rij van alleen getallen, die Windows zelf eerst met de standaardwaarden vult
+    unsafe {
+        let mut r = std::mem::zeroed();
+        InitializeUnicastIpAddressEntry(&mut r);
+        r.InterfaceIndex = index;
+        r.Address.Ipv4.sin_family = AF_INET;
+        r.Address.Ipv4.sin_addr.S_un.S_addr = u32::from_ne_bytes(a.octets());
+        r
+    }
 }
 impl Drop for OwnAddress { fn drop(&mut self) { clean_up(); } }
 
@@ -186,12 +241,14 @@ pub fn clean_up() {
     let Some((name, ip)) = marked() else { return };
     #[cfg(target_os = "linux")]
     {
+        for r in extra_ranges(ip) { run("ip", &["route", "del", "local", &r, "dev", &name]); }
         run("ip", &["addr", "del", &format!("{ip}/24"), "dev", &name]);
         let nm = marker().with_extension("nm");
         if nm.exists() { run("nmcli", &["device", "set", &name, "managed", "yes"]); let _ = std::fs::remove_file(nm); }
     }
     #[cfg(windows)]
     if let Some(c) = card(&name) {
+        for (a, _) in c.ips.iter().filter(|x| !x.1 && in_extra(x.0, ip)) { unsafe { windows_sys::Win32::NetworkManagement::IpHelper::DeleteUnicastIpAddressEntry(&extra_row(c.index, *a)); } }
         let i = c.index.to_string();
         run("netsh", &["interface", "ipv4", "delete", "address", &i, &ip.to_string(), "store=active"]);
         run("netsh", &["interface", "ipv4", "set", "interface", &i, "dhcpstaticipcoexistence=disabled", "dadtransmits=3", "store=active"]);
@@ -351,6 +408,10 @@ mod tests {
         let c = |a: [u8; 4]| Card { ips: vec![(a.into(), false)], ..Default::default() };
         assert_eq!(free_net(&[c([192, 168, 1, 5])]), Ipv4Addr::new(10, 42, 0, 1));
         assert_eq!(free_net(&[c([10, 42, 0, 1])]), Ipv4Addr::new(10, 43, 7, 1));
+    }
+    #[test]
+    fn extra_addresses_in_ranges() {
+        assert_eq!(extra_ranges(Ipv4Addr::new(10, 42, 0, 1)), ["10.42.0.2/31", "10.42.0.4/30", "10.42.0.8/29", "10.42.0.16/28", "10.42.0.32/27", "10.42.0.64/27", "10.42.0.96/30"]);
     }
     #[test]
     fn only_a_cable_without_router_is_direct() {

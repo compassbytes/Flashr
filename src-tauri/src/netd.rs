@@ -396,7 +396,7 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
         while !s.stopped() {
             if on(s) { match f() {
                 Ok(k) => return Some(k),
-                Err(e) if e.kind() != std::io::ErrorKind::AddrNotAvailable && !told => { told = true; s.log(format!("Port {port} is in use by another program ({e}), so {} cannot be passed on.", match port { 80 => "http sites", 443 => "https sites", _ => "the internet of this PC" })); }
+                Err(e) if e.kind() != std::io::ErrorKind::AddrNotAvailable && !told => { told = true; s.log(format!("Port {port} is in use by another program ({e}), so {} cannot be passed on.", match port { 80 => "http sites", 443 => "https sites", 123 => "the time", _ => "the internet of this PC" })); }
                 Err(_) => {}
             } }
             std::thread::sleep(Duration::from_millis(500));
@@ -408,6 +408,7 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
         let mut link = 0;
         let mut k: Option<UdpSocket> = None;
         let mut b = [0u8; 1500];
+        let places: Arc<Mutex<(crate::relay::Places, std::collections::HashSet<u8>)>> = Default::default();
         while !s2.stopped() {
             // Op Windows is het adres even weg als de kabel eruit gaat
             let now = s2.link_no.load(std::sync::atomic::Ordering::Relaxed);
@@ -417,7 +418,7 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
             if !on(&s2) || is_blocked(&s2, &from.ip().to_string()) { continue; }
             // Een naam opzoeken kan even duren: niet op elkaar laten wachten
             let (q, Ok(sock)) = (b[..n].to_vec(), sock.try_clone()) else { continue };
-            let s = s2.clone();
+            let (s, places) = (s2.clone(), places.clone());
             std::thread::spawn(move || {
                 let find = |name: &str| {
                     let l = crate::relay::lookup(name);
@@ -426,8 +427,39 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
                     if l.is_empty() && !own { s.log_once(format!("{} no name {name}", from.ip()), || format!("{} asks for {name}, but this PC cannot find that site", from.ip())); }
                     l
                 };
-                if let Some(r) = crate::relay::dns(&q, ip, find) { let _ = sock.send_to(&r, from); }
+                // Elke site op een eigen adres (zie relay.rs). Luisteren begint bij de eerste vraag, vóór het antwoord weggaat
+                let place = |name: &str| {
+                    let mut p = places.lock().unwrap();
+                    let n = p.0.of(name);
+                    let a = netcard::extra_address(ip, n);
+                    if !p.1.contains(&n) {
+                        // Het adres staat er (nog) niet: dan gaat het via het gewone adres
+                        let (Ok(x), Ok(y)) = (TcpListener::bind((a, 80)), TcpListener::bind((a, 443))) else { return ip };
+                        p.1.insert(n);
+                        for (l, port) in [(x, 80), (y, 443)] { let s = s.clone(); std::thread::spawn(move || pass_on(s, l, port, ip)); }
+                    }
+                    a
+                };
+                if let Some(r) = crate::relay::dns(&q, ip, place, find) { let _ = sock.send_to(&r, from); }
             });
+        }
+    });
+    // Hoe laat het is: een pc zonder juiste klok kan zich niet aanmelden, ook niet voor Autopilot
+    let s2 = s.clone();
+    std::thread::spawn(move || {
+        let mut link = 0;
+        let mut k: Option<UdpSocket> = None;
+        let mut b = [0u8; 256];
+        while !s2.stopped() {
+            let now = s2.link_no.load(std::sync::atomic::Ordering::Relaxed);
+            if k.is_none() || now != link { link = now; drop(k.take()); k = open(&s2, 123, on, || UdpSocket::bind((ip, 123))); if let Some(k) = &k { let _ = k.set_read_timeout(Some(Duration::from_secs(1))); } }
+            let Some(sock) = &k else { return };
+            let Ok((n, from)) = sock.recv_from(&mut b) else { continue };
+            let peer = from.ip().to_string();
+            if !on(&s2) || is_blocked(&s2, &peer) || must_wait(&s2, &peer) { continue; }
+            if let Some(r) = crate::relay::clock(&b[..n], unix_time()) {
+                if sock.send_to(&r, from).is_ok() { s2.log_once(format!("{peer} clock"), || format!("{peer} gets the time from this PC")); }
+            }
         }
     });
     for port in [80, 443] {
@@ -435,29 +467,37 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
         let s = s.clone();
         std::thread::spawn(move || {
             let Some(l) = open(&s, port, on, || TcpListener::bind((ip, port))) else { return };
-            for c in l.incoming() {
-                if s.stopped() { return; }
-                let Ok(c) = c else { std::thread::sleep(Duration::from_millis(200)); continue };
-                let peer = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
-                if !on(&s) || is_blocked(&s, &peer) || must_wait(&s, &peer) { continue; }
-                let s = s.clone();
-                std::thread::spawn(move || {
-                    let say = |x: Step| match x {
-                        Step::Open(h) => s.log_once(format!("{peer} {h}"), || format!("{peer} uses the internet of this PC: {h}")),
-                        Step::NoAnswer(h, e) => s.log_once(format!("{peer} no answer {h}"), || format!("{peer} could not reach {h}:{port} through this PC: {e}")),
-                        Step::Unknown => s.log_once(format!("{peer} unknown {port}"), || format!("{peer} opened port {port} without naming a site, that cannot be passed on")),
-                        Step::Done(d) => {
-                            let what = if d.file.is_empty() { d.host.clone() } else { format!("{} from {}", d.file, d.host) };
-                            if d.status >= 400 { s.log_once(format!("{peer} {} {what}", d.status), || format!("{peer}: {} answered error {} for {}", d.host, d.status, if d.file.is_empty() { "the page" } else { &d.file })); }
-                            else if d.bytes >= 5 << 20 { s.log(format!("{peer}: {what} {} ({} in {})", if d.whole { "downloaded" } else { "broke off" }, gb(d.bytes), took(d.secs))); }
-                        }
-                    };
-                    crate::relay::pass(c, port, ip, say, |n| { slow_down(&s, n); on(&s) && !s.stopped() && !is_blocked(&s, &peer) });
-                });
-            }
+            pass_on(s, l, port, ip);
         });
     }
 }
+
+/// Verbindingen op één adres en poort doorgeven aan de site die ze bedoelen.
+fn pass_on(s: Arc<Srv>, l: TcpListener, port: u16, ip: Ipv4Addr) {
+    let on = |s: &Srv| s.opts.lock().unwrap().internet;
+    for c in l.incoming() {
+        if s.stopped() { return; }
+        let Ok(c) = c else { std::thread::sleep(Duration::from_millis(200)); continue };
+        let peer = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+        if !on(&s) || is_blocked(&s, &peer) || must_wait(&s, &peer) { continue; }
+        let s = s.clone();
+        std::thread::spawn(move || {
+            let say = |x: Step| match x {
+                Step::Open(h) => s.log_once(format!("{peer} {h}"), || format!("{peer} uses the internet of this PC: {h}")),
+                Step::NoAnswer(h, e) => s.log_once(format!("{peer} no answer {h}"), || format!("{peer} could not reach {h}:{port} through this PC: {e}")),
+                Step::Unknown => s.log_once(format!("{peer} unknown {port}"), || format!("{peer} opened port {port} without naming a site, that cannot be passed on")),
+                Step::Done(d) => {
+                    let what = if d.file.is_empty() { d.host.clone() } else { format!("{} from {}", d.file, d.host) };
+                    if d.status >= 400 { s.log_once(format!("{peer} {} {what}", d.status), || format!("{peer}: {} answered error {} for {}", d.host, d.status, if d.file.is_empty() { "the page" } else { &d.file })); }
+                    else if d.bytes >= 5 << 20 { s.log(format!("{peer}: {what} {} ({} in {})", if d.whole { "downloaded" } else { "broke off" }, gb(d.bytes), took(d.secs))); }
+                }
+            };
+            crate::relay::pass(c, port, ip, say, |n| { slow_down(&s, n); on(&s) && !s.stopped() && !is_blocked(&s, &peer) });
+        });
+    }
+}
+
+fn unix_time() -> Duration { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default() }
 
 /// Luisteren zodra de kaart een adres heeft (Windows, kabel er misschien nog niet in).
 fn udp_wait(s: &Srv, ip: Ipv4Addr, port: u16) -> Option<netcard::Port> {
@@ -497,7 +537,7 @@ fn direct_guard(s: Arc<Srv>, own: netcard::OwnAddress) {
     let mut told = LINK;
     while !s.stopped() {
         std::thread::sleep(Duration::from_millis(500));
-        own.keep();
+        own.keep(s.opts.lock().unwrap().internet);
         let Some(c) = netcard::card(&name).filter(|c| c.up) else { if up_at.take().is_some() { s.log("Cable: no connection (the other PC is off or restarting, or the cable is out)"); } checked = None; say(LINK); continue };
         let since = *up_at.get_or_insert_with(|| { s.link_no.fetch_add(1, Relaxed); s.log("Cable: connected"); Instant::now() });
         if checked.is_none() { say(WAIT); }
@@ -1235,7 +1275,7 @@ fn firewall(s: &Srv, on: bool) {
     {
         let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
         let ufw = |a: &[&str]| std::process::Command::new("ufw").args(a).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())).unwrap_or((false, String::new()));
-        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.extend(["68/udp", "53/udp", "80/tcp", "443/tcp"].map(String::from)); } p };
+        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.extend(["68/udp", "53/udp", "123/udp", "80/tcp", "443/tcp"].map(String::from)); } p };
         if !fw(&["--state"]) {
             // Ubuntu/Mint: ufw in plaats van firewalld
             if ufw(&["status"]).1.contains("Status: active") {
@@ -1247,7 +1287,7 @@ fn firewall(s: &Srv, on: bool) {
         }
         let flag = if on { "--add-port" } else { "--remove-port" };
         let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
-        if s.cfg.direct { ports.extend(["68/udp", "53/udp", "80/tcp", "443/tcp"].map(String::from)); } // 53, 80 en 443: internet doorgeven. 68: antwoord van een router, om te zien of die er is
+        if s.cfg.direct { ports.extend(["68/udp", "53/udp", "123/udp", "80/tcp", "443/tcp"].map(String::from)); } // 53, 123, 80 en 443: internet en de tijd doorgeven. 68: antwoord van een router, om te zien of die er is
         for p in &ports { fw(&[&format!("{flag}={p}")]); }
         if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
     }
@@ -1475,6 +1515,8 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         if !head { s.log_once(format!("{peer} said {t}"), || format!("{peer}: {t}")); }
         return send_bytes(c, "text/plain", b"ok\n", head);
     }
+    // Voor autopilot.ps1: seconden sinds 1970
+    if p == "time" { return send_bytes(c, "text/plain", unix_time().as_secs().to_string().as_bytes(), head); }
     if p == "after.ipxe" { return send_bytes(c, "text/plain", after_script(s, peer, None).as_bytes(), head); }
     if let Some(x) = p.strip_prefix("after/") { return send_bytes(c, "text/plain", after_script(s, peer, Some(x)).as_bytes(), head); }
     if p == "pick/local" { s.picks.lock().unwrap().insert(peer.to_string(), (usize::MAX, Instant::now())); return send_bytes(c, "text/plain", b"Starting from disk...\n", head); }
