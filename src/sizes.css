@@ -24,17 +24,27 @@
   .wiz-side { padding: 18px 20px; } .wiz-side .stick-view { margin: 10px 0 14px; } .wizard-foot { gap: 7px; } .wizard-foot .btn { height: 44px; }
   .stepper { margin-bottom: 10px; } .wizard-body .header h2 { font-size: 25px; }
 }
-@container app (max-height: 580px) { .side .note { display: none; } }
+@container app (max-height: 625px) { .side .note { display: none; } }
 
+/* Met de knop Taken erbij past de kop van de catalogus al eerder niet */
+@container app (max-width: 1290px) {
+  .store-head:has(.upd-btn) .head-right { min-width: 0; } .store-head:has(.upd-btn) .search { width: auto; flex: 0 1 280px; min-width: 96px; }
+  .store-head:has(.upd-btn) .btn.primary { width: 44px; padding: 0; font-size: 0; gap: 0; flex: none; }
+}
+/* De kop van de catalogus en de stappen van Nieuwe stick worden het eerst krap */
+@container app (max-width: 1150px) {
+  .stepper li:not(.current) { flex: 0 1 auto; font-size: 0; gap: 0; padding: 0 9px; } .stepper .dot { font-size: 12px; }
+  .store-head { gap: 8px; } .store-head h1 { font-size: 25px; margin-right: 2px; } .store-head .seg button { padding-inline: 10px; font-size: 13px; } .store-head .btn { padding-inline: 14px; } .store-head .search { width: auto; flex: 1 1 96px; min-width: 0; padding: 0 12px; } .store-head .search input { min-width: 0; width: 100%; }
+  .store-head { flex-wrap: wrap; } .store-head .head-right .btn.primary { width: 44px; padding: 0; font-size: 0; gap: 0; flex: none; } .store-head .upd-btn { font-size: 0; gap: 6px; }
+}
 @container app (max-width: 1010px) {
   .page { padding-left: 20px; padding-right: 22px; }
   .dash { grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; }
   .hero-intro { grid-template-columns: 190px minmax(0, 1fr); gap: 8px; } .hero-intro .logo3d { width: 206px !important; height: 206px !important; } .hero-text h1 { font-size: 29px; }
   .action { gap: 10px; } .action .arrow { display: none; } .action-icon { width: 40px; height: 40px; }
-  .wizard { grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; } .stepper li:not(.current) { flex: 0 1 auto; font-size: 0; gap: 0; padding: 0 9px; } .stepper .dot { font-size: 12px; }
-  .store-head { gap: 8px; } .store-head h1 { font-size: 25px; margin-right: 2px; } .store-head .seg button { padding-inline: 10px; font-size: 13px; } .store-head .btn { padding-inline: 14px; } .store-head .search { width: auto; flex: 1 1 96px; min-width: 0; padding: 0 12px; } .store-head .search input { min-width: 0; width: 100%; }
-  .store-head { flex-wrap: wrap; } .store-head .head-right .btn.primary { width: 44px; padding: 0; font-size: 0; gap: 0; flex: none; } .store-foot { margin: 0 -22px 0 -20px; padding-left: 20px; padding-right: 22px; }
-  .store-head .upd-btn { font-size: 0; gap: 6px; } .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pick-grid .fam-chip { font-size: 0; padding: 5px; }
+  .wizard { grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; }
+  .store-foot { margin: 0 -22px 0 -20px; padding-left: 20px; padding-right: 22px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pick-grid .fam-chip { font-size: 0; padding: 5px; }
   .store-foot { gap: 12px; } .store-foot .lib-off { display: none; } .store-foot > .grow strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stick-row .grow > * { white-space: nowrap; } .stick-row { gap: 9px; }
   .fn-stage { grid-template-columns: 226px minmax(0, 1fr); } .fn-ctl { padding: 22px 0 20px 22px; } .fn-ip { font-size: 23px; }
