@@ -11,7 +11,8 @@ const s = await p.evaluate(() => {
   return { inner: [innerWidth, innerHeight], ratio: devicePixelRatio, screen: [screen.availWidth, screen.availHeight], menu: r(".nav-btn:last-of-type"), last: [...document.querySelectorAll(".nav-btn")].pop()?.getBoundingClientRect().bottom, close: r(".winbtns") };
 });
 console.log("scale", process.argv[2], JSON.stringify(s));
-const ok = s.inner[0] >= 1060 && s.inner[1] >= 720 && s.last <= s.inner[1] && s.close[2] <= s.inner[0] + 1;
+// The smallest window is 900 x 560 (src/main.tsx), with a little room for rounding
+const ok = s.inner[0] >= 892 && s.inner[1] >= 552 && s.last <= s.inner[1] && s.close[2] <= s.inner[0] + 1;
 console.log(ok ? "ok   the whole app is visible" : "FAIL the app does not fit");
 await p.screenshot({ path: `scale-${process.argv[2]}.png` }).catch(() => {});
 if (process.env.SHOW) console.log("PICTURE " + (await p.screenshot({ type: "jpeg", quality: 35 })).toString("base64"));
