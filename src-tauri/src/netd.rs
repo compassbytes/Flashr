@@ -396,7 +396,7 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
         while !s.stopped() {
             if on(s) { match f() {
                 Ok(k) => return Some(k),
-                Err(e) if e.kind() != std::io::ErrorKind::AddrNotAvailable && !told => { told = true; s.log(format!("Port {port} is in use by another program ({e}), so {} cannot be passed on.", match port { 80 => "http sites", 443 => "https sites", 123 => "the time", _ => "the internet of this PC" })); }
+                Err(e) if e.kind() != std::io::ErrorKind::AddrNotAvailable && !told => { told = true; s.log(if port == 123 { "The clock of this PC itself uses port 123: only PCs installed with OSDCloud get the time from here".to_string() } else { format!("Port {port} is in use by another program ({e}), so {} cannot be passed on.", match port { 80 => "http sites", 443 => "https sites", _ => "the internet of this PC" }) }); }
                 Err(_) => {}
             } }
             std::thread::sleep(Duration::from_millis(500));
@@ -408,7 +408,7 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
         let mut link = 0;
         let mut k: Option<UdpSocket> = None;
         let mut b = [0u8; 1500];
-        let places: Arc<Mutex<(crate::relay::Places, std::collections::HashSet<u8>)>> = Default::default();
+        let places: Arc<Mutex<(crate::relay::Places, std::collections::HashSet<(u8, u16)>)>> = Default::default();
         while !s2.stopped() {
             // Op Windows is het adres even weg als de kabel eruit gaat
             let now = s2.link_no.load(std::sync::atomic::Ordering::Relaxed);
@@ -432,19 +432,23 @@ fn share_internet(s: &Arc<Srv>, ip: Ipv4Addr) {
                     let mut p = places.lock().unwrap();
                     let n = p.0.of(name);
                     let a = netcard::extra_address(ip, n);
-                    if !p.1.contains(&n) {
-                        // Het adres staat er (nog) niet: dan gaat het via het gewone adres
-                        let (Ok(x), Ok(y)) = (TcpListener::bind((a, 80)), TcpListener::bind((a, 443))) else { return ip };
-                        p.1.insert(n);
-                        for (l, port) in [(x, 80), (y, 443)] { let s = s.clone(); std::thread::spawn(move || pass_on(s, l, port, ip)); }
+                    // Elke poort apart: 80 is op sommige pc's bezet, en https moet dan toch goed gaan
+                    for port in [80, 443] {
+                        if p.1.contains(&(n, port)) { continue; }
+                        let Ok(l) = TcpListener::bind((a, port)) else { continue };
+                        p.1.insert((n, port));
+                        let s = s.clone();
+                        std::thread::spawn(move || pass_on(s, l, port, ip));
                     }
-                    a
+                    // Staat het adres er (nog) niet, dan gaat het via het gewone adres
+                    if p.1.contains(&(n, 443)) { a } else { ip }
                 };
                 if let Some(r) = crate::relay::dns(&q, ip, place, find) { let _ = sock.send_to(&r, from); }
             });
         }
     });
-    // Hoe laat het is: een pc zonder juiste klok kan zich niet aanmelden, ook niet voor Autopilot
+    // Hoe laat het is: een pc zonder juiste klok kan zich niet aanmelden, ook niet voor Autopilot. Op Windows houdt de eigen
+    // tijdservice deze poort vaak bezet; na OSDCloud zet autopilot.ps1 de klok daarom zelf goed
     let s2 = s.clone();
     std::thread::spawn(move || {
         let mut link = 0;

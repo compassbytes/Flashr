@@ -34,10 +34,10 @@ $net = {
   $at = foreach ($n in "www.microsoft.com", "github.com", "www.microsoft.com") { (Resolve-DnsName $n -Type A -Server 10.42.0.1 -DnsOnly | Where-Object IPAddress | Select-Object -First 1).IPAddress }
   Check ($at[0] -and $at[0] -eq $at[2] -and $at[0] -ne $at[1] -and "10.42.0.1" -notin $at) "every site its own address: $at"
   foreach ($k in @("github.com", $at[1]), @("www.microsoft.com", $at[0])) { $code = & curl.exe -s -o NUL -m 30 -w "%{http_code}" --resolve "$($k[0]):443:$($k[1])" "https://$($k[0])/"; Check ($code -match "^[23]") "$($k[0]) through $($k[1]): $code" }
-  $t = "$(& w32tm.exe /stripchart /computer:10.42.0.1 /samples:1 /dataonly)"; Check ($t -match "[+-]\d+\.\d+s") "the time: $t"
+  $t = [int64]"$(& curl.exe -s -m 10 http://10.42.0.1:8099/time)" - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); Check ([math]::Abs($t) -lt 5) "the time, $t s off"
 }
-Try-Server "internet passed on" $net 'gets the time from this PC' '{"internet":true}'
-Try-Server "internet passed on, cable out and in" { Disable-NetAdapter Cable -Confirm:$false; Start-Sleep 4; Enable-NetAdapter Cable; Start-Sleep 12; & $net } 'gets the time from this PC' '{"internet":true}'
+Try-Server "internet passed on" $net 'uses the internet of this PC: github.com' '{"internet":true}'
+Try-Server "internet passed on, cable out and in" { Disable-NetAdapter Cable -Confirm:$false; Start-Sleep 4; Enable-NetAdapter Cable; Start-Sleep 12; & $net } 'uses the internet of this PC: github.com' '{"internet":true}'
 Check ((Extra).Count -eq 0) "no addresses left after stopping"
 Set-NetFirewallProfile -PolicyStore localhost -All -Enabled True -DefaultInboundAction Block -AllowLocalFirewallRules False
 gpupdate /target:computer /force | Out-Null; Start-Sleep 5

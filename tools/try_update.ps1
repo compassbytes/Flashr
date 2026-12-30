@@ -38,7 +38,7 @@ for ($i = 0; $i -lt 60 -and ((Get-Service FlashrAutopilot -ErrorAction SilentlyC
 say "autopilot: service $([bool](Get-Service FlashrAutopilot -ErrorAction SilentlyContinue)), script $(Test-Path C:\Windows\Temp\flashr-autopilot.ps1)"
 for ($i = 0; $i -lt 30 -and "$((Get-NetConnectionProfile).IPv4Connectivity)" -ne "Internet"; $i++) { Start-Sleep 4 }
 say "network: $((Get-NetConnectionProfile).IPv4Connectivity)"
-say "time: $(& w32tm.exe /stripchart /computer:time.windows.com /samples:1 /dataonly)"
+say "time: $([int64](New-Object Net.WebClient).DownloadString("http://10.42.0.1:8099/time") - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) s off"
 $s = New-Object -ComObject Microsoft.Update.Session
 for ($i = 1; $i -le 4; $i++) {
   try { $r = $s.CreateUpdateSearcher().Search("IsInstalled=0"); break } catch { say "search $i failed: $($_.Exception.Message)"; Start-Sleep 30 }
@@ -75,7 +75,7 @@ while ($said -notlike "end *" -and ((Get-Date) - $from).TotalMinutes -lt 40) {
   if (-not $l.Pending()) { Start-Sleep 1; continue }
   $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $s.ReadTimeout = 5000
   try { $said = ([Uri]::UnescapeDataString([IO.StreamReader]::new($s).ReadLine()) -replace "^GET /| HTTP/1.*$"); $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length) } catch { }
-  $c.Close(); if ($said -eq "network: Internet") { $net = $true }; if ($said -match "^time: .*, [+-]0[0-9]\.\d+s") { $time = $true }; if ($said -eq "autopilot: service False, script False") { $gone = $true }
+  $c.Close(); if ($said -eq "network: Internet") { $net = $true }; if ($said -match "^time: -?\d s off") { $time = $true }; if ($said -eq "autopilot: service False, script False") { $gone = $true }
   "$([int]((Get-Date) - $from).TotalSeconds) s: $said"
 }
 Stop-VM wu -TurnOff -Force
@@ -84,6 +84,6 @@ $all.Result -replace '"hash":"[^"]+', '"hash":"...'
 $ap = [regex]::Match($all.Result, '"hash":"([^"]+)').Groups[1].Value; $ok = $true
 if ($gone -and $ap.Length -gt 1000 -and $all.Result -match "sent its hash") { "ok   Autopilot hash, $($ap.Length) characters" } else { "FAIL Autopilot: $($ap.Length) characters, gone after that: $gone"; $ok = $false }
 if ($net -and $said -eq "end download=2 install=2") { "ok   Windows Update" } else { "FAIL internet seen: $net, last: $said"; $ok = $false }
-if ($time -and $all.Result -match "the clock (is right|was \d+ minutes)") { "ok   $($Matches[0])" } else { "FAIL clock: time from Flashr $time"; $ok = $false }
+if ($time -and $all.Result -match "the clock (is right|was \d+ minutes)") { "ok   $($Matches[0])" } else { "FAIL clock: right after the first start $time"; $ok = $false }
 if (-not $ok) { exit 1 }
 exit 0
