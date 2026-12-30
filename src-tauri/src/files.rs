@@ -514,16 +514,23 @@ pub async fn backup_run(app: AppHandle, disk_id: String, items: Vec<Pick>) -> Re
     }).await
 }
 
-/// Terugzetten in een nieuwe map op het bureaublad; bestaande bestanden blijven zoals ze zijn.
+/// Niet op de stick zelf: een kopie van Backup of de herstelsleutel hoort daar niet.
+fn off_stick(root: &Path, to: &Path) -> Result<(), String> {
+    let real = |p: &Path| std::fs::canonicalize(p).map_err(|e| say(p, e));
+    if real(to)?.starts_with(real(root)?) { return Err("Choose a place on this PC, not on the stick itself.".into()); }
+    Ok(())
+}
+
+/// Terugzetten in een nieuwe map in `to`, de map die de gebruiker koos; bestaande bestanden blijven zoals ze zijn.
 #[tauri::command]
-pub async fn backup_restore(app: AppHandle, disk_id: String, items: Vec<Vec<String>>, name: String) -> Result<Copied, String> {
+pub async fn backup_restore(app: AppHandle, disk_id: String, items: Vec<Vec<String>>, name: String, to: PathBuf) -> Result<Copied, String> {
     job::run("backup", async move {
         let _busy = BusyGuard::take(&disk_id)?;
         let root = builder::stick_root(&disk_id).await?;
-        let desk = app.path().desktop_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
-        let (free, job) = (crate::util::free_bytes(&desk).await, job::current());
+        off_stick(&root, &to)?;
+        let (free, job) = (crate::util::free_bytes(&to).await, job::current());
         off(move || {
-            let to = desk.join(free_name(&desk, &clean(&name)?));
+            let to = to.join(free_name(&to, &clean(&name)?));
             let picks = if items.is_empty() { vec![(root.join(DIR), to.clone())] } else {
                 let mut v: Vec<(PathBuf, PathBuf)> = vec![];
                 for at in &items { let p = inside(&root, at)?; let mut n = name_of(&p); while v.iter().any(|x| x.1 == to.join(&n)) { n = format!("{n} (2)"); } v.push((lock::real(&p), to.join(n))); }
@@ -566,15 +573,15 @@ pub async fn backup_lock_run(app: AppHandle, disk_id: String, on: bool, password
         }).await
     }).await
 }
-/// Herstelsleutel als tekstbestand op het bureaublad.
+/// Herstelsleutel als tekstbestand op de plek die de gebruiker koos.
 #[tauri::command]
-pub async fn backup_lock_save(app: AppHandle, disk_id: String) -> Result<(), String> {
-    let desk = app.path().desktop_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
+pub async fn backup_lock_save(disk_id: String, path: PathBuf) -> Result<(), String> {
     locked(disk_id, move |r| {
-        let p = desk.join(free_name(&desk, "Flashr recovery key.txt"));
+        let p = crate::util::save_paths(&path, "txt", 1).remove(0);
+        off_stick(r, p.parent().unwrap_or(&p))?;
         let text = format!("Flashr recovery key\r\n\r\n{}\r\n\r\nThis key opens the encrypted Backup folder on your stick when you forgot the password.\r\nIn Flashr: Backup, Unlock, Forgot your password?\r\nAnyone with this key can open the files. Do not keep it on the stick.\r\n", lock::secret(r)?);
         let mut o = std::fs::OpenOptions::new();
-        o.write(true).create_new(true);
+        o.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         o.open(&p).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| say(&p, e))

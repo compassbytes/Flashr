@@ -1,7 +1,7 @@
 /** Verkenner en back-up. In de demo een verzonnen pc, in de app de echte bestanden (files.rs). */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { isDemo } from "./api";
+import { isDemo, pickSave } from "./api";
 
 export type Kind = "dir" | "image" | "media" | "doc" | "boot" | "other";
 export type Entry = { name: string; path: string; dir: boolean; size: number; date: number; kind: Kind; count?: number | null };
@@ -56,7 +56,7 @@ export const unlock = (diskId: string, secret: string, isKey: boolean): Promise<
 export const shut = (diskId: string): Promise<void> => isDemo ? demo().then((d) => d.shut(diskId)) : invoke<void>("backup_shut", { diskId }).then(forget);
 export const lockPassword = (diskId: string, secret: string, isKey: boolean, password: string): Promise<void> => isDemo ? demo().then((d) => d.lockPassword(diskId, secret, isKey, password)) : invoke("backup_lock_password", { diskId, secret, isKey, password });
 /** Herstelsleutel als tekstbestand op het bureaublad. */
-export const saveKey = (diskId: string): Promise<void> => isDemo ? Promise.resolve() : invoke("backup_lock_save", { diskId });
+export const saveKey = async (diskId: string): Promise<boolean> => { const path = await pickSave("Flashr recovery key.txt", "txt"); if (path && !isDemo) await invoke("backup_lock_save", { diskId, path }); return !!path; };
 export const copyText = (s: string): Promise<void> => navigator.clipboard.writeText(s);
 
 async function steps<T>(on: (s: Step) => void, run: () => Promise<T>): Promise<T> {
@@ -64,6 +64,6 @@ async function steps<T>(on: (s: Step) => void, run: () => Promise<T>): Promise<T
   try { return await run(); } finally { un(); }
 }
 export const backup = (diskId: string, items: Pick[], on: (s: Step) => void): Promise<Copied> => isDemo ? demo().then((d) => d.backup(diskId, items, on)) : steps(on, () => invoke("backup_run", { diskId, items }));
-export const restore = (diskId: string, items: string[][], name: string, on: (s: Step) => void): Promise<Copied> => isDemo ? demo().then((d) => d.restore(items, name, on)) : steps(on, () => invoke("backup_restore", { diskId, items, name }));
+export const restore = (diskId: string, items: string[][], name: string, to: string, on: (s: Step) => void): Promise<Copied> => isDemo ? demo().then((d) => d.restore(items, name, to, on)) : steps(on, () => invoke("backup_restore", { diskId, items, name, to }));
 
 const demo = () => import("./filesDemo");

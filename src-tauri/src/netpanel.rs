@@ -43,22 +43,12 @@ fn intune_csv<'a>(pcs: impl Iterator<Item = &'a Hw>, hash: bool) -> Vec<String> 
     rows.into_values().collect::<Vec<_>>().chunks(if hash { 500 } else { 5000 }).map(|c| format!("{head}{}\r\n", c.join("\r\n"))).collect()
 }
 
-/// Waar de `n` bestanden komen. Het eerste is wat de gebruiker koos (vervangen vroeg het venster al), de rest ernaast, nooit over een bestaand bestand heen.
-fn intune_paths(chosen: &Path, n: usize) -> Vec<PathBuf> {
-    let csv = chosen.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv"));
-    let stem = if csv { chosen.file_stem() } else { chosen.file_name() }.unwrap_or_default().to_string_lossy().to_string();
-    let free = |v: &[PathBuf]| (1..).map(|i| chosen.with_file_name(if i == 1 { format!("{stem}.csv") } else { format!("{stem}-{i}.csv") })).find(|p| !p.exists() && !v.contains(p)).unwrap();
-    let mut v = vec![if csv { chosen.to_path_buf() } else { free(&[]) }];
-    while v.len() < n { v.push(free(&v)); }
-    v
-}
-
 /// Schrijft zo'n lijst, van één pc of van alle, op de plek die de gebruiker koos (`path`). Geeft het pad van het eerste bestand terug.
 #[tauri::command(async)]
 pub fn nb_intune(id: Option<String>, hash: bool, path: PathBuf) -> Result<String, String> {
     let files = P.lock().unwrap().as_ref().map(|p| intune_csv(p.st.hw.iter().filter(|(k, _)| id.as_ref().is_none_or(|i| i == *k)).map(|(_, h)| h), hash)).unwrap_or_default();
     if files.is_empty() { return Err("No PC has sent this yet".into()); }
-    let to = intune_paths(&path, files.len());
+    let to = crate::util::save_paths(&path, "csv", files.len());
     for (p, text) in to.iter().zip(&files) { std::fs::write(p, text).map_err(|e| e.to_string())?; }
     Ok(to[0].to_string_lossy().to_string())
 }
@@ -639,18 +629,15 @@ pub fn nb_stats_clear(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Lijst als CSV in Documenten/Flashr; geeft het pad terug.
+/// Lijst als CSV op de plek die de gebruiker koos; geeft het pad terug.
 #[tauri::command(async)]
-pub fn nb_stats_export(app: AppHandle) -> Result<String, String> {
-    use tauri::Manager;
+pub fn nb_stats_export(app: AppHandle, path: PathBuf) -> Result<String, String> {
     let mut out = String::from("start;pc;system;load_seconds;megabytes;result\n");
     for s in stats_load(&app) {
         let name = s.name.replace(';', ",");
         out += &format!("{};{};{};{};{};{}\n", iso_time(s.start), s.ip, name, s.secs, s.bytes / 1_048_576, s.result);
     }
-    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let p = dir.join(format!("netboot-stats-{}.csv", iso_time(now()).replace([':', ' '], "-")));
+    let p = crate::util::save_paths(&path, "csv", 1).remove(0);
     std::fs::write(&p, out).map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().to_string())
 }
@@ -691,18 +678,6 @@ mod tests {
         assert_eq!(intune_csv(many.iter(), false).len(), 1);
         let j = serde_json::to_string(&l[0]).unwrap();
         assert!(j.contains("\"hash\":true") && !j.contains("qq+") && !j.contains("21XX"));
-    }
-    #[test]
-    fn files_go_where_chosen() {
-        let d = std::env::temp_dir().join(format!("flashr-intune-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        for f in ["a.csv", "a-2.csv", "b.csv"] { std::fs::write(d.join(f), "x").unwrap(); }
-        let names = |c: &str, n| intune_paths(&d.join(c), n).iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().to_string()).collect::<Vec<_>>();
-        assert_eq!(names("a.csv", 1), ["a.csv"]);
-        assert_eq!(names("a.csv", 3), ["a.csv", "a-3.csv", "a-4.csv"]);
-        assert_eq!(names("new.CSV", 1), ["new.CSV"]);
-        assert_eq!(names("b", 1), ["b-2.csv"], "zonder .csv vroeg het venster niet of b.csv weg mag");
-        std::fs::remove_dir_all(&d).unwrap();
     }
     #[test]
     fn code_never_widens() {

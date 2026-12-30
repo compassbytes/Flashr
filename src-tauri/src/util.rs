@@ -3,7 +3,7 @@
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use crate::job::{self, Job, Patience, Pieces};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,6 +32,16 @@ pub async fn powershell_for(script: &str, secs: u64) -> Result<String, String> {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// Waar `n` bestanden komen. Het eerste is wat de gebruiker koos (vervangen vroeg het venster al), de rest ernaast, nooit over een bestaand bestand heen.
+pub fn save_paths(chosen: &Path, ext: &str, n: usize) -> Vec<PathBuf> {
+    let has = chosen.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+    let stem = if has { chosen.file_stem() } else { chosen.file_name() }.unwrap_or_default().to_string_lossy().to_string();
+    let free = |v: &[PathBuf]| (1..).map(|i| chosen.with_file_name(if i == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{i}.{ext}") })).find(|p| !p.exists() && !v.contains(p)).unwrap();
+    let mut v = vec![if has { chosen.to_path_buf() } else { free(&[]) }];
+    while v.len() < n { v.push(free(&v)); }
+    v
 }
 
 /// Vrije ruimte op de schijf waar deze map staat (map hoeft nog niet te bestaan).
@@ -511,6 +521,18 @@ pub async fn copy_hashed(src: &Path, dest: &Path, mut on_progress: impl FnMut(u6
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    #[test]
+    fn files_go_where_chosen() {
+        let d = std::env::temp_dir().join(format!("flashr-save-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["a.csv", "a-2.csv", "b.csv"] { std::fs::write(d.join(f), "x").unwrap(); }
+        let names = |c: &str, n| super::save_paths(&d.join(c), "csv", n).iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().to_string()).collect::<Vec<_>>();
+        assert_eq!(names("a.csv", 1), ["a.csv"]);
+        assert_eq!(names("a.csv", 3), ["a.csv", "a-3.csv", "a-4.csv"]);
+        assert_eq!(names("new.CSV", 1), ["new.CSV"]);
+        assert_eq!(names("b", 1), ["b-2.csv"], "zonder .csv vroeg het venster niet of b.csv weg mag");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
     #[test]
     fn unpacks_zip_and_bz2() {
         let d = std::env::temp_dir().join(format!("flashr-unpack-{}", std::process::id()));

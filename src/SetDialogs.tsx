@@ -21,10 +21,10 @@ function Qr({ text }: { text: string }) {
   return <svg className="rc-qr" viewBox={`0 0 ${q.n} ${q.n}`} role="img" aria-label="QR" shapeRendering="crispEdges"><path d={q.d} fill="currentColor" /></svg>;
 }
 /** Knop die even laat zien of het gelukt is. */
-function DoBtn({ icon, label, run, ok, primary }: { icon: string; label: string; run: () => Promise<boolean>; ok: string; primary?: boolean }) {
+function DoBtn({ icon, label, run, ok, primary }: { icon: string; label: string; run: () => Promise<boolean | null>; ok: string; primary?: boolean }) {
   const r = useR(); const [s, setS] = useState<"" | "ok" | "no">("");
   useEffect(() => { if (!s) return; const id = setTimeout(() => setS(""), 2200); return () => clearTimeout(id); }, [s]);
-  return <button className={"btn" + (primary ? " primary" : "")} onClick={async () => setS(await run().catch(() => false) ? "ok" : "no")}><Icon name={s === "ok" ? "check" : icon} /> {s === "ok" ? ok : s === "no" ? r.failed : label}</button>;
+  return <button className={"btn" + (primary ? " primary" : "")} onClick={async () => { const v = await run().catch(() => false); setS(v ? "ok" : v === null ? "" : "no"); }}><Icon name={s === "ok" ? "check" : icon} /> {s === "ok" ? ok : s === "no" ? r.failed : label}</button>;
 }
 const copy = async (s: string) => { await navigator.clipboard.writeText(s); return true; };
 

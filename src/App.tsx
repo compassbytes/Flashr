@@ -3393,9 +3393,9 @@ function DiskTools({ disk, all, hasPw, setPw, wiped, setWiped, setLocked, done }
     <div className="tool-list">
       <div className="wipe-report">
         <strong>{t.wrTitle}</strong>
-        <pre>{wiped.text}</pre>
+        <pre>{wiped.text}</pre>{err && <p className="warn small">{err}</p>}
         <div className="h-btns">
-          {!wiped.path && <button className="btn" onClick={async () => { const p = await api.saveReport(wiped.name, wiped.text); setWiped({ ...wiped, path: p }); }}><Icon name="download" /> {t.wrSave}</button>}
+          {!wiped.path && <button className="btn" onClick={() => api.saveReport(wiped.name, wiped.text).then((p) => { if (p) setWiped({ ...wiped, path: p }); }).catch((e) => setErr(String(e)))}><Icon name="download" /> {t.wrSave}</button>}
           {wiped.path && <button className="btn" onClick={() => api.openPath(wiped.path!)}><Icon name="folder" /> {baseName(wiped.path)}</button>}
         </div>
       </div>
@@ -3448,7 +3448,7 @@ function DiskTools({ disk, all, hasPw, setPw, wiped, setWiped, setLocked, done }
           <strong>{t.wrTitle}</strong>
           <pre>{report.text}</pre>
           <div className="h-btns">
-            {!report.path && <button className="btn" onClick={async () => { const p = await api.saveReport(report.name, report.text); setReport({ ...report, path: p }); }}><Icon name="download" /> {t.wrSave}</button>}
+            {!report.path && <button className="btn" onClick={() => api.saveReport(report.name, report.text).then((p) => { if (p) setReport({ ...report, path: p }); }).catch((e) => setErr(String(e)))}><Icon name="download" /> {t.wrSave}</button>}
             {report.path && <button className="btn" onClick={() => api.openPath(report.path!)}><Icon name="folder" /> {baseName(report.path)}</button>}
           </div>
         </div>}
@@ -3617,7 +3617,7 @@ function LogPage() {
   const shown = rows.filter((e) => kind === "all" || KINDS[kind].includes(e.action));
   const count = (k: string) => k === "all" ? rows.length : rows.filter((e) => KINDS[k].includes(e.action)).length;
   const line = (e: api.LogEntry) => [when(e), act(e), e.stick, e.detail, e.bytes ? gb(e.bytes) : ""].filter(Boolean).join("; ");
-  const save = () => api.saveReport("flashr-history", shown.map(line).join("\n")).then((p) => setNote(p)).catch((x) => setNote(String(x)));
+  const save = () => api.saveReport("flashr-history", shown.map(line).join("\n")).then((p) => { if (p) setNote(p); }).catch((x) => setNote(String(x)));
   return (
     <div className="page hist">
       <Dashboard log={log} day={day} setDay={setDay} />
@@ -3833,10 +3833,10 @@ export function NbStats({ names }: { names: Record<string, string> }) {
         ))}
       </div>}
       <div className="choice-row">
-        <button className="btn small-btn" disabled={!list.length} onClick={async () => setSaved(await api.nbStatsExport())}><Icon name="download" /> {n.export}</button>
+        <button className="btn small-btn" disabled={!list.length} onClick={() => api.nbStatsExport().then((p) => { if (p) setSaved(fill(n.exported, { p })); }).catch((e) => setSaved(String(e)))}><Icon name="download" /> {n.export}</button>
         {list.length > 0 && <button className={"btn small-btn" + (sure ? " danger" : " ghost")} onClick={async () => { if (sure) { await api.nbStatsClear(); setList([]); setSure(false); } else setSure(true); }}>{sure ? n.clearSure : n.clear}</button>}
       </div>
-      {saved && <p className="muted small">{fill(n.exported, { p: saved })}</p>}
+      {saved && <p className="muted small">{saved}</p>}
     </div>
   );
 }

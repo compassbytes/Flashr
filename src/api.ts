@@ -194,13 +194,23 @@ export async function pickIsos(label = "Bootable files"): Promise<string[]> {
 }
 
 /** Vragen waar een bestand moet komen, met het venster van het systeem. In de demo een nagebootst venster (gezet door Files.tsx). */
-let saver: null | ((name: string) => Promise<string | null>) = null;
+let saver: null | ((name: string, folder: boolean) => Promise<string | null>) = null;
 export const setSaver = (s: typeof saver) => { saver = s; };
-async function pickSave(name: string, ext: string): Promise<string | null> {
-  if (isDemo) return saver?.(name) ?? null;
+export async function pickSave(name: string, ext: string): Promise<string | null> {
+  if (isDemo) return saver?.(name, false) ?? null;
   const { save } = await import("@tauri-apps/plugin-dialog");
   return save({ defaultPath: name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
 }
+
+/** Vragen in welke map iets moet komen; `name` is wat er komt te staan. */
+export async function pickFolder(name: string): Promise<string | null> {
+  if (isDemo) return saver?.(name, true) ?? null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ directory: true });
+  return typeof r === "string" ? r : null;
+}
+/** Datum van vandaag als 2026-12-30, voor in een bestandsnaam. */
+const day = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export async function openLink(url: string) {
   // Alleen gewone https-links openen (links komen deels uit de online catalogus)
@@ -425,9 +435,10 @@ export async function wipeDisk(diskId: string, filesystem: string, label: string
   try { return await invoke("wipe_disk", { diskId, filesystem, label, gpt, passes }); } finally { un(); }
 }
 
-export async function saveReport(name: string, content: string): Promise<string> {
-  if (isDemo) return `Documents/Flashr/${name}.txt`;
-  return invoke("save_report", { name, content });
+/** Tekst opslaan op een plek naar keuze; null = geannuleerd. */
+export async function saveReport(name: string, content: string): Promise<string | null> {
+  const path = await pickSave(`${name}.txt`, "txt");
+  return path && !isDemo ? invoke("save_report", { path, content }) : path;
 }
 export async function openPath(path: string) {
   if (isDemo) return;
@@ -435,9 +446,9 @@ export async function openPath(path: string) {
   await revealItemInDir(path);
 }
 
-/** Stickset (.flashr): lezen, opslaan in Documenten/Flashr, en het bestand waarmee Flashr is gestart. */
+/** Stickset (.flashr): lezen, opslaan op een plek naar keuze, en het bestand waarmee Flashr is gestart. */
 export const setRead = (path: string) => invoke<string>("set_read", { path });
-export const setSave = (name: string, ext: string, data: number[]) => invoke<string>("set_save", { name, ext, data });
+export const setSave = (path: string, ext: string, data: number[]) => invoke<string>("set_save", { path, ext, data });
 export const setStarted = async () => isDemo ? null : invoke<string | null>("set_started");
 export const fsImage = (path: string) => invoke<ArrayBuffer>("fs_image", { path, max: 1600 });
 
@@ -816,13 +827,14 @@ export async function platform(): Promise<string> {
 export async function nbSetNotify(n: NbNotify): Promise<void> { if (isDemo) return; return invoke("nb_set_notify", { n }); }
 export async function nbStats(): Promise<NbSession[]> { if (isDemo) return [...demoStats].reverse(); return invoke("nb_stats"); }
 export async function nbStatsClear(): Promise<void> { if (isDemo) { demoStats.length = 0; return; } return invoke("nb_stats_clear"); }
-export async function nbStatsExport(): Promise<string> {
+export async function nbStatsExport(): Promise<string | null> {
+  const path = await pickSave(`flashrnet-stats-${day()}.csv`, "csv"); if (!path) return null;
   if (isDemo) {
     const csv = "start;pc;system;load_seconds;megabytes;result\n" + demoStats.map((x) => `${new Date(x.start * 1000).toISOString()};${x.ip};${x.name};${x.secs};${Math.round(x.bytes / 1048576)};${x.result}`).join("\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "netboot-stats.csv"; a.click();
-    return "Documents/Flashr/netboot-stats.csv";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "flashrnet-stats.csv"; a.click();
+    return path;
   }
-  return invoke("nb_stats_export");
+  return invoke("nb_stats_export", { path });
 }
 /** Tijdelijke downloads die geen pc nu gebruikt meteen weghalen. */
 export async function nbClean(): Promise<void> { if (isDemo) { demoTemp = 0; return; } return invoke("nb_clean"); }
@@ -834,8 +846,7 @@ export async function nbMenu(menu: NbMenu): Promise<void> {
 }
 /** Bestand voor Intune, van één pc of van alle: de Autopilot-hash, of merk, model en serienummer. De gebruiker kiest de plek; null = geannuleerd, dan is er niets opgeslagen. */
 export async function nbIntune(id: string | null, hash: boolean): Promise<string | null> {
-  const d = new Date(), two = (n: number) => String(n).padStart(2, "0");
-  const path = await pickSave(`${hash ? "autopilot" : "corporate-identifiers"}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.csv`, "csv");
+  const path = await pickSave(`${hash ? "autopilot" : "corporate-identifiers"}-${day()}.csv`, "csv");
   return path && !isDemo ? invoke("nb_intune", { id, hash, path }) : path;
 }
 export async function nbStopAfter(mins: number): Promise<void> {

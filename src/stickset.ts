@@ -3,7 +3,7 @@
 import { isWinIso, winLang, winNumber } from "./winName";
 import qrcode from "qrcode-generator";
 import jsQR from "jsqr";
-import { LOOK_GROUPS, fsImage, isDemo, openPath, setRead, setSave, WIN_EMPTY, WIN_REGIONS, type BootStyle, type Catalog, type Deploy, type Item, type WinSettings } from "./api";
+import { LOOK_GROUPS, fsImage, isDemo, openPath, pickSave, setRead, setSave, WIN_EMPTY, WIN_REGIONS, type BootStyle, type Catalog, type Deploy, type Item, type WinSettings } from "./api";
 import { READY } from "./ready";
 
 export type StickSet = { name: string; look: BootStyle; items: string[]; win: { id: string; lang: string }[]; own: number; deploy?: SetDeploy };
@@ -143,12 +143,13 @@ export async function setFromPath(path: string): Promise<StickSet | null> {
   } catch { return null; }
 }
 
-/** Opslaan. De app zet het in Documenten/Flashr en toont de map. */
-export async function saveAs(name: string, ext: "flashr" | "png", data: string | Blob): Promise<boolean> {
-  const file = slug(name).slice(0, 60) || "stick";
+/** Opslaan op een plek naar keuze; daarna toont de app de map. null = geannuleerd. */
+export async function saveAs(name: string, ext: "flashr" | "png", data: string | Blob): Promise<boolean | null> {
+  const file = slug(name).slice(0, 60) || "stick", path = await pickSave(`set-${file}.${ext}`, ext);
+  if (!path) return null;
   if (!isDemo) {
     const bytes = new Uint8Array(await new Blob([data]).arrayBuffer());
-    await openPath(await setSave(file, ext, [...bytes])).catch(() => {});
+    const at = await setSave(path, ext, [...bytes]); await openPath(at).catch(() => {});
     return true;
   }
   const a = document.createElement("a");

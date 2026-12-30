@@ -442,7 +442,7 @@ export function BackupPage() {
   const redo = () => go(again.map(([rel, from]) => { const p = rel.split("/"), n = p.pop()!; if (/^\d{4}-\d\d-\d\d$/.test(p[0] ?? "")) p[0] = today(); return { from, to: p, name: n }; }), again.map(([r]) => r.split("/").pop()).join(", "));
   /** Zo nodig eerst het wachtwoord vragen. */
   const opened = () => state?.lock !== "shut" ? Promise.resolve(true) : new Promise<boolean>((done) => setLock({ at: "open", done }));
-  const back = async () => { clear(); if (!(await opened())) return; if (stick) await work(stick.id, true, (x) => fs.restore(stick.id, mine.map(rel), tx.backName, x), () => {}); setOn(new Map()); };
+  const back = async () => { clear(); if (!(await opened())) return; const to = stick && await api.pickFolder(tx.backName); if (!stick || !to) return; await work(stick.id, true, (x) => fs.restore(stick.id, mine.map(rel), tx.backName, to, x), () => {}); setOn(new Map()); };
   /** Wijziging op de stick, met fout in beeld. */
   const change = async (f: () => Promise<void>, ok = "") => { clear(); setEdit(null); setAsk(null); if (!(await gate())) return; try { await f(); setNote(ok); } catch (e) { setErr(String(e)); } setOn(new Map()); read(); };
   const rel = (n: { path: string }) => n.path.slice(state!.path.length).split(/[\\/]/).filter(Boolean);
@@ -550,8 +550,8 @@ export function PickHost() {
 /** Alleen in de demo: bootst het opslaanvenster van het systeem na. */
 export function DemoSave() {
   const tx = useTx();
-  const [ask, setAsk] = useState<{ name: string; ok: (p: string | null) => void } | null>(null), [pc, setPc] = useState<Places | null>(null), [at, setAt] = useState<string[]>([]), [dirs, setDirs] = useState<Entry[]>([]);
-  useEffect(() => { api.setSaver(async (name) => { setPc(await fs.places()); setAt([]); return new Promise((ok) => setAsk({ name, ok })); }); return () => api.setSaver(null); }, []);
+  const [ask, setAsk] = useState<{ name: string; folder: boolean; ok: (p: string | null) => void } | null>(null), [pc, setPc] = useState<Places | null>(null), [at, setAt] = useState<string[]>([]), [dirs, setDirs] = useState<Entry[]>([]);
+  useEffect(() => { api.setSaver(async (name, folder) => { setPc(await fs.places()); setAt([]); return new Promise((ok) => setAsk({ name, folder, ok })); }); return () => api.setSaver(null); }, []);
   const here = at.join("\\");
   useEffect(() => { let live = true; setDirs([]); if (here) fs.list(here).then((l) => live && setDirs(l.filter((e) => e.dir)), () => {}); return () => { live = false; }; }, [here]);
   if (!ask || !pc) return null;
@@ -562,7 +562,7 @@ export function DemoSave() {
       <div className="dialog-head"><span className="action-icon big"><Icon name="save" /></span><div className="grow"><h2>{tx.where}</h2><span className="muted small fx-what">{ask.name}</span></div></div>
       <nav className="fx-path">{[pc.pc, ...at].map((n, i) => <span key={i}>{i > 0 && <Icon name="chevron" />}<button onClick={() => setAt(at.slice(0, i))}>{i ? label(n, i - 1) : n}</button></span>)}</nav>
       <div className="fx-dirs">{(at.length ? dirs.map((e) => ({ ...e, label: e.name })) : roots).map((n) => <button key={n.path} onClick={() => setAt(at.length ? [...at, n.name] : [n.path])}><Icon name="folder" /><span className="grow">{n.label}</span><Icon name="chevron" /></button>)}</div>
-      <div className="dialog-actions"><button className="btn" onClick={() => end(null)}>{tx.cancel}</button><button className="btn primary" disabled={!at.length} onClick={() => end(`${here}\\${ask.name}`)}>{tx.save}</button></div>
+      <div className="dialog-actions"><button className="btn" onClick={() => end(null)}>{tx.cancel}</button><button className="btn primary" disabled={!at.length} onClick={() => end(ask.folder ? here : `${here}\\${ask.name}`)}>{ask.folder ? tx.putHere : tx.save}</button></div>
     </div></div></Overlay>
   );
 }

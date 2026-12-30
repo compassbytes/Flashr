@@ -41,7 +41,7 @@ export function LockDialog({ disk, name, lang, start, files, gate, onClose }: { 
       {st === "pw" && <><div className="lk-what"><div><Icon name="lock" /><span><b>{lx.safe}</b>{lx.safeText}</span></div><div><Icon name="eye" /><span><b>{lx.seen}</b>{lx.seenText}</span></div></div>{twice(prepare)}</>}
       {st === "key" && <>
         <code className="lk-key"><span>{key.slice(0, cut)}</span>{key.slice(cut).match(/.{1,10}/g)!.map((x, i) => <span key={i}>{x}</span>)}</code>
-        <div className="lk-row"><button className="btn" onClick={() => fs.copyText(key).then(() => setDid("copy"), () => {})}><Icon name={did === "copy" ? "check" : "copy"} /> {did === "copy" ? lx.copied : lx.copy}</button><button className="btn" onClick={() => fs.saveKey(disk).then(() => setDid("save"), (e) => setErr(String(e)))}><Icon name={did === "save" ? "check" : "download"} /> {did === "save" ? lx.saved : lx.saveFile}</button></div>
+        <div className="lk-row"><button className="btn" onClick={() => fs.copyText(key).then(() => setDid("copy"), () => {})}><Icon name={did === "copy" ? "check" : "copy"} /> {did === "copy" ? lx.copied : lx.copy}</button><button className="btn" onClick={() => fs.saveKey(disk).then((ok) => { if (ok) setDid("save"); }, (e) => setErr(String(e)))}><Icon name={did === "save" ? "check" : "download"} /> {did === "save" ? lx.saved : lx.saveFile}</button></div>
         <p className="small muted">{lx.notStick}</p>
         <p className="lk-warn">{lx.lost}</p>
         <label className="lk-have"><input type="checkbox" checked={have} onChange={(e) => setHave(e.target.checked)} />{lx.have}</label>

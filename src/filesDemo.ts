@@ -82,4 +82,4 @@ export async function backup(id: string, items: Pick[], on: (s: Step) => void): 
   states[id].made = Date.now() / 1000;
   return { copied, same, bytes, failed: [], folder: rootOf(id) };
 }
-export async function restore(items: string[][], name: string, on: (s: Step) => void): Promise<Copied> { await run(name, on); return { copied: items.length || 1, same: 0, bytes: 0, failed: [], folder: HOME + "Desktop\\" + name }; }
+export async function restore(items: string[][], name: string, to: string, on: (s: Step) => void): Promise<Copied> { await run(name, on); return { copied: items.length || 1, same: 0, bytes: 0, failed: [], folder: to + "\\" + name }; }

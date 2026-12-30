@@ -171,14 +171,10 @@ async fn wipe_disk(app: tauri::AppHandle, disk_id: String, filesystem: String, l
     tools::wipe_format(&disk_id, &filesystem, &label, gpt).await
 }
 
-/// Wisrapport opslaan in Documenten/Flashr en het pad teruggeven.
+/// Tekst (wisrapport, logboek, instellingen) opslaan op de plek die de gebruiker koos; geeft het pad terug.
 #[tauri::command(async)]
-fn save_report(app: tauri::AppHandle, name: String, content: String) -> Result<String, String> {
-    use tauri::Manager;
-    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Flashr");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(80).collect();
-    let p = dir.join(format!("{safe}.txt"));
+fn save_report(path: std::path::PathBuf, content: String) -> Result<String, String> {
+    let p = util::save_paths(&path, "txt", 1).remove(0);
     std::fs::write(&p, content).map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().to_string())
 }
