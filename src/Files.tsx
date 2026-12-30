@@ -547,6 +547,26 @@ export function PickHost() {
   );
 }
 
+/** Alleen in de demo: bootst het opslaanvenster van het systeem na. */
+export function DemoSave() {
+  const tx = useTx();
+  const [ask, setAsk] = useState<{ name: string; ok: (p: string | null) => void } | null>(null), [pc, setPc] = useState<Places | null>(null), [at, setAt] = useState<string[]>([]), [dirs, setDirs] = useState<Entry[]>([]);
+  useEffect(() => { api.setSaver(async (name) => { setPc(await fs.places()); setAt([]); return new Promise((ok) => setAsk({ name, ok })); }); return () => api.setSaver(null); }, []);
+  const here = at.join("\\");
+  useEffect(() => { let live = true; setDirs([]); if (here) fs.list(here).then((l) => live && setDirs(l.filter((e) => e.dir)), () => {}); return () => { live = false; }; }, [here]);
+  if (!ask || !pc) return null;
+  const end = (p: string | null) => { ask.ok(p); setAsk(null); };
+  const roots = pc.places.map((p) => asNode(tx, p)), label = (p: string, i: number) => i ? p : roots.find((r) => r.path === p)?.label ?? p;
+  return (
+    <Overlay><div className="sheet-back center fx-over" onClick={() => end(null)}><div className="dialog fx-where" onClick={(e) => e.stopPropagation()}>
+      <div className="dialog-head"><span className="action-icon big"><Icon name="save" /></span><div className="grow"><h2>{tx.where}</h2><span className="muted small fx-what">{ask.name}</span></div></div>
+      <nav className="fx-path">{[pc.pc, ...at].map((n, i) => <span key={i}>{i > 0 && <Icon name="chevron" />}<button onClick={() => setAt(at.slice(0, i))}>{i ? label(n, i - 1) : n}</button></span>)}</nav>
+      <div className="fx-dirs">{(at.length ? dirs.map((e) => ({ ...e, label: e.name })) : roots).map((n) => <button key={n.path} onClick={() => setAt(at.length ? [...at, n.name] : [n.path])}><Icon name="folder" /><span className="grow">{n.label}</span><Icon name="chevron" /></button>)}</div>
+      <div className="dialog-actions"><button className="btn" onClick={() => end(null)}>{tx.cancel}</button><button className="btn primary" disabled={!at.length} onClick={() => end(`${here}\\${ask.name}`)}>{tx.save}</button></div>
+    </div></div></Overlay>
+  );
+}
+
 const SHAPES: Record<string, string> = {
   tree: "M4 4h7v5H4zM13 15h7v5h-7zM7 9v8.500h6",
   pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", out: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",

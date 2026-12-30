@@ -193,6 +193,15 @@ export async function pickIsos(label = "Bootable files"): Promise<string[]> {
   return r ? (Array.isArray(r) ? r : [r]) : [];
 }
 
+/** Vragen waar een bestand moet komen, met het venster van het systeem. In de demo een nagebootst venster (gezet door Files.tsx). */
+let saver: null | ((name: string) => Promise<string | null>) = null;
+export const setSaver = (s: typeof saver) => { saver = s; };
+async function pickSave(name: string, ext: string): Promise<string | null> {
+  if (isDemo) return saver?.(name) ?? null;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  return save({ defaultPath: name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+}
+
 export async function openLink(url: string) {
   // Alleen gewone https-links openen (links komen deels uit de online catalogus)
   try { if (new URL(url).protocol !== "https:") return; } catch { return; }
@@ -823,10 +832,11 @@ export async function nbMenu(menu: NbMenu): Promise<void> {
   if (isDemo) { if (demoNb) { if (menu.paused !== demoNb.menu.paused) demoNb.st.log.push(logLine(menu.paused ? "Paused: PCs start from their own disk" : "Running again")); demoNb.menu = menu; } return; }
   return invoke("nb_menu", { menu });
 }
-/** Bestand voor Intune, van één pc of van alle: de Autopilot-hash, of merk, model en serienummer. */
-export async function nbIntune(id: string | null, hash: boolean): Promise<string> {
-  if (isDemo) return `Documents/Flashr/${hash ? "autopilot" : "corporate-identifiers"}.csv`;
-  return invoke("nb_intune", { id, hash });
+/** Bestand voor Intune, van één pc of van alle: de Autopilot-hash, of merk, model en serienummer. De gebruiker kiest de plek; null = geannuleerd, dan is er niets opgeslagen. */
+export async function nbIntune(id: string | null, hash: boolean): Promise<string | null> {
+  const d = new Date(), two = (n: number) => String(n).padStart(2, "0");
+  const path = await pickSave(`${hash ? "autopilot" : "corporate-identifiers"}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.csv`, "csv");
+  return path && !isDemo ? invoke("nb_intune", { id, hash, path }) : path;
 }
 export async function nbStopAfter(mins: number): Promise<void> {
   if (isDemo) { if (demoNb) demoNb.st.stopAt = mins ? Date.now() / 1000 + mins * 60 : 0; return; }

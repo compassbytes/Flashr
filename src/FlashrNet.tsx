@@ -22,7 +22,7 @@ const Intune = ({ hw, id }: { hw: Record<string, api.NbHw>; id?: string }) => {
   const x = useX(), [note, setNote] = useState("");
   const list = Object.entries(hw).filter(([k, h]) => h.serial && (!id || k === id)).map(([, h]) => h), ready = list.filter((h) => h.hash).length;
   if (!list.length) return null;
-  const save = (hash: boolean) => api.nbIntune(id ?? null, hash).then((p) => { setNote(p); void api.openPath(p).catch(() => {}); }).catch((e) => setNote(String(e)));
+  const save = (hash: boolean) => api.nbIntune(id ?? null, hash).then((p) => { if (!p) return; setNote(p); void api.openPath(p).catch(() => {}); }).catch((e) => setNote(String(e)));
   return <Line title="Autopilot" sub={note || (id ? ready ? x.apReady : x.apWait : fill(x.apAll, { a: ready, b: list.length }))}>
     <button className="btn small-btn" disabled={!ready} onClick={() => save(true)}><Icon name="download" /> {x.apHash}</button>
     <button className="btn small-btn" title={x.apListSub} onClick={() => save(false)}><Icon name="download" /> {x.apList}</button></Line>;

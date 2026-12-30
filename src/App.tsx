@@ -26,7 +26,7 @@ import { NetKeeper, type NbPrefs } from "./net";
 import { StickFit, roomOn, useF } from "./StickFit";
 import { StickFill, StickKey, useParts } from "./StickKey";
 import { keyTexts } from "./stickKeyTexts";
-import { BackupPage, BackupPill, BackupReadyChip, FilesText, PickHost } from "./Files";
+import { BackupPage, BackupPill, BackupReadyChip, DemoSave, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
 
@@ -223,7 +223,7 @@ function MainApp() {
             {page === "catalog" && catalog && <CatalogPage catalog={catalog} onNew={() => go("wizard")} onOwn={async () => { setAllSticks(await api.listDisks().catch(() => [])); setDropped([]); }} />}
             {page === "about" && catalog && <About waiting={waiting} onUpdate={() => setAppUpd(waiting)} catalog={catalog} onNews={() => setNews(true)} lang={lang} setLang={setLang} />}
           </main>
-          <FilesText lang={lang}><PickHost /></FilesText>
+          <FilesText lang={lang}><PickHost />{api.isDemo && <DemoSave />}</FilesText>
           {catalog && <CatWatch catalog={catalog} />}
           {dragging && <div className="drop-zone"><div><Icon name="plus" /><h2>{t.dropTitle}</h2><span>{t.dropSub}</span></div></div>}
           {dropped && <DropFlow paths={dropped} sticks={allSticks} onClose={() => { setDropped(null); setHomeKey((k) => k + 1); }} />}
