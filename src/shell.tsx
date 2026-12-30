@@ -7,12 +7,14 @@ export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: r
 
 /** Bovenkant van de zijbalk; daarboven loopt het venster door tot in de hoek, met het logo erin. */
 const RAIL = 86;
-/** Omtrek van het venster: W×H groot, met de bolling op hoogte y. */
-const outline = (W: number, H: number, y: number) => {
+/** Omtrek van het venster: W×H groot, met de bolling op hoogte y. `b` = halve hoogte van de bolling. */
+const outline = (W: number, H: number, y: number, b: number) => {
   // Bij de bovenste knop is er minder ruimte tot de hoek: bolling en binnenbocht worden dan kleiner
-  const u = Math.max(44, Math.min(72, y - 84)), r = Math.max(6, Math.min(26, y - u - 70));
+  const u = Math.max(b + 9, Math.min(b + 37, y - 84)), r = Math.max(6, Math.min(26, y - u - 70));
+  // Onderaan net zo: niet voorbij de onderste hoek
+  const d = Math.max(b + 6, Math.min(b + 37, H - 38 - y));
   return `M35 0H${W - 212}A30 30 0 0 1 ${W - 182} 30V34A32 32 0 0 0 ${W - 150} 66H${W - 38}A38 38 0 0 1 ${W} 104V${H - 38}A38 38 0 0 1 ${W - 38} ${H}H136A38 38 0 0 1 98 ${H - 38}` +
-  `V${y + 72}C98 ${y + 40} 80 ${y + 35} 44 ${y + 35}A35 35 0 0 1 44 ${y - 35}C80 ${y - 35} 98 ${y - 40} 98 ${y - u}V${70 + r}A${r} ${r} 0 0 0 ${98 - r} 70H35A35 35 0 0 1 35 0Z`;
+  `V${y + d}C98 ${y + b + 5} 80 ${y + b} 44 ${y + b}A${b} ${b} 0 0 1 44 ${y - b}C80 ${y - b} 98 ${y - b - 5} 98 ${y - u}V${70 + r}A${r} ${r} 0 0 0 ${98 - r} 70H35A35 35 0 0 1 35 0Z`;
 };
 
 /** Tekent venster en zijbalk achter de inhoud en zet de blauwe stip onder de actieve knop. */
@@ -34,10 +36,10 @@ export function FlowShape({ page }: { page: string }) {
     const el = svg.current, dock = el?.parentElement?.querySelector<HTMLElement>(".dock"), btn = dock?.querySelector<HTMLElement>(".nav-btn.active");
     if (!el || !dock || !btn) return;
     const dot = dock.querySelector<HTMLElement>(".dock-ind"), path = el.querySelector("path")!, p = pos.current;
-    const mid = btn.offsetTop + btn.offsetHeight / 2, to = dock.offsetTop + mid;
-    if (dot) dot.style.transform = `translateY(${mid - 27}px)`;
+    const half = btn.offsetHeight / 2, mid = btn.offsetTop + half, to = dock.offsetTop + mid;
+    if (dot) dot.style.transform = `translateY(${mid - half}px)`;
     const put = () => {
-      const d = outline(size.w, size.h, p.y);
+      const d = outline(size.w, size.h, p.y, half + 8);
       path.setAttribute("d", d);
       // Dezelfde vorm voor de grauwsluier achter een venster (alleen als hij stilstaat)
       if (p.y === to) el.parentElement!.style.setProperty("--shape", `path("${d}M0 ${RAIL + 44}A44 44 0 0 1 88 ${RAIL + 44}V${size.h - 44}A44 44 0 0 1 0 ${size.h - 44}Z")`);

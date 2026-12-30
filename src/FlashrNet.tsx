@@ -50,7 +50,7 @@ function Scene({ st, pcs, catalog, direct, open }: { st: api.NbState | null; pcs
   const x = useX();
   const box = useRef<HTMLDivElement>(null); const [w, setW] = useState(690);
   useLayoutEffect(() => { const f = () => box.current && setW(box.current.clientWidth); f(); const ro = new ResizeObserver(f); ro.observe(box.current!); return () => ro.disconnect(); }, []);
-  const cols = direct ? 1 : w > 620 ? 4 : w > 500 ? 3 : 2, rows = direct ? 1 : 2, seats = cols * rows, mid = 152;
+  const cols = direct ? 1 : w > 680 ? 4 : w > 570 ? 3 : 2, rows = direct ? 1 : 2, seats = cols * rows, mid = 152;
   const left = 226, step = (w - left - 8) / cols;
   const live = !!st?.running, lit = live || !!st?.starting;
   const seat = (i: number) => { const c = Math.floor(i / rows), r = i % rows; return { x: left + step * (c + .5), r, y: direct ? mid - 32 : r ? 190 : 48, lane: direct ? mid : r ? mid + 4 + (cols - 1 - c) * 7 : mid - 4 - (cols - 1 - c) * 7 }; };

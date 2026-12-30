@@ -22,8 +22,8 @@
         "transparent": true,
         "resizable": true,
         "maximizable": true,
-        "minWidth": 1068,
-        "minHeight": 728,
+        "minWidth": 900,
+        "minHeight": 560,
         "label": "main",
         "visible": false
       },

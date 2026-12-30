@@ -333,7 +333,7 @@ fn size_window(window: tauri::WebviewWindow, w: u32, h: u32, min_w: u32, min_h: 
 
 #[tauri::command]
 fn zoom_window(window: tauri::WebviewWindow, zoom: f64) -> Result<(), String> {
-    window.set_zoom(zoom.clamp(0.5, 1.0)).map_err(|e| e.to_string())
+    window.set_zoom(zoom.clamp(0.5, 2.0)).map_err(|e| e.to_string())
 }
 
 /// Opstartschermpje klaar: hoofdvenster tonen en het schermpje sluiten.
@@ -341,6 +341,10 @@ fn zoom_window(window: tauri::WebviewWindow, zoom: f64) -> Result<(), String> {
 fn splash_done(app: tauri::AppHandle) {
     show_main(&app);
 }
+
+/// Kleinste maat van het hoofdvenster, gelijk aan minWidth en minHeight in tauri.conf.json.
+#[cfg(not(windows))]
+const MIN_SIZE: (f64, f64) = (900.0, 560.0);
 
 /// Scherm kleiner dan het venster: venster kleiner, de app past zich aan met zoom (src/fit.ts).
 #[cfg(not(windows))]
@@ -350,7 +354,7 @@ fn fit_screen(window: &tauri::WebviewWindow) {
     let (area, scale) = (m.work_area().size, m.scale_factor());
     if area.width == 0 || (now.width <= area.width && now.height <= area.height) { return }
     let min = |want: f64, have: u32| ((want * scale) as u32).min(have);
-    let _ = size_window(window.clone(), now.width.min(area.width), now.height.min(area.height), min(1068.0, area.width), min(728.0, area.height));
+    let _ = size_window(window.clone(), now.width.min(area.width), now.height.min(area.height), min(MIN_SIZE.0, area.width), min(MIN_SIZE.1, area.height));
 }
 
 fn show_main(app: &tauri::AppHandle) {

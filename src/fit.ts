@@ -1,12 +1,20 @@
 // Houdt het venster groot genoeg voor de app. Windows geeft bij een ander beheerdersaccount soms de verkeerde
 // schaal door: het venster is dan op 100% gemaakt en de inhoud op bijvoorbeeld 150%. En op een klein scherm past het venster niet.
+// Op een groot scherm groeit de app mee, zodat tekst en knoppen niet klein in een leeg venster staan. De indeling per maat staat in sizes.css.
 import { isDemo } from "./api";
 
-/** Zoom waarbij minstens `min` past in `have` (beide in pixels zonder zoom). Nooit groter dan 1. */
-export const zoomFor = (haveW: number, haveH: number, minW: number, minH: number) =>
-  Math.max(.5, Math.min(1, Math.floor(Math.min(haveW / minW, haveH / minH) * 100) / 100));
+/** Vanaf deze maat groeit de app mee met het venster. */
+const BIG_W = 1400, BIG_H = 860;
 
-export async function fitWindow(w: number, h: number, minW: number, minH: number) {
+/** Zoom bij een venster van `have` (in pixels zonder zoom): kleiner als `min` niet past, groter op een groot scherm. */
+export const zoomFor = (haveW: number, haveH: number, minW: number, minH: number, grow = false) => {
+  const small = Math.min(haveW / minW, haveH / minH), big = Math.min(haveW / BIG_W, haveH / BIG_H);
+  // Groeit iets minder hard dan het scherm: er past dan ook meer op
+  const z = small < 1 ? small : grow && big > 1 ? big ** .8 : 1;
+  return Math.max(.5, Math.min(2, Math.floor(z * 100) / 100));
+};
+
+export async function fitWindow(w: number, h: number, minW: number, minH: number, grow = false) {
   if (isDemo) return;
   const { invoke } = await import("@tauri-apps/api/core");
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +35,7 @@ export async function fitWindow(w: number, h: number, minW: number, minH: number
     busy = true;
     do {
       again = false;
-      const z = zoomFor(innerWidth * zoom, innerHeight * zoom, minW, minH);
+      const z = zoomFor(innerWidth * zoom, innerHeight * zoom, minW, minH, grow);
       if (Math.abs(z - zoom) >= .01 && innerWidth > 0) {
         const before = innerWidth;
         if (await invoke("zoom_window", { zoom: z }).then(() => true, () => false)) {
