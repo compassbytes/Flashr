@@ -276,7 +276,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--blue); width: 
 .brand { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .byline { font-family: "Sora", sans-serif; font-size: 11.5px; font-weight: 500; letter-spacing: .02em; color: var(--muted); pointer-events: none; }
 .byline b { font-weight: 700; color: #0b1020; margin-left: 3px; }
-.byline i { font-style: normal; font-weight: 700; color: #1e9bff; }
+.byline i { font-style: normal; font-weight: 700; color: #0b63e5; }
 :root[data-theme="dark"] .byline b { color: #fff; }
 :root[data-theme="dark"] .byline i { color: #3fb2ff; }
 .splash-by { font-size: 15px; animation: pop-in .6s 1s cubic-bezier(.3, 1.5, .5, 1) both; }
