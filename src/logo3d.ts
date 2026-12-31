@@ -5,9 +5,9 @@ export type Logo = { spin(): void; play(): void; stop(): void; dispose(): void }
 /** Tekent het logo in het canvas. Geeft null als WebGL ontbreekt. */
 export function createLogo(cv: HTMLCanvasElement): Logo | null {
   const g = cv.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: true }); if (!g) return null;
-  const VS = `attribute vec3 p,n; attribute float m; uniform mat3 R; uniform vec3 O; uniform float asp,plug; varying vec3 vl,vn,vw,vq; varying float vm,vy;
-void main(){ vl=p; vq=n; vn=R*n; vm=m; vec3 q=p; if(m>.5&&m<1.5) q.y-=(1.-plug)*.86; vy=q.y; vec3 w=R*q+O; vw=w; float z=9.-w.z; gl_Position=vec4(w.x*3.72/asp,w.y*3.72,z*1.02-1.,z); }`;
-  const FS = `precision highp float; varying vec3 vl,vn,vw,vq; varying float vm,vy; uniform float t,dark,pulse; uniform vec2 B[10];
+  const VS = `attribute vec3 p,n; attribute float m; uniform mat3 R; uniform vec3 O; uniform float asp,plug; varying vec3 vl,vn,vw,vq,vb; varying float vm,vy;
+void main(){ vl=p; vq=n; vn=R*n; vb=normalize(R*vec3(0.,1.,0.)); vm=m; vec3 q=p; if(m>.5&&m<1.5) q.y-=(1.-plug)*.86; vy=q.y; vec3 w=R*q+O; vw=w; float z=9.-w.z; gl_Position=vec4(w.x*3.72/asp,w.y*3.72,z*1.02-1.,z); }`;
+  const FS = `precision highp float; varying vec3 vl,vn,vw,vq,vb; varying float vm,vy; uniform float t,dark,pulse; uniform vec2 B[10];
 float box(vec2 p, vec2 c, vec2 s, float b){ vec2 d=abs(p-c)-s; return (1.-smoothstep(-b,b,d.x))*(1.-smoothstep(-b,b,d.y)); }
 float rr(vec2 p, vec2 c, vec2 s, float r){ vec2 q=abs(p-c)-s+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float bolt(vec2 p){ float d=dot(p-B[0],p-B[0]), s=1.; for(int i=0;i<10;i++){ vec2 a=B[i], b; if(i==0) b=B[9]; else b=B[i-1]; vec2 e=b-a, w=p-a, q=w-e*clamp(dot(w,e)/dot(e,e),0.,1.); d=min(d,dot(q,q)); bvec3 c=bvec3(p.y>=a.y,p.y<b.y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s=-s; } return s*sqrt(d); }
@@ -16,17 +16,25 @@ vec3 env(vec3 r){ vec3 c=mix(vec3(.05,.07,.12),vec3(.30,.36,.46),smoothstep(-.9,
   c+=vec3(.43,.58,.98)*.8*box(vec2(r.x,r.y),vec2(.86,.02),vec2(.10,.62),.22);
   c+=vec3(.55,.68,1.)*.5*box(vec2(r.x,r.y),vec2(-.92,-.25),vec2(.06,.45),.20);
   c+=vec3(.8,.9,1.)*.7*box(r.xy,vec2(.25,-.86),vec2(.5,.06),.08); return c; }
-void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,n); float nv=max(dot(n,v),0.), f=pow(1.-nv,5.); vec3 e=env(r), c;
+void main(){ vec3 n=normalize(vn); float sd=1.-smoothstep(.15,.6,abs(vq.z)), rib=0.;
+  if(vm<.5){ rib=sd*smoothstep(.60,.64,vl.x)*smoothstep(-.43,-.40,vl.y)*smoothstep(.17,.14,vl.y)*smoothstep(.17,.14,abs(vl.z)); n=normalize(n+vb*cos(vl.y*88.)*.75*rib); }   // grip on the thumb side
+  vec3 v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,n); float nv=max(dot(n,v),0.), f=pow(1.-nv,5.); vec3 e=env(r), c;
   float key=max(dot(n,normalize(vec3(-.45,.75,.7))),0.);
   if(vm<.5){ float d=bolt(vl.xy)*step(.5,abs(vq.z)); vec3 base=mix(vec3(.034,.038,.050),vec3(.040,.045,.058),dark);
     vec2 gr=floor((vl.xy+vl.zz*vec2(1.,.37))*85.); c=base*(.42+1.55*key)+vec3(.80,.87,1.)*pow(max(dot(n,normalize(vec3(-.35,.6,1.)+v)),0.),14.)*.075+e*(.018+.30*f);   // matt plastic
-    c+=(fract(sin(dot(gr,vec2(12.9,78.2)))*43758.5)-.5)*.014*nv; c+=vec3(.435,.592,.98)*(pow(1.-nv,3.)*.62+.34*smoothstep(.0,.45,abs(vq.z))*smoothstep(.97,.55,abs(vq.z))); c+=vec3(.030,.034,.046)*smoothstep(.5,-.6,vl.x)*step(.5,abs(vq.z));
+    c+=(fract(sin(dot(gr,vec2(12.9,78.2)))*43758.5)-.5)*.014*nv; float edge=smoothstep(.10,.45,abs(vq.z))*smoothstep(.985,.70,abs(vq.z)), hi=max(dot(n,normalize(vec3(-.55,.62,.75)+v)),0.), lo=max(dot(n,normalize(vec3(.8,-.1,.55)+v)),0.);
+    c+=vec3(.86,.91,1.)*(pow(hi,42.)*.30+pow(hi,9.)*.07)*(.35+.65*max(edge,sd)); c+=vec3(.50,.62,.92)*pow(lo,16.)*.16*max(edge,sd);              // light that slides along the round edges
+    c+=vec3(.50,.62,.90)*pow(1.-nv,4.)*mix(.16,.42,dark); c*=1.-.45*rib*(.5-.5*sin(vl.y*88.));
+    float mid=abs(vl.z), aw=.0045; c=mix(c,vec3(.004,.005,.008),sd*(1.-smoothstep(aw,aw*2.2,mid))*.85*(1.-rib)); c+=vec3(.10,.115,.15)*sd*(1.-smoothstep(0.,aw*1.6,abs(vl.z-aw*2.6)))*(1.-rib)*(.3+key);   // where the two halves meet
+    c*=mix(1.,.62,sd*smoothstep(.16,.29,-vl.z)*.6); c+=vec3(.030,.034,.046)*smoothstep(.5,-.6,vl.x)*step(.5,abs(vq.z));
     float seam=abs(vl.x-.41); if(abs(vq.z)>.5&&vl.y<.50&&vl.y>-.76) c=mix(c,vec3(.006),(1.-smoothstep(.004,.013,seam))*.8)+vec3(.10,.13,.20)*(1.-smoothstep(.0,.010,abs(vl.x-.426)))*.35;
     if(abs(vq.z)>.5){ c+=vec3(.04,.30,.85)*exp(-max(d,0.)*14.)*.30*pulse; c*=mix(.60,1.,smoothstep(0.,.025,d)); } }
   else if(vm<1.5){ c=vec3(.70,.74,.80)*(.52+.62*key)*(1.14-.34*abs(vl.x+.16)*2.2)+e*.20*vec3(.96,.98,1.02);
     if(abs(vq.z)>.9){ float h=min(rr(vl.xy,vec2(-.27,1.47),vec2(.10,.09),.02),rr(vl.xy,vec2(.09,1.47),vec2(.10,.09),.02)); c=mix(vec3(.018,.024,.040),c,smoothstep(-.008,.008,h)); c*=mix(1.,.72,(1.-smoothstep(0.,.03,h))*step(0.,h)); }
+    if(vq.y>.9){ float o=rr(vl.xz,vec2(-.09,0.),vec2(.375,.125),.03), g=rr(vl.xz,vec2(-.09,-.045),vec2(.33,.045),.012); vec3 in0=mix(vec3(.012,.015,.022),vec3(.035,.20,.62)*(.5+.7*key),1.-smoothstep(-.006,.006,g)); c=mix(c,mix(in0,c,smoothstep(-.007,.007,o)),smoothstep(.04,.22,nv)); }   // open at the end, with the blue tongue in it
+    if(abs(vq.x)>.8) c*=.86+.14*smoothstep(0.,.012,abs(abs(vl.z)-.085)); c+=vec3(.9,.95,1.)*pow(max(dot(n,normalize(vec3(-.55,.62,.75)+v)),0.),50.)*.35;
     c*=mix(.45,1.,smoothstep(.88,1.02,vy)); }
-  else if(vm<2.5){ c=vec3(.07,.08,.11)*(.5+key)+e*.09; }
+  else if(vm<2.5){ n=normalize(n+vb*cos(vl.y*95.)*.5*step(.6,abs(vq.x))); key=max(dot(n,normalize(vec3(-.45,.75,.7))),0.); c=vec3(.060,.067,.085)*(.35+1.3*key)+e*.03; }
   else { float k=clamp((vl.y+1.02)/1.32+vl.x*.25,0.,1.); vec3 a=mix(vec3(.055,.223,.860),vec3(.087,.636,.945),k); float s=1.-smoothstep(0.,.16,abs(k-(1.25-1.5*pulse)));
     c=a*(.94+.10*key)+vec3(.65,.9,1.)*s*step(.001,pulse)*.45+e*.02; if(abs(vq.z)<.5) c=a*.62; }
   c=pow(clamp(c,0.,1.),vec3(.86)); gl_FragColor=vec4(c,1.); }`;
@@ -57,7 +65,7 @@ void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,
   let mx = 0, my = 0, ex = 0, ey = 0, sp = 0, sv = 0, on = false, raf = 0, last = 0, T = 0, dead = false; const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const pm = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); if (r.width) { mx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (innerWidth * .45))); my = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (innerHeight * .5))); } }; addEventListener("pointermove", pm);
   const G = g; function draw(t: number) {
-    const w = Math.round(cv.offsetWidth * Math.min(2, devicePixelRatio)) || 2, h = Math.round(w * cv.offsetHeight / (cv.offsetWidth || 1)) || 2; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const w = Math.round(cv.offsetWidth * Math.min(2, 1.6 * devicePixelRatio)) || 2, h = Math.round(w * cv.offsetHeight / (cv.offsetWidth || 1)) || 2; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const k = still ? 1 : Math.min(1, t / 1.3), en = 1 - Math.pow(1 - k, 4), Y = -.38 + Math.sin(t * .62) * .34 * en + ex * .55 - (1 - en) * 5.6 + sp, X = .13 + Math.sin(t * .47 + 1) * .07 + ey * .35, Z = -.5236 + Math.sin(t * .4) * .03;
     /* the metal plug slips in and out during a spin */
     const pl = Math.pow(Math.cos(sp / 2), 2);
