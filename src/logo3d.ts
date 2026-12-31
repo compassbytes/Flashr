@@ -24,7 +24,7 @@ void main(){ vec3 n=normalize(vn); float sd=1.-smoothstep(.15,.6,abs(vq.z)), rib
     vec2 gr=floor((vl.xy+vl.zz*vec2(1.,.37))*85.); c=base*(.42+1.55*key)+vec3(.80,.87,1.)*pow(max(dot(n,normalize(vec3(-.35,.6,1.)+v)),0.),14.)*.075+e*(.018+.30*f);   // matt plastic
     c+=(fract(sin(dot(gr,vec2(12.9,78.2)))*43758.5)-.5)*.014*nv; float edge=smoothstep(.10,.45,abs(vq.z))*smoothstep(.985,.70,abs(vq.z)), hi=max(dot(n,normalize(vec3(-.55,.62,.75)+v)),0.), lo=max(dot(n,normalize(vec3(.8,-.1,.55)+v)),0.);
     c+=vec3(.86,.91,1.)*(pow(hi,42.)*.30+pow(hi,9.)*.07)*(.35+.65*max(edge,sd)); c+=vec3(.50,.62,.92)*pow(lo,16.)*.16*max(edge,sd);              // light that slides along the round edges
-    c+=vec3(.50,.62,.90)*pow(1.-nv,4.)*mix(.16,.42,dark); c*=1.-.45*rib*(.5-.5*sin(vl.y*88.));
+    c+=vec3(.30,.52,1.)*pow(1.-nv,3.)*mix(.20,.46,dark)*(.62+.38*sin(t*1.25)); c*=1.-.45*rib*(.5-.5*sin(vl.y*88.));
     float mid=abs(vl.z), aw=.0045; c=mix(c,vec3(.004,.005,.008),sd*(1.-smoothstep(aw,aw*2.2,mid))*.85*(1.-rib)); c+=vec3(.10,.115,.15)*sd*(1.-smoothstep(0.,aw*1.6,abs(vl.z-aw*2.6)))*(1.-rib)*(.3+key);   // where the two halves meet
     c*=mix(1.,.62,sd*smoothstep(.16,.29,-vl.z)*.6); c+=vec3(.030,.034,.046)*smoothstep(.5,-.6,vl.x)*step(.5,abs(vq.z));
     float seam=abs(vl.x-.41); if(abs(vq.z)>.5&&vl.y<.50&&vl.y>-.76) c=mix(c,vec3(.006),(1.-smoothstep(.004,.013,seam))*.8)+vec3(.10,.13,.20)*(1.-smoothstep(.0,.010,abs(vl.x-.426)))*.35;

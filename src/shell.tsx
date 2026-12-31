@@ -139,12 +139,13 @@ export function StickView({ color, segs = [], children, hot, onHot, free }: { co
   const body = "M218 200H294Q306 200 306 212V236C306 252 334 250 334 270V344C334 364 306 362 306 378V452Q306 470 288 470H224Q206 470 206 452V212Q206 200 218 200Z";
   return (
     <div className="stick-view">
+      {!color && <svg className="halo" viewBox="85 218 362 152" aria-hidden><filter id={id + "b"} x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8" /></filter><path transform="rotate(90 265 294)" d={body} fill="#2f7bff" stroke="#4c9bff" strokeWidth="5" filter={`url(#${id}b)`} /></svg>}
       <svg viewBox="85 218 362 152" aria-hidden>
         <defs>
           <linearGradient id={id + "m"} x1="0" x2="1"><stop offset="0" stopColor="#9aa5b5" /><stop offset=".1" stopColor="#d3dae3" /><stop offset=".38" stopColor="#f4f6f9" /><stop offset=".75" stopColor="#d0d8e2" /><stop offset="1" stopColor="#a9b4c3" /></linearGradient>
           <linearGradient id={id + "s"} x1="0" x2="1"><stop offset="0" stopColor="#fff" stopOpacity=".34" /><stop offset=".12" stopColor="#fff" stopOpacity=".05" /><stop offset=".6" stopColor="#000" stopOpacity=".05" /><stop offset="1" stopColor="#000" stopOpacity=".38" /></linearGradient>
           <linearGradient id={id + "q"} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#0a1020" stopOpacity="0" /><stop offset="1" stopColor="#0a1020" stopOpacity=".45" /></linearGradient>
-          <linearGradient id={id + "e"} gradientUnits="userSpaceOnUse" x1="0" y1="204" x2="0" y2="470"><stop stopColor={color ? "#fff" : "#c4d3fb"} stopOpacity={color ? .4 : .75} /><stop offset=".22" stopColor={color ? "#fff" : "#6f97fa"} stopOpacity={color ? .3 : 1} /><stop offset=".6" stopColor={color ? "#000" : "#3555b4"} stopOpacity={color ? .12 : 1} /><stop offset="1" stopColor={color ? "#000" : "#2b4080"} stopOpacity={color ? .3 : 1} /></linearGradient>
+          <linearGradient id={id + "e"} gradientUnits="userSpaceOnUse" x1="0" y1="204" x2="0" y2="470"><stop stopColor={color ? "#fff" : "#c4d3fb"} stopOpacity={color ? .4 : .5} /><stop offset=".3" stopColor={color ? "#fff" : "#7fa2f8"} stopOpacity={color ? .3 : .55} /><stop offset=".65" stopColor={color ? "#000" : "#4c78ee"} stopOpacity={color ? .12 : .42} /><stop offset="1" stopColor={color ? "#000" : "#3e63d0"} stopOpacity={color ? .3 : .34} /></linearGradient>
           <pattern id={id + "o"} width="24" height="24" patternUnits="userSpaceOnUse"><image width="24" height="24" href={GRAIN} /></pattern>
           <clipPath id={id + "k"}><path d={body} /></clipPath>
           <filter id={id + "t"} x="-40%" y="-20%" width="180%" height="140%"><feGaussianBlur stdDeviation="2.2" /></filter>
@@ -163,7 +164,7 @@ export function StickView({ color, segs = [], children, hot, onHot, free }: { co
             <path d="M212 212V462" stroke={color ? "#fff" : "#8fa6dc"} strokeWidth="8" opacity=".2" filter={`url(#${id}t)`} />
             <path d="M306 246V368" stroke="#000" strokeWidth="1.6" opacity=".55" /><path d="M307.5 246V368" stroke="#8fa6dc" opacity=".28" />
           </g>
-          <path d={body} fill="none" stroke={`url(#${id}e)`} strokeWidth="2.6" />
+          <path d={body} fill="none" stroke={`url(#${id}e)`} strokeWidth="1.3" />
         </g>
       </svg>
       <div className={"sv-win" + (hot ? " pick" : "")} onMouseLeave={() => onHot?.(null)}>

@@ -127,6 +127,8 @@ h3 { font-size: 15.5px; color: var(--text); letter-spacing: -.015em; margin: 18p
 /* ---------- De stick ---------- */
 .stick-view { position: relative; width: 100%; filter: drop-shadow(0 20px 20px rgba(10, 25, 60, .2)); }
 .stick-view > svg { display: block; width: 100%; }
+/* a soft blue light around our own stick, that breathes */
+.stick-view > .halo { position: absolute; inset: 0; overflow: visible; will-change: opacity; animation: glow 5s ease-in-out infinite; } .stick-view > svg:not(.halo) { position: relative; } @keyframes glow { 0%, to { opacity: .16; } 50% { opacity: .52; } } @media (prefers-reduced-motion: reduce) { .stick-view > .halo { animation: none; opacity: .35; } }
 .sv-win { position: absolute; left: 5%; top: 20.4%; width: 66.9%; height: 47.4%; padding: .7%; box-sizing: border-box; display: flex; overflow: hidden; border-radius: 12px / 24%; background: #04060a; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255, 255, 255, .16); }
 .sv-seg { flex: none; height: 100%; padding: .25%; box-sizing: border-box; overflow: hidden; transition: width .5s cubic-bezier(.2, .8, .2, 1); animation: seg-in .5s cubic-bezier(.2, .8, .2, 1) backwards; }
 @keyframes seg-in { from { width: 0; opacity: 0; } }
