@@ -129,6 +129,8 @@ export function Logo3D({ size = 330 }: { size?: number }) {
 
 export type Seg = { id: string; w: number; color: string; label: string; title: string; logo?: string; soft?: boolean };
 let nr = 0;
+/** The fine grain of matt plastic, a tile of 48 pixels. */
+const GRAIN = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAQAAAD9CzEMAAADa0lEQVR42m1YiY3DMAzTOBxH43D73qGVJVI2CtyliWO9pOjGJ74ffvD/ifrgk3WVfRW90r+x1v32yN6h7p5tWItQi9TceYVlkHV9jKEMQVb+DLaBaD/SttRnvHxHOXZc8+hrpxBPzzKshEx8KUk469lvoONGRQU3MHax7uR3I1YUaDdSomF7z04dfimaG7lSgtoal8ljZkxMhNB7Z9tcr5/rCVoLn/2MlYyQ2FITbC1lvZHdD+MCrDa7Mr//49R3x+mXbizxkp0OXhjIR7RcVflGkOUNpCu8g7LQMR2Sa9O0+ymoiRCo4EJtVK9n/d01utuZnb6Cn2Z/OkEhA/E2revPFR+N3nFMQBS4Z+c+F2rZ1LITetrdneTZJhv2YfTlBJJ23+tF4SEo0LJeU3hNBdCvYYWvvcf1bHqO0UCJi2eGsCmdz9WyXsFdeB6vlWwPXNK835+JG5KBiw20OOiCnnhgswCXM9oOYY2cg2TnkJ1lWn1+m7w2ChtTk65URonP/qbkzZUKXENVZ0PXaE+qrPzPIKWRRiwD+WjobMiGzmSY31nf0b2dbX6gxn7zpg2MAV6aAasbaE1IGYlcE0BJBMpFDpHNRTcP3cQIqcG56oGT7ZfmEqvjKeJmukZNczxXHGhORxWd4FMIZFCdpoBeJC9kpxCax7nm1ZC20vfQB1ctKqowboQx4xl7R1ts0ZUNUBgHq7YLf0B9JEjlmrwvakvrJwxVzCjhpRsO7F0OZqulMLmik+HESGdLLn7R/vLcTioowxNioPZS5G1ZDmHTWKoDUi9ccmDmI8YWjTmxZPBdTF4kgYWhooo01NLgg+tgMbU6YoY2biks1lyUi09yCVw2MniJFTx1lfTSPnzAlKdSMKYzDC/4uPRR8dhDPy/f08C2tQQv+cvHTF50TUmJLtFjXgodhqkJNjqmhjg40Ll0FFuaiPU+kgSIPA4pNAdur0Mrn4fWFO/C1NtRc1viVw386IfFJdmH1zFxir0ZCY+r1JGINfLicVbe54doLORi5TwpGnKCbJIyH3YS94kY61RkzLs1fhplaVuGkJhiFSIeIejvFDkNhIgTSGG5CGN4lJZY7h8fwtICE7Q0XsyeDGjU4iHEBjdQ6ThzCtc8iCUZR1ukiWReR3X5MSQEj9OW+yUuqRtG7vw8KvoHab5h73JfKawAAAAASUVORK5CYII=";
 
 /** Liggende Flashr-stick met een venster waarin je ziet wat erop staat. */
 export function StickView({ color, segs = [], children, hot, onHot, free }: { color?: string; segs?: Seg[]; children?: React.ReactNode; hot?: string | null; onHot?: (id: string | null) => void; free?: { big: string; small: string; wide: boolean } }) {
@@ -139,18 +141,29 @@ export function StickView({ color, segs = [], children, hot, onHot, free }: { co
     <div className="stick-view">
       <svg viewBox="85 218 362 152" aria-hidden>
         <defs>
-          <linearGradient id={id + "m"} x1="0" x2="1"><stop offset="0" stopColor="#98a3b3" /><stop offset=".3" stopColor="#f4f7fa" /><stop offset=".62" stopColor="#cfd7e1" /><stop offset="1" stopColor="#8c97a7" /></linearGradient>
+          <linearGradient id={id + "m"} x1="0" x2="1"><stop offset="0" stopColor="#9aa5b5" /><stop offset=".1" stopColor="#d3dae3" /><stop offset=".38" stopColor="#f4f6f9" /><stop offset=".75" stopColor="#d0d8e2" /><stop offset="1" stopColor="#a9b4c3" /></linearGradient>
           <linearGradient id={id + "s"} x1="0" x2="1"><stop offset="0" stopColor="#fff" stopOpacity=".34" /><stop offset=".12" stopColor="#fff" stopOpacity=".05" /><stop offset=".6" stopColor="#000" stopOpacity=".05" /><stop offset="1" stopColor="#000" stopOpacity=".38" /></linearGradient>
+          <linearGradient id={id + "q"} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#0a1020" stopOpacity="0" /><stop offset="1" stopColor="#0a1020" stopOpacity=".45" /></linearGradient>
+          <linearGradient id={id + "e"} gradientUnits="userSpaceOnUse" x1="0" y1="204" x2="0" y2="470"><stop stopColor={color ? "#fff" : "#c4d3fb"} stopOpacity={color ? .4 : .75} /><stop offset=".22" stopColor={color ? "#fff" : "#6f97fa"} stopOpacity={color ? .3 : 1} /><stop offset=".6" stopColor={color ? "#000" : "#3555b4"} stopOpacity={color ? .12 : 1} /><stop offset="1" stopColor={color ? "#000" : "#2b4080"} stopOpacity={color ? .3 : 1} /></linearGradient>
+          <pattern id={id + "o"} width="24" height="24" patternUnits="userSpaceOnUse"><image width="24" height="24" href={GRAIN} /></pattern>
+          <clipPath id={id + "k"}><path d={body} /></clipPath>
+          <filter id={id + "t"} x="-40%" y="-20%" width="180%" height="140%"><feGaussianBlur stdDeviation="2.2" /></filter>
         </defs>
         <g transform="rotate(90 265 294)">
           <g className="sv-plug">
-          <rect x="214" y="118" width="84" height="92" rx="5" fill={`url(#${id}m)`} /><path d="M214 192h84v14h-84z" fill="#000" opacity=".22" />
-          <rect x="228" y="136" width="20" height="21" rx="2" fill="#0b1320" opacity=".85" /><rect x="264" y="136" width="20" height="21" rx="2" fill="#0b1320" opacity=".85" />
+          <rect x="214" y="118" width="84" height="92" rx="5" fill={`url(#${id}m)`} /><path d="M214 182h84v24h-84z" fill={`url(#${id}q)`} /><rect x="215" y="119" width="82" height="90" rx="4" fill="none" stroke="#fff" strokeWidth="1.4" opacity=".5" />
+          <rect x="228" y="136" width="20" height="21" rx="2" fill="#1b2130" /><rect x="264" y="136" width="20" height="21" rx="2" fill="#1b2130" /><path d="M228.5 157.6H247.5M264.5 157.6H283.5" stroke="#fff" strokeWidth="1.3" opacity=".8" />
           </g>
           {/* knopje op de rand, zoals in het logo */}
           <rect x="199.5" y="300" width="12" height="58" rx="4" fill="#232833" />
           <path d={body} fill={c} /><path d={body} fill={`url(#${id}s)`} />
-          <path d="M207.5 214V452Q207.5 468 224 468.5" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="1.6" />
+          <g clipPath={`url(#${id}k)`} fill="none">
+            <path d={body} fill={`url(#${id}o)`} opacity=".16" />
+            <path d="M299 212V236C299 250 324 256 326 272V342C324 358 299 360 299 378V456" stroke={color ? "#fff" : "#a9beee"} strokeWidth="7" opacity=".22" filter={`url(#${id}t)`} />
+            <path d="M212 212V462" stroke={color ? "#fff" : "#8fa6dc"} strokeWidth="8" opacity=".2" filter={`url(#${id}t)`} />
+            <path d="M306 246V368" stroke="#000" strokeWidth="1.6" opacity=".55" /><path d="M307.5 246V368" stroke="#8fa6dc" opacity=".28" />
+          </g>
+          <path d={body} fill="none" stroke={`url(#${id}e)`} strokeWidth="2.6" />
         </g>
       </svg>
       <div className={"sv-win" + (hot ? " pick" : "")} onMouseLeave={() => onHot?.(null)}>

@@ -12,21 +12,23 @@ float box(vec2 p, vec2 c, vec2 s, float b){ vec2 d=abs(p-c)-s; return (1.-smooth
 float rr(vec2 p, vec2 c, vec2 s, float r){ vec2 q=abs(p-c)-s+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float bolt(vec2 p){ float d=dot(p-B[0],p-B[0]), s=1.; for(int i=0;i<10;i++){ vec2 a=B[i], b; if(i==0) b=B[9]; else b=B[i-1]; vec2 e=b-a, w=p-a, q=w-e*clamp(dot(w,e)/dot(e,e),0.,1.); d=min(d,dot(q,q)); bvec3 c=bvec3(p.y>=a.y,p.y<b.y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s=-s; } return s*sqrt(d); }
 vec3 env(vec3 r){ vec3 c=mix(vec3(.05,.07,.12),vec3(.30,.36,.46),smoothstep(-.9,.9,r.y));
-  c+=vec3(1.,1.,1.02)*2.6*box(r.xy,vec2(-.42,.62),vec2(.26,.16),.10)*step(0.,r.z+.35);
-  c+=vec3(.16,.42,1.)*2.4*box(vec2(r.x,r.y),vec2(.86,.02),vec2(.10,.62),.12);
-  c+=vec3(.12,.72,1.)*1.1*box(vec2(r.x,r.y),vec2(-.92,-.25),vec2(.06,.45),.10);
+  c+=vec3(1.,1.,1.02)*1.5*box(r.xy,vec2(-.42,.62),vec2(.30,.20),.30)*step(0.,r.z+.35);
+  c+=vec3(.43,.58,.98)*.8*box(vec2(r.x,r.y),vec2(.86,.02),vec2(.10,.62),.22);
+  c+=vec3(.55,.68,1.)*.5*box(vec2(r.x,r.y),vec2(-.92,-.25),vec2(.06,.45),.20);
   c+=vec3(.8,.9,1.)*.7*box(r.xy,vec2(.25,-.86),vec2(.5,.06),.08); return c; }
 void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,n); float nv=max(dot(n,v),0.), f=pow(1.-nv,5.); vec3 e=env(r), c;
   float key=max(dot(n,normalize(vec3(-.45,.75,.7))),0.);
-  if(vm<.5){ float d=bolt(vl.xy)*step(.5,abs(vq.z)); vec3 base=mix(vec3(.020,.024,.034),vec3(.034,.040,.055),dark);
-    c=base*(.5+2.2*key)+e*(.12+.75*f); c+=vec3(.10,.28,.93)*pow(1.-nv,2.2)*(.42+.2*dark);
-    if(abs(vq.z)>.5){ c+=vec3(.04,.35,.95)*exp(-max(d,0.)*9.)*(.20+.5*pulse); c*=mix(.55,1.,smoothstep(0.,.035,d)); } }
-  else if(vm<1.5){ float br=fract(sin(floor(vl.y*190.)*12.9)*437.5)*.05; c=vec3(.60,.64,.70)*(.42+.5*key)+e*(.52+br)*vec3(.95,.98,1.02);
-    if(abs(vq.z)>.9){ float h=min(rr(vl.xy,vec2(-.27,1.47),vec2(.10,.09),.02),rr(vl.xy,vec2(.09,1.47),vec2(.10,.09),.02)); c=mix(vec3(.03,.045,.08)+vec3(.05,.35,.9)*pulse*.5,c,smoothstep(-.008,.008,h)); c*=mix(1.,.72,(1.-smoothstep(0.,.03,h))*step(0.,h)); }
+  if(vm<.5){ float d=bolt(vl.xy)*step(.5,abs(vq.z)); vec3 base=mix(vec3(.034,.038,.050),vec3(.040,.045,.058),dark);
+    vec2 gr=floor((vl.xy+vl.zz*vec2(1.,.37))*85.); c=base*(.42+1.55*key)+vec3(.80,.87,1.)*pow(max(dot(n,normalize(vec3(-.35,.6,1.)+v)),0.),14.)*.075+e*(.018+.30*f);   // matt plastic
+    c+=(fract(sin(dot(gr,vec2(12.9,78.2)))*43758.5)-.5)*.014*nv; c+=vec3(.435,.592,.98)*(pow(1.-nv,3.)*.62+.34*smoothstep(.0,.45,abs(vq.z))*smoothstep(.97,.55,abs(vq.z))); c+=vec3(.030,.034,.046)*smoothstep(.5,-.6,vl.x)*step(.5,abs(vq.z));
+    float seam=abs(vl.x-.41); if(abs(vq.z)>.5&&vl.y<.50&&vl.y>-.76) c=mix(c,vec3(.006),(1.-smoothstep(.004,.013,seam))*.8)+vec3(.10,.13,.20)*(1.-smoothstep(.0,.010,abs(vl.x-.426)))*.35;
+    if(abs(vq.z)>.5){ c+=vec3(.04,.30,.85)*exp(-max(d,0.)*14.)*.30*pulse; c*=mix(.60,1.,smoothstep(0.,.025,d)); } }
+  else if(vm<1.5){ c=vec3(.70,.74,.80)*(.52+.62*key)*(1.14-.34*abs(vl.x+.16)*2.2)+e*.20*vec3(.96,.98,1.02);
+    if(abs(vq.z)>.9){ float h=min(rr(vl.xy,vec2(-.27,1.47),vec2(.10,.09),.02),rr(vl.xy,vec2(.09,1.47),vec2(.10,.09),.02)); c=mix(vec3(.018,.024,.040),c,smoothstep(-.008,.008,h)); c*=mix(1.,.72,(1.-smoothstep(0.,.03,h))*step(0.,h)); }
     c*=mix(.45,1.,smoothstep(.88,1.02,vy)); }
   else if(vm<2.5){ c=vec3(.07,.08,.11)*(.5+key)+e*.09; }
   else { float k=clamp((vl.y+1.02)/1.32+vl.x*.25,0.,1.); vec3 a=mix(vec3(.055,.223,.860),vec3(.087,.636,.945),k); float s=1.-smoothstep(0.,.16,abs(k-(1.25-1.5*pulse)));
-    c=a*(.92+.12*key)+vec3(.65,.9,1.)*s*step(.001,pulse)*.8+e*(.05+.5*f); if(abs(vq.z)<.5) c=a*.62; }
+    c=a*(.94+.10*key)+vec3(.65,.9,1.)*s*step(.001,pulse)*.45+e*.02; if(abs(vq.z)<.5) c=a*.62; }
   c=pow(clamp(c,0.,1.),vec3(.86)); gl_FragColor=vec4(c,1.); }`;
   const pr = g.createProgram()!; for (const [k, s] of [[g.VERTEX_SHADER, VS], [g.FRAGMENT_SHADER, FS]] as [number, string][]) { const o = g.createShader(k)!; g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o) ?? "shader"); g.attachShader(pr, o); }
   g.linkProgram(pr); g.useProgram(pr); const U = (n: string) => g.getUniformLocation(pr, n), u = { R: U("R"), O: U("O"), asp: U("asp"), t: U("t"), dark: U("dark"), pulse: U("pulse"), plug: U("plug") };
@@ -45,20 +47,20 @@ void main(){ vec3 n=normalize(vn), v=normalize(vec3(0.,0.,9.)-vw), r=reflect(-v,
     const C = P.map((_, i) => at(i, b)), ix = [...C.keys()], cr = (a: P2, c: P2, d: P2) => (c[0] - a[0]) * (d[1] - a[1]) - (c[1] - a[1]) * (d[0] - a[0]); let guard = 9999;
     while (ix.length > 2 && guard--) { let cut = false; for (let i = 0; i < ix.length; i++) { const A = C[ix[(i + ix.length - 1) % ix.length]], D = C[ix[i]], F = C[ix[(i + 1) % ix.length]]; if (cr(A, D, F) < -1e-9) continue; if (ix.some(q => { const p = C[q]; return p !== A && p !== D && p !== F && cr(A, D, p) > 1e-9 && cr(D, F, p) > 1e-9 && cr(F, A, p) > 1e-9; })) continue; for (const p of [A, D, F]) push(p, h, 0, 0, 1); for (const p of [A, F, D]) push(p, -h, 0, 0, -1); ix.splice(i, 1); cut = true; break; } if (!cut) break; }
   }
-  part(line("M230 200H282A24 24 0 0 1 306 224V236A44 44 0 0 0 323.6 271.2A26 26 0 0 1 334 292V342A26 26 0 0 1 323.6 362.8A44 44 0 0 0 306 398V441A30 30 0 0 1 276 471H236A30 30 0 0 1 206 441V224A24 24 0 0 1 230 200Z", 260), .35, .23, 0, false, .32);
+  part(line("M221 200H291A15 15 0 0 1 306 215V233C306 254 334 250 334 274V340C334 364 306 360 306 381V450A20 20 0 0 1 286 470H226A20 20 0 0 1 206 450V215A15 15 0 0 1 221 200Z", 320), .30, .135, 0, false, .15);
   part(rect(214, 118, 84, 96, 9), .17, .045, 1); part(rect(199, 300, 14, 58, 4), .10, .03, 2);
   const BO = [[237.7, 264.5], [292.8, 264.5], [286.6, 285.3], [260.6, 285.3], [256.4, 301.9], [284.5, 301.9], [232.5, 395.5], [245, 323.8], [223.2, 323.8], [230.4, 294.2]].map(([x, y]) => [258 + (x - 258) * .88, 330 + (y - 330) * .88]);
-  part(BO, .366, .012, 3, true); g.uniform2fv(U("B"), new Float32Array(BO.map(tr).flat()));
+  part(BO, .310, .008, 3, true); g.uniform2fv(U("B"), new Float32Array(BO.map(tr).flat()));
   const data = new Float32Array(out), cnt = data.length / 7; g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW);
   ([["p", 3, 0], ["n", 3, 12], ["m", 1, 24]] as [string, number, number][]).forEach(([n, s, o]) => { const l = g.getAttribLocation(pr, n); g.enableVertexAttribArray(l); g.vertexAttribPointer(l, s, g.FLOAT, false, 28, o); });
   g.enable(g.DEPTH_TEST); g.clearColor(0, 0, 0, 0);
-  let mx = 0, my = 0, ex = 0, ey = 0, sp = 0, sv = 0, on = false, raf = 0, last = 0, T = 0, out0 = 1, dead = false; const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  let mx = 0, my = 0, ex = 0, ey = 0, sp = 0, sv = 0, on = false, raf = 0, last = 0, T = 0, dead = false; const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const pm = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); if (r.width) { mx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (innerWidth * .45))); my = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (innerHeight * .5))); } }; addEventListener("pointermove", pm);
   const G = g; function draw(t: number) {
     const w = Math.round(cv.offsetWidth * Math.min(2, devicePixelRatio)) || 2, h = Math.round(w * cv.offsetHeight / (cv.offsetWidth || 1)) || 2; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const k = still ? 1 : Math.min(1, t / 1.3), en = 1 - Math.pow(1 - k, 4), Y = -.38 + Math.sin(t * .62) * .34 * en + ex * .55 - (1 - en) * 5.6 + sp, X = .13 + Math.sin(t * .47 + 1) * .07 + ey * .35, Z = -.5236 + Math.sin(t * .4) * .03;
-    /* the metal plug slides out with a small bounce, and slips in and out again during a spin */
-    const o = (still ? 1 : Math.max(0, Math.min(1, (t - out0) / .6))) - 1, pl = (1 + 2.4 * o * o * o + 1.4 * o * o) * Math.pow(Math.cos(sp / 2), 2);
+    /* the metal plug slips in and out during a spin */
+    const pl = Math.pow(Math.cos(sp / 2), 2);
     const cy = Math.cos(Y), sy = Math.sin(Y), cx = Math.cos(X), sx = Math.sin(X), cz = Math.cos(Z), sz = Math.sin(Z), s = .55 + .45 * en;
     /* turn round its own length first, then lean like the logo, then tip towards you */
     const a = [cz * cy, sz * cy, -sy], b = [-sz, cz, 0], c = [cz * sy, sz * sy, cy], q = (v: P2) => [v[0] * s, (v[1] * cx - v[2] * sx) * s, (v[1] * sx + v[2] * cx) * s];
