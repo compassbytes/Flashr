@@ -10,36 +10,21 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub(crate) static THEME: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr");
 pub(crate) static THEME_DARK: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/flashr-dark");
-/// Skins (kerst, ruimte, ...): alleen wat anders is dan de stijl waarop ze bouwen. Zie tools/build_theme.py.
-pub(crate) static SKINS: Dir = include_dir!("$CARGO_MANIFEST_DIR/theme/skins");
 /// Onbekend = licht. Navy bestond tot 0.2.5 en wordt donker.
-fn norm_style(s: &str) -> &str { match s { "dark" | "navy" => "dark", _ if skin(s).is_some() => s, _ => "light" } }
-/// De basisstijl (light/dark) waarop een uiterlijk bouwt.
-pub(crate) fn base_style(s: &str) -> &'static str { if std::ptr::eq(look(s).base, &THEME_DARK) { "dark" } else { "light" } }
-fn skin(s: &str) -> Option<&'static Dir<'static>> { SKINS.dirs().find(|d| d.path().to_str() == Some(s)) }
+fn norm_style(s: &str) -> &'static str { match s { "dark" | "navy" => "dark", _ => "light" } }
 
-/// Alles wat bij een uiterlijk van het bootmenu hoort: de basisstijl en eventueel een skin eroverheen.
-pub(crate) struct Look { pub base: &'static Dir<'static>, pub mute: String, skin: Option<&'static Dir<'static>> }
+/// Alles wat bij een uiterlijk van het bootmenu hoort: light of dark.
+pub(crate) struct Look { pub base: &'static Dir<'static>, pub mute: &'static str, name: &'static str }
 
 pub(crate) fn look(style: &str) -> Look {
-    let of = |s: &str| if norm_style(s) == "dark" { (&THEME_DARK, "#A5ABB5") } else { (&THEME, "#566176") };
-    let Some(dir) = skin(style) else { let (base, mute) = of(style); return Look { base, mute: mute.into(), skin: None } };
-    let info: serde_json::Value = dir.get_file(dir.path().join("skin.json")).and_then(|f| serde_json::from_slice(f.contents()).ok()).unwrap_or_default();
-    let (base, mute) = of(info["base"].as_str().unwrap_or("light"));
-    Look { base, mute: info["mute"].as_str().unwrap_or(mute).into(), skin: Some(dir) }
+    match norm_style(style) { "dark" => Look { base: &THEME_DARK, mute: "#A5ABB5", name: "dark" }, name => Look { base: &THEME, mute: "#566176", name } }
 }
-
-/// Plek van het bredere versielabel (netchip.webp) in de achtergrond voor netboot.
-const NET_CHIP: (i64, i64) = (1524, 72);
 
 /// Stukken van netserver.webp: plek in dat plaatje en grootte, en waar ze in de achtergrond horen.
 const SERVER_PARTS: [((u32, u32, u32, u32), (i64, i64)); 2] = [((0, 0, 980, 136), (520, 76)), ((0, 136, 424, 232), (64, 600))];
 
 impl Look {
-    /// Een bestand uit het thema: eerst uit de skin, anders uit de basisstijl.
-    pub fn file(&self, name: &str) -> Option<&'static [u8]> {
-        self.skin.and_then(|d| d.get_file(d.path().join(name))).or_else(|| self.base.get_file(name)).map(|f| f.contents())
-    }
+    pub fn file(&self, name: &str) -> Option<&'static [u8]> { self.base.get_file(name).map(|f| f.contents()) }
 
     /// Achtergrond van het FlashrNet-tekstscherm (1024x768) als PNG, want iPXE leest geen WebP.
     /// `net`: versie en adres van de FlashrNet-server, als die bekend zijn.
@@ -54,7 +39,7 @@ impl Look {
     /// Achtergrond van het scherm van de FlashrNet-server op de stick (1920x1080) als PNG.
     pub fn server_background(&self) -> Result<Vec<u8>, String> {
         let read = |n: &str| Ok::<_, String>(image::load_from_memory(self.file(n).ok_or(format!("{n} is missing"))?).map_err(|e| e.to_string())?.to_rgb8());
-        let mut big = read(if self.skin.is_some() { "background.webp" } else { "background.png" })?;
+        let mut big = read("background.png")?;
         let parts = read("netserver.webp")?;
         for ((x, y, w, h), (to_x, to_y)) in SERVER_PARTS {
             image::imageops::replace(&mut big, &image::imageops::crop_imm(&parts, x, y, w, h).to_image(), to_x, to_y);
@@ -65,11 +50,11 @@ impl Look {
     }
 
     /// Verandert mee met het uiterlijk.
-    pub fn sum(&self) -> String { format!("{THEME_VERSION}{:?}", self.skin.map(|d| d.path()).unwrap_or(Path::new(if std::ptr::eq(self.base, &THEME_DARK) { "dark" } else { "light" }))) }
+    pub fn sum(&self) -> String { format!("{THEME_VERSION}{}", self.name) }
 
     /// Gemiddelde kleur van de hoek rechtsonder in de achtergrond.
     fn corner(&self) -> String {
-        let bytes = self.file("background.webp").or_else(|| self.file("background.png")).unwrap_or_default();
+        let bytes = self.file("background.png").unwrap_or_default();
         let Ok(img) = image::load_from_memory(bytes).map(|i| i.to_rgb8()) else { return "#808080".into() };
         let (w, h) = img.dimensions();
         let (mut sum, mut n) = ([0u32; 3], 0);
@@ -77,28 +62,10 @@ impl Look {
         let c = sum.map(|v| v / n.max(1));
         format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
     }
-
-    /// De achtergrond van een skin als PNG, want GRUB leest geen WebP. None = de basisstijl heeft zijn eigen PNG.
-    pub fn background(&self, net: bool) -> Option<Result<Vec<u8>, String>> {
-        let dir = self.skin?;
-        let read = |name: &str| dir.get_file(dir.path().join(name)).ok_or_else(|| format!("{name} is missing"))
-            .and_then(|f| image::load_from_memory_with_format(f.contents(), image::ImageFormat::WebP).map_err(|e| e.to_string())).map(|i| i.to_rgb8());
-        Some((|| {
-            let mut big = read("background.webp")?;
-            if net { image::imageops::replace(&mut big, &read("netchip.webp")?, NET_CHIP.0, NET_CHIP.1); }
-            let mut out = std::io::Cursor::new(Vec::new());
-            big.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-            Ok(out.into_inner())
-        })())
-    }
 }
 
-/// Uiterlijk uit flashr.json. "style" is altijd light of dark, want de netserver op de stick kent geen skins; de skin staat ernaast.
-fn style_of(m: &serde_json::Value) -> String {
-    let s = |k: &str| m[k].as_str().filter(|s| !s.is_empty());
-    norm_style(s("skin").filter(|k| skin(k).is_some()).or(s("style")).unwrap_or("light")).into()
-}
-fn skin_id(style: &str) -> Option<&str> { skin(style).map(|_| style) }
+/// Uiterlijk uit flashr.json. Een stick met een skin van vroeger krijgt de stijl waarop die bouwde.
+fn style_of(m: &serde_json::Value) -> String { norm_style(m["style"].as_str().unwrap_or_default()).into() }
 
 /// Uiterlijk van het bootmenu op de stick. Licht is standaard.
 pub(crate) fn stick_style(root: &Path) -> String {
@@ -108,8 +75,7 @@ pub(crate) fn stick_style(root: &Path) -> String {
 fn set_style(root: &Path, style: &str) {
     let p = root.join("flashr.json");
     let mut m: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
-    m["style"] = serde_json::json!(base_style(style));
-    m["skin"] = serde_json::json!(skin_id(style));
+    m["style"] = serde_json::json!(norm_style(style));
     let _ = std::fs::write(&p, serde_json::to_string_pretty(&m).unwrap_or_default());
 }
 /// Sticks waar nu aan gewerkt wordt: per stick één taak, verschillende sticks mogen tegelijk.
@@ -744,11 +710,6 @@ fn write_theme(root: &Path) -> Result<(), String> {
         Ok(())
     }
     put(theme.base, &base, Path::new(""))?;
-    if let Some(dir) = theme.skin { put(dir, &base, dir.path())?; }
-    if let Some(png) = theme.background(false) {
-        let dest = base.join("background.png");
-        std::fs::write(&dest, png?).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
-    }
     // Voor de FlashrNet-server op de stick. In een eigen map: die server pakt de rest van het thema in voor GRUB, met beperkte ruimte.
     let dest = base.join("netboot").join("text.png");
     std::fs::create_dir_all(base.join("netboot")).map_err(|e| e.to_string())?;
@@ -759,7 +720,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "36";
+pub const THEME_VERSION: &str = "37";
 
 fn theme_stamp() -> String { format!("{}.{THEME_VERSION}", env!("CARGO_PKG_VERSION")) }
 
@@ -943,8 +904,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         // De motor op de stick verandert alleen bij installeren of bijwerken, niet bij het toevoegen van apps
         "engine": old_m["engine"].as_str().unwrap_or(&cat.engine.version),
         "theme": THEME_VERSION,
-        "style": base_style(&stick_style(root)),
-        "skin": skin_id(&stick_style(root)),
+        "style": stick_style(root),
         "secureBoot": secure,
         "startFiles": seen,
         "netserver": if crate::netserver::on_stick(root) { old_m["netserver"].clone() } else { serde_json::Value::Null },
@@ -1956,36 +1916,25 @@ mod library_tests {
     }
 
     #[test]
-    fn every_skin_is_complete() {
+    fn every_look_is_complete() {
         use crate::builder::*;
-        assert_eq!(SKINS.dirs().count(), 20);
-        for d in SKINS.dirs() {
-            let id = d.path().to_str().unwrap();
-            let root = std::env::temp_dir().join(format!("flashr-skin-{id}-{}", std::process::id()));
+        for id in ["light", "dark"] {
+            let root = std::env::temp_dir().join(format!("flashr-look-{id}-{}", std::process::id()));
             std::fs::create_dir_all(&root).unwrap();
             set_style(&root, id);
             assert_eq!(stick_style(&root), id);
-            let m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("flashr.json")).unwrap()).unwrap();
-            assert!(m["style"] == "light" || m["style"] == "dark", "{id}");
             write_theme(&root).unwrap();
             let t = root.join("ventoy/theme/flashr");
-            let png = std::fs::read(t.join("background.png")).unwrap();
-            assert_eq!(png, look(id).background(false).unwrap().unwrap(), "{id}");
-            let img = image::load_from_memory(&look(id).background(true).unwrap().unwrap()).unwrap();
-            assert_eq!((img.width(), img.height()), (1920, 1080), "{id}");
+            let size = |f: &str| { let i = image::load_from_memory(&std::fs::read(t.join(f)).unwrap()).unwrap(); (i.width(), i.height()) };
+            assert_eq!((size("background.png"), size("netboot/text.png"), size("netboot/server.png")), ((1920, 1080), (1024, 768), (1920, 1080)), "{id}");
             // GRUB hangt op een ontbrekend bestand als het thema over het netwerk komt
             for part in ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"] { assert!(t.join(format!("select_{part}.png")).exists(), "{id} {part}"); }
             assert!(t.join("icons/netserver.png").exists());
-            let text = image::load_from_memory(&std::fs::read(t.join("netboot/text.png")).unwrap()).unwrap();
-            assert_eq!((text.width(), text.height()), (1024, 768), "{id}");
-            let server = image::load_from_memory(&std::fs::read(t.join("netboot/server.png")).unwrap()).unwrap();
-            assert_eq!((server.width(), server.height()), (1920, 1080), "{id}");
-            assert!(!t.join("background.webp").exists() && !t.join("skin.json").exists());
             let txt = std::fs::read_to_string(t.join("theme.txt")).unwrap();
-            assert!(txt.contains(&format!("({id})")) && !txt.contains("@FLASHR_VERSION@"));
+            assert!(txt.contains(&format!("({id})")) && txt.contains(concat!("\"Flashr v", env!("CARGO_PKG_VERSION"), "\"")));
             std::fs::remove_dir_all(&root).unwrap();
         }
         assert_eq!((norm_style("nope"), norm_style("navy")), ("light", "dark"));
-        assert_eq!(style_of(&serde_json::json!({ "style": "dark", "skin": null })), "dark");
+        assert_eq!(style_of(&serde_json::json!({ "style": "dark", "skin": "christmas" })), "dark");
     }
 }

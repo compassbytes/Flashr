@@ -2301,41 +2301,17 @@ function StickIcon({ disk, size = 64 }: { disk: UsbDisk; size?: number }) {
   );
 }
 
-const SKIN_IMG = import.meta.glob("./assets/skins/*.webp", { eager: true, import: "default" }) as Record<string, string>;
-const lookImg = (b: api.BootStyle) => ({ light: lookLight, dark: lookDark } as Record<string, string>)[b] ?? SKIN_IMG[`./assets/skins/${b}.webp`];
-const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle): string => ({ light: t.bsLight, dark: t.bsDark, ...t.skin })[b] ?? b;
-const bsNote = (t: ReturnType<typeof useT>, b: api.BootStyle) => ({ light: t.bsLightN, dark: t.bsDarkN } as Record<string, string>)[b] ?? bsName(t, b);
+const LOOK_IMG: Record<api.BootStyle, string> = { light: lookLight, dark: lookDark };
+const bsName = (t: ReturnType<typeof useT>, b: api.BootStyle): string => (b === "dark" ? t.bsDark : t.bsLight);
 
-/** Uiterlijk van het bootmenu kiezen: de gekozen stijl met voorbeeld, en een venster met alle skins. */
+/** Uiterlijk van het bootmenu kiezen: licht of donker, met voorbeeld. */
 export function LookPicker({ value, set, tiles, disabled }: { value: api.BootStyle; set: (b: api.BootStyle) => void; tiles?: boolean; disabled?: boolean }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
-  }, [open]);
-  const tile = (b: api.BootStyle, go: () => void) => <button key={b} type="button" className={"look" + (value === b ? " on" : "")} aria-pressed={value === b} title={bsNote(t, b)} disabled={disabled} onClick={go}><img src={lookImg(b)} alt="" loading="lazy" />{bsName(t, b)}</button>;
-  const own = api.LOOK_GROUPS.flashr as readonly api.BootStyle[];
-  return <>
-    {tiles
-      ? <div className="choice-row">
-          {own.map((b) => tile(b, () => set(b)))}
-          {own.includes(value)
-            ? <button type="button" className="look more" onClick={() => setOpen(true)}><span className="look-mix">{(["christmas", "space", "retro", "ocean"] as const).map((b) => <img key={b} src={lookImg(b)} alt="" />)}</span>{t.skMore}</button>
-            : tile(value, () => setOpen(true))}
-        </div>
-      : <button type="button" className="look-btn" disabled={disabled} onClick={() => setOpen(true)}><img src={lookImg(value)} alt="" /><strong>{bsName(t, value)}</strong><Icon name="arrow" /></button>}
-    {open && <Overlay>
-      <div className="sheet-back center" onClick={() => setOpen(false)}>
-        <div className="dialog look-dlg" role="dialog" aria-label={t.skTitle} onClick={(e) => e.stopPropagation()}>
-          <button className="round-btn sheet-x" onClick={() => setOpen(false)} aria-label={t.close}><Icon name="close" /></button>
-          <div className="dialog-head"><span className="action-icon big"><Icon name="sparkle" /></span><div className="grow"><h2>{t.skTitle}</h2><span className="muted small">{t.skSub}</span></div></div>
-          {(Object.keys(api.LOOK_GROUPS) as api.LookGroup[]).map((g) => <section key={g}><h3>{t.skGroup[g]}</h3><div className="look-grid">{api.LOOK_GROUPS[g].map((b) => tile(b, () => { set(b); setOpen(false); }))}</div></section>)}
-        </div>
-      </div>
-    </Overlay>}
-  </>;
+  // Een skin van vroeger bestaat niet meer en telt als licht
+  const now = value === "dark" ? "dark" : "light";
+  return <div className={tiles ? "choice-row" : "look-row"}>{api.LOOKS.map((b) => (
+    <button key={b} type="button" className={(tiles ? "look" : "look-btn") + (now === b ? " on" : "")} aria-pressed={now === b} title={b === "dark" ? t.bsDarkN : t.bsLightN} disabled={disabled} onClick={() => set(b)}>
+      <img src={LOOK_IMG[b]} alt="" loading="lazy" />{tiles ? bsName(t, b) : <strong>{bsName(t, b)}</strong>}</button>))}</div>;
 }
 
 /** Aansporing om te doneren als een stick klaar is: sluit met ×, Esc, klik ernaast of "Misschien later". */
@@ -3803,7 +3779,7 @@ export function DemoPcScreen({ st, pr, catalog }: { st: api.NbState; pr: NbPrefs
     <div className="card demo-pc">
       <div className="panel-head wide"><div className="grow"><strong>Demo · screen of the other PC (192.168.1.63)</strong><span className="muted small">The real Flashr boot menu, as that PC gets it over the network. Click, or click in it and use the arrow keys, Enter and Esc.</span></div>
         {(view.length > 0 || picked !== null || ask !== null) && <button className="btn ghost small-btn" onClick={back}>‹ Esc</button>}</div>
-      <BootScreen kind="net" chip="FlashrNet" entries={entries} sel={Math.min(sel, Math.max(0, entries.length - 1))} onSel={setSel} onEnter={(i) => entries[i]?.go()} onBack={view.length || picked !== null || ask !== null ? back : undefined}
+      <BootScreen kind="net" chip={`Flashr v${APP_VERSION}`} entries={entries} sel={Math.min(sel, Math.max(0, entries.length - 1))} onSel={setSel} onEnter={(i) => entries[i]?.go()} onBack={view.length || picked !== null || ask !== null ? back : undefined}
         tip="Arrow keys: choose    Enter: start    Esc: back" countdown={!cur ? count : null} overlay={overlay} />
     </div>
   );

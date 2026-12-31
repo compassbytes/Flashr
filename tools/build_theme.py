@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the boot menu theme in its three styles and all skins, for the stick and for netboot.
+"""Builds the boot menu theme in light and dark, for the stick and for netboot.
 
-Usage: build_theme.py [chrome] [style or skin ...]   (chrome: a Chrome or Chromium program, default google-chrome)
-A skin is drawn in tools/boot-background/skins.js. It only holds what differs from its base style: the app puts it on top.
+Usage: build_theme.py [chrome] [style ...]   (chrome: a Chrome or Chromium program, default google-chrome)
 The picture comes from tools/boot-background, the positions and colours below go to theme.txt.
 Change a position? Then change it here, in the picture and in src/BootScreen.tsx. Raise THEME_VERSION in builder.rs.
 """
-import json
 import subprocess
 import sys
 import tempfile
@@ -15,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-THEME, NETBOOT, LOOKS = ROOT / "src-tauri/theme", ROOT / "src-tauri/netboot", ROOT / "src/assets/skins"
+THEME, NETBOOT = ROOT / "src-tauri/theme", ROOT / "src-tauri/netboot"
 CHROME = sys.argv[1] if len(sys.argv) > 1 else "google-chrome"
 BLUE = (11, 99, 229)
 # folder, text, muted text, card, card edge, version chip, scrollbar track and thumb, accent
@@ -23,9 +21,7 @@ STYLES = {
     "light": ("flashr", "#0A1020", "#566176", "#FFFFFF", "#E1E7EF", "#116A45", "#E8EDF4", "#B9C7DB", "#0B63E5"),
     "dark": ("flashr-dark", "#EEF0F3", "#A5ABB5", "#1E1F22", "#34363B", "#6FDCAE", "#2A2C30", "#5A5E66", "#77AEFF"),
 }
-# The first object in skins.js is plain JSON
-SKINS = json.JSONDecoder().raw_decode((ROOT / "tools/boot-background/skins.js").read_text(encoding="utf-8").split("const SKINS = ", 1)[1])[0]
-ONLY = sys.argv[2:] or [*STYLES, *SKINS]
+ONLY = sys.argv[2:] or [*STYLES]
 TXT = """# Flashr boot menu ({style}), made by tools/build_theme.py. Drawn for 1920x1080, in percentages so it fits other screens.
 # Netboot text screen: sel {sel} track {track}
 title-text: ""
@@ -88,7 +84,7 @@ terminal-height: "76%"
 }}
 
 # Flashr version, filled in when the stick is written
-+ label {{ left = 83% top = 8%+3 width = 134 height = 24 text = "v@FLASHR_VERSION@" color = "{chip}" font = "Inter Regular 18" align = "left" }}
++ label {{ left = 83% top = 8%+3 width = 10% height = 24 text = "Flashr v@FLASHR_VERSION@" color = "{chip}" font = "Inter Regular 18" align = "left" }}
 """
 
 
@@ -127,7 +123,7 @@ def server_screen(name, out):
     both.save(out / "netserver.webp", quality=92, method=6)
 
 
-def selection(out, color=BLUE, shape="flow"):
+def selection(out):
     """The selected row. The left and right piece are as high as a row (item_height) and hold the round corners;
     the other edges are 1 pixel and empty, because GRUB moves the row down by the height of the top edge.
     All nine files must exist: GRUB hangs on a missing file when it reads the theme over the network."""
@@ -136,18 +132,7 @@ def selection(out, color=BLUE, shape="flow"):
     round_, tight = Image.new("L", size, 0), Image.new("L", size, 0)
     ImageDraw.Draw(round_).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=r * k, fill=255, corners=(True, False, True, False))
     ImageDraw.Draw(tight).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=16 * k, fill=255)
-    big, full = Image.new("RGBA", size, color), (0, 0, size[0] - 1, size[1] - 1)
-    if shape == "round":
-        tight = Image.new("L", size, 255)
-        round_ = Image.new("L", size, 0)
-        ImageDraw.Draw(round_).rounded_rectangle(full, radius=r * k, fill=255)
-    elif shape == "cut":
-        tight, round_, c = Image.new("L", size, 255), Image.new("L", size, 0), 20 * k
-        ImageDraw.Draw(round_).polygon([(c, 0), (full[2], 0), (full[2], full[3] - c), (full[2] - c, full[3]), (0, full[3]), (0, c)], fill=255)
-    elif shape == "pixel":
-        tight, round_, c = Image.new("L", size, 255), Image.new("L", size, 0), 6 * k
-        for n in range(3):
-            ImageDraw.Draw(round_).rectangle([n * c, (2 - n) * c, full[2] - n * c, full[3] - (2 - n) * c], fill=255)
+    big = Image.new("RGBA", size, BLUE)
     big.putalpha(ImageChops.multiply(round_, tight))
     big = big.resize((r * 3, h), Image.LANCZOS)
     for x, names in enumerate((("nw", "w", "sw"), ("n", "c", "s"), ("ne", "e", "se"))):
@@ -167,13 +152,13 @@ def nine_slice(out, prefix, size, radius, fill, edge=None):
             big.crop((x * s, y * s, x * s + s, y * s + s)).save(out / f"{prefix}_{name}.png")
 
 
-def badge(out, color=BLUE, shape="flow"):
+def badge(out):
     """Netboot only: a network icon in the colour of the selected row. GRUB writes "FlashrNet" in it and the address next to it.
     The size is also in netd.rs (net_badge) and in netboot-image/rootfs/lib/flashr/gfx.sh."""
     w, h, k = 180, 40, 4
-    big = Image.new("RGBA", (w * k, h * k), (*color, 0))
+    big = Image.new("RGBA", (w * k, h * k), (*BLUE, 0))
     d = ImageDraw.Draw(big)
-    d.rounded_rectangle([0, 0, w * k - 1, h * k - 1], radius=(5 if shape in ("cut", "pixel") else h // 2) * k, fill=color)
+    d.rounded_rectangle([0, 0, w * k - 1, h * k - 1], radius=h // 2 * k, fill=BLUE)
     white = (255, 255, 255, 255)
     for x, y, x2, y2 in ((26, 15, 28, 20), (18, 19, 36, 21), (18, 19, 20, 25), (34, 19, 36, 25)):
         d.rectangle([x * k, y * k, x2 * k - 1, y2 * k - 1], fill=white)
@@ -201,27 +186,7 @@ for style, (folder, ink, mute, card, line, chip, track, thumb, accent) in STYLES
     server_screen(style, out)
     boxes(out, card, line, track, thumb)
     (out / "theme.txt").write_text(TXT.format(style=style, ink=ink, mute=mute, card=card, chip=chip, accent=accent, track=track, sel="#0B63E5"), encoding="utf-8")
-if ONLY == [*STYLES, *SKINS]:
+if ONLY == [*STYLES]:
     text_screen("light", THEME / "flashr", True).save(NETBOOT / "bg.png", optimize=True)
     # For a stick with a theme from before the server screen
     shot("light-server", ROOT / "netboot-image/rootfs/lib/flashr/screen/server.png")
-
-LOOKS.mkdir(exist_ok=True)
-for name, s in SKINS.items():
-    if name not in ONLY:
-        continue
-    out = THEME / "skins" / name
-    out.mkdir(parents=True, exist_ok=True)
-    big = picture(name)
-    # The app turns this into the PNG that GRUB wants, which is ten times as large
-    big.save(out / "background.webp", quality=90, method=6)
-    picture(name + "-demo").resize((400, 225), Image.LANCZOS).save(LOOKS / f"{name}.webp", quality=80, method=6)
-    # Netboot has a wider version chip: only that piece, put in place by the app (NET_CHIP in builder.rs)
-    picture(name + "-net").crop((1524, 72, 1840, 128)).save(out / "netchip.webp", lossless=True)
-    selection(out, rgb(s["sel"]), s["shape"])
-    badge(out, rgb(s["sel"]), s["shape"])
-    text_screen(name, out)
-    server_screen(name, out)
-    boxes(out, s["card"], s["line"], s["track"], s["thumb"])
-    (out / "theme.txt").write_text(TXT.format(style=name, ink=s["ink"], mute=s["mute"], card=s["card"], chip=s["chipText"], accent=s["accent"], track=s["track"], sel=s["sel"]), encoding="utf-8")
-    (out / "skin.json").write_text(json.dumps({"base": s["base"], "mute": s["mute"]}) + "\n", encoding="utf-8")

@@ -3,7 +3,7 @@
 import { isWinIso, winLang, winNumber } from "./winName";
 import qrcode from "qrcode-generator";
 import jsQR from "jsqr";
-import { LOOK_GROUPS, fsImage, isDemo, openPath, pickSave, setRead, setSave, WIN_EMPTY, WIN_REGIONS, type BootStyle, type Catalog, type Deploy, type Item, type WinSettings } from "./api";
+import { LOOKS, fsImage, isDemo, openPath, pickSave, setRead, setSave, WIN_EMPTY, WIN_REGIONS, type BootStyle, type Catalog, type Deploy, type Item, type WinSettings } from "./api";
 import { READY } from "./ready";
 
 export type StickSet = { name: string; look: BootStyle; items: string[]; win: { id: string; lang: string }[]; own: number; deploy?: SetDeploy };
@@ -12,7 +12,6 @@ export type SetDeploy = { apps: string[]; set: Partial<WinSettings>; own: number
 
 /** Alles staat achter het hekje: dat deel van een link stuurt een browser nooit naar de server. */
 const BASE = "https://flashr.compassbytes.com/set#";
-const LOOKS = Object.values(LOOK_GROUPS).flat() as string[];
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_QR = 700;
 
@@ -64,7 +63,7 @@ const clean = (name: unknown, look: unknown, items: unknown[], win: StickSet["wi
   const n = Number(own);
   const r: StickSet = {
     name: (typeof name === "string" ? name.replace(/[\x00-\x1f\x7f]/g, "").trim() : "").slice(0, 40) || "Stick",
-    look: (LOOKS.includes(look as string) ? look : "light") as BootStyle, items: ids,
+    look: ((LOOKS as readonly string[]).includes(look as string) ? look : "light") as BootStyle, items: ids,
     win: win.filter((w) => (w.id === "win10" || w.id === "win11") && letters(w.lang)).slice(0, 10).map((w) => ({ id: w.id, lang: langName(w.lang) })), own: Number.isInteger(n) && n > 0 && n < 1000 ? n : 0, deploy,
   };
   return r.items.length || r.win.length || r.own || r.deploy ? r : null;

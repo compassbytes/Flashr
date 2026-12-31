@@ -341,15 +341,9 @@ export async function outdatedItems(diskId: string): Promise<Outdated[]> {
 }
 
 export type StickStatus = { engine: string | null; engineLatest: string; theme: string | null; themeLatest: string; style?: BootStyle };
-/** Uiterlijk van het bootmenu: de drie stijlen van Flashr zelf en de skins (tools/boot-background/skins.js). */
-export const LOOK_GROUPS = {
-  flashr: ["light", "dark"],
-  season: ["christmas", "newyear", "valentine", "blossom", "summer", "holland", "autumn", "halloween"],
-  nature: ["aurora", "mountains", "ocean", "space"],
-  play: ["retro", "party", "synthwave", "city", "matrix", "circuit", "blueprint", "carbon"],
-} as const;
-export type LookGroup = keyof typeof LOOK_GROUPS;
-export type BootStyle = (typeof LOOK_GROUPS)[LookGroup][number];
+/** Uiterlijk van het bootmenu. */
+export const LOOKS = ["light", "dark"] as const;
+export type BootStyle = (typeof LOOKS)[number];
 const demoStatus: Record<string, StickStatus> = { "3": { engine: "1.1.18", engineLatest: "1.1.19", theme: "3", themeLatest: "4" }, "4": { engine: "1.1.19", engineLatest: "1.1.19", theme: "4", themeLatest: "4" } };
 export async function stickStatus(diskId: string): Promise<StickStatus> {
   if (isDemo) return demoStatus[diskId] ?? { engine: null, engineLatest: "1.1.19", theme: null, themeLatest: "4" };

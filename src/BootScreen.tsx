@@ -2,7 +2,6 @@
    posities als theme.txt (ontworpen voor 1920x1080). Wordt gebruikt in de demo's. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import bgStick from "./assets/bootmenu/bg-stick.webp";
-import bgNet from "./assets/bootmenu/bg-net.webp";
 import interR from "./assets/bootmenu/inter-Regular.woff2";
 import interS from "./assets/bootmenu/inter-SemiBold.woff2";
 
@@ -50,8 +49,8 @@ export function BootScreen(p: {
   const shown = p.entries.slice(top, top + vis);
   return (
     <div ref={wrap} className="bs-wrap" tabIndex={0} onKeyDown={key}>
-      <div className="bs-screen" style={{ transform: `scale(${scale})`, backgroundImage: `url(${p.kind === "net" ? bgNet : bgStick})` }}>
-        <div className={"bs-chip" + (p.kind === "net" ? " wide" : "")}>{p.chip}</div>
+      <div className="bs-screen" style={{ transform: `scale(${scale})`, backgroundImage: `url(${bgStick})` }}>
+        <div className={"bs-chip"}>{p.chip}</div>
         {!p.overlay && <div className="bs-menu">
           {shown.map((e, k) => {
             const i = top + k; const on = i === p.sel;

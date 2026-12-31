@@ -19,7 +19,7 @@
         <li>Linux, Windows, server and rescue systems on one stick, plus your own ISO files</li>
         <li>Check, clone, wipe and update your sticks</li>
         <li>Start other PCs over your own network, without a stick</li>
-        <li>Boot menu in light or dark, or with one of 20 skins</li>
+        <li>Boot menu in light or dark</li>
       </ul>
     </description>
     <description xml:lang="nl">
@@ -29,7 +29,7 @@
         <li>Linux, Windows, server- en hulpsystemen op één stick, plus je eigen ISO-bestanden</li>
         <li>Sticks controleren, klonen, wissen en bijwerken</li>
         <li>Andere pc's opstarten via je eigen netwerk, zonder stick</li>
-        <li>Bootmenu in licht of donker, of met een van de 20 skins</li>
+        <li>Bootmenu in licht of donker</li>
       </ul>
     </description>
     <launchable type="desktop-id">Flashr.desktop</launchable>

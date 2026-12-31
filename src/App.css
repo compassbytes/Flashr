@@ -1142,7 +1142,7 @@ div.nb-tile[aria-disabled]:hover { border-color: var(--line); transform: none; }
 .bs-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; outline: none; background: #d9e1ec; cursor: default; user-select: none; }
 .bs-wrap:focus-visible { box-shadow: 0 0 0 3px var(--sky); }
 .bs-screen { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background-size: 1920px 1080px; font-family: "FlashrBootInter", "Inter", system-ui, sans-serif; color: #0a1020; }
-.bs-chip { position: absolute; left: 1594px; top: 89px; width: 134px; height: 24px; font-size: 19px; line-height: 24px; color: #116a45; white-space: nowrap; } .bs-chip.wide { left: 1569px; width: 250px; }
+.bs-chip { position: absolute; left: 1594px; top: 89px; width: 192px; height: 24px; font-size: 19px; line-height: 24px; color: #116a45; white-space: nowrap; }
 .bs-menu { position: absolute; left: 532px; top: 286px; width: 1298px; height: 580px; }
 .bs-item { position: absolute; left: 0; right: 0; height: 74px; padding-left: 20px; display: flex; align-items: center; gap: 22px; font-size: 25px; white-space: pre; cursor: pointer; }
 .bs-item img { width: 52px; height: 52px; flex: none; }

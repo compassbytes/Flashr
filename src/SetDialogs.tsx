@@ -136,7 +136,7 @@ export function OpenSet({ onSet, onClose }: { onSet: (r: StickSet) => void; onCl
   </div></Overlay>;
 }
 // Alleen in de demo
-const SAMPLE: StickSet = { name: "Repair stick", look: "aurora", items: ["mint-cinnamon", "systemrescue", "gparted", "clonezilla", "memtest86plus", "old-tool"], win: [{ id: "win11", lang: "Dutch" }], own: 1,
+const SAMPLE: StickSet = { name: "Repair stick", look: "dark", items: ["mint-cinnamon", "systemrescue", "gparted", "clonezilla", "memtest86plus", "old-tool"], win: [{ id: "win11", lang: "Dutch" }], own: 1,
   deploy: { apps: ["Mozilla.Firefox", "7zip.7zip", "VideoLAN.VLC", "Notepad++.Notepad++"].filter((id) => READY.some((a) => a.id === id)), set: { region: "nl-NL", privacy: true, noAds: true, showExt: true }, own: 0 } };
 
 export function ReviewSet({ set, catalog, busy, onMake, onClose }: { set: StickSet; catalog: Catalog; busy: boolean; onMake: (deploy: boolean) => void; onClose: () => void }) {
@@ -147,7 +147,7 @@ export function ReviewSet({ set, catalog, busy, onMake, onClose }: { set: StickS
       <SetList set={set} catalog={catalog} deploy={false} />
       {set.deploy && <label className="check"><input id="set-take" type="checkbox" checked={take} onChange={(e) => setTake(e.target.checked)} /><span>{r.depTake}<br /><span className="muted small">{r.depNote}</span></span></label>}
       {set.deploy && take && <DeployList d={set.deploy} />}
-      <div className="rc-sum"><span>{r.total} <b>{gb(x.bytes)}</b></span><span>{f(r.need, needGb(x.bytes))}</span><span>{r.look}: <b>{(t.skin as Record<string, string>)[set.look] ?? (set.look === "dark" ? t.navDark : t.navLight)}</b></span></div>
+      <div className="rc-sum"><span>{r.total} <b>{gb(x.bytes)}</b></span><span>{f(r.need, needGb(x.bytes))}</span><span>{r.look}: <b>{set.look === "dark" ? t.navDark : t.navLight}</b></span></div>
       {(x.gone.length > 0 || set.own > 0) && <p className="rc-note">{x.gone.length > 0 && <span>{f(r.gone1, x.gone.join(", "))}</span>}{set.own > 0 && <span>{set.own === 1 ? r.ownR1 : f(r.ownRN, set.own)}</span>}</p>}
       <p className="muted small">{busy ? r.busy : r.newest}</p>
       <div className="dialog-actions rc-acts"><button className="btn" onClick={onClose}>{r.cancel}</button><button className="btn primary" disabled={busy || (!n && !set.own)} onClick={() => onMake(take)}><Icon name="plus" /> {r.make}</button></div>

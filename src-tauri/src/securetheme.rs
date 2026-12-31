@@ -98,12 +98,11 @@ pub fn write(look: &Look, out: &Path, rows: &[(String, String)]) -> Result<(), S
         save(&im, &icons.join(format!("r{n}.png")))?;
     }
 
-    let bg = match look.background(false) { Some(b) => b?, None => look.file("background.png").ok_or_else(|| miss("background"))?.to_vec() };
-    let mut bg = image::load_from_memory(&bg).map_err(|e| e.to_string())?.to_rgba8();
+    let mut bg = image::load_from_memory(look.file("background.png").ok_or_else(|| miss("background"))?).map_err(|e| e.to_string())?.to_rgba8();
     let (w, h) = (bg.width() as i32, bg.height() as i32);
     let green = label_color(&theme, "@FLASHR_VERSION@").unwrap_or(ink);
     let mute = label_color(&theme, "@VTOY_HOTKEY_TIP@").unwrap_or(ink);
-    small.draw(&mut bg, w * 83 / 100, h * 8 / 100 + 15, concat!("v", env!("CARGO_PKG_VERSION")), green);
+    small.draw(&mut bg, w * 83 / 100, h * 8 / 100 + 15, concat!("Flashr v", env!("CARGO_PKG_VERSION")), green);
     plain.draw(&mut bg, w * 28 / 100 + 10, h * 87 / 100 + 26, "Enter: start    Secure Boot is on: only prepared systems are listed", mute);
     let mut o = std::io::Cursor::new(vec![]);
     image::DynamicImage::ImageRgba8(bg).to_rgb8().write_to(&mut o, image::ImageFormat::Png).map_err(|e| e.to_string())?;
@@ -159,7 +158,7 @@ pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<&str>) -> 
     };
     let small = Font::open(look.file("inter-regular-18.pf2")?)?;
     let chip = label_color(&theme, "@FLASHR_VERSION@").unwrap_or(ink);
-    stamp(1575, 45, 240, chip, &|i| small.draw(i, 1594 - 1575, 101 - 45, concat!("v", env!("CARGO_PKG_VERSION")), chip));
+    stamp(1575, 45, 240, chip, &|i| small.draw(i, 1594 - 1575, 101 - 45, concat!("Flashr v", env!("CARGO_PKG_VERSION")), chip));
     let ip = net?;
     let bold = Font::open(look.file("inter-semibold-24.pf2")?)?;
     let pill = image::load_from_memory(look.file("pill.png")?).ok()?.to_rgba8();
@@ -181,7 +180,7 @@ pub fn net_labels(look: &Look, img: &mut image::RgbImage, net: Option<&str>) -> 
 mod tests {
     #[test]
     fn network_text_screen_names_address() {
-        for style in ["light", "dark", "christmas"] {
+        for style in ["light", "dark"] {
             let look = crate::builder::look(style);
             let open = |net| image::load_from_memory(&look.text_background(net).unwrap()).unwrap().to_rgb8();
             let (a, b) = (open(None), open(Some("192.168.100.200")));

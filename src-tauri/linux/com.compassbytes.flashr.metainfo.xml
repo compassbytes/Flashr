@@ -22,8 +22,8 @@
       <li xml:lang="nl">Sticks controleren, klonen, wissen en bijwerken</li>
       <li>Start other PCs over your own network, without a stick</li>
       <li xml:lang="nl">Andere pc's opstarten via je eigen netwerk, zonder stick</li>
-      <li>Boot menu in light or dark, or with one of 20 skins</li>
-      <li xml:lang="nl">Bootmenu in licht of donker, of met een van de 20 skins</li>
+      <li>Boot menu in light or dark</li>
+      <li xml:lang="nl">Bootmenu in licht of donker</li>
     </ul>
   </description>
   <launchable type="desktop-id">Flashr.desktop</launchable>

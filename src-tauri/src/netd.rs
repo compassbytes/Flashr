@@ -79,7 +79,7 @@ struct Opts {
     #[serde(default)] internet: bool,
     /// Per pc het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
     #[serde(default)] styles: HashMap<String, String>,
-    /// Uiterlijk van het grafische menu: "light", "dark" of een skin, zoals op een stick.
+    /// Uiterlijk van het grafische menu: "light" of "dark", zoals op een stick.
     #[serde(default)] look: String,
 }
 #[derive(Deserialize, Clone)]
@@ -1548,7 +1548,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(f) = p.strip_prefix("grub/theme/nb/") {
         return match SAFE_FONTS.iter().find(|x| x.0 == f) { Some(x) => send_bytes(c, "application/octet-stream", x.1, head), None => not_found(c) };
     }
-    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", &net_background(s), head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
+    if p == "grub/theme/background.png" { let r = send_bytes(c, "image/png", net_background(s), head); if !head { s.log(format!("{peer}: background sent{}", if r.is_ok() { "" } else { " (failed)" })); } return r; }
     if let Some(t) = p.strip_prefix("grub/theme/") {
         let Some(f) = look(s).file(t) else { return not_found(c) };
         if t == "theme.txt" { return send_bytes(c, "text/plain", net_theme(s, peer, &String::from_utf8_lossy(f)).as_bytes(), head); }
@@ -2020,7 +2020,7 @@ fn grub_efi(s: &Srv, peer: &str) -> Option<Vec<u8>> {
     for i in icons { if let Some(d) = lk.file(&format!("icons/{i}.png")) { files.push((format!("theme/icons/{i}.png"), d.to_vec())); } }
     let pack = |bg: &[u8]| { let mut t = vec![]; for (n, d) in &files { tar_add(&mut t, n, d); } tar_add(&mut t, "theme/background.png", bg); t };
     let plain = look(s).base.get_file("background.png").map(|f| f.contents()).unwrap_or_default();
-    fill_menu(&room, &pack(&net_background(s))).or_else(|| fill_menu(&room, &pack(plain)))
+    fill_menu(&room, &pack(net_background(s))).or_else(|| fill_menu(&room, &pack(plain)))
 }
 
 const PAUSED: &str = "#!ipxe\necho\necho FlashrNet is paused by the admin.\necho This PC starts from its own disk in 10 seconds.\nsleep 10\nexit\n";
@@ -2062,17 +2062,8 @@ fn default_for(s: &Srv, peer: &str, len: usize) -> Option<(usize, u32)> {
 }
 
 fn look(s: &Srv) -> crate::builder::Look { crate::builder::look(&s.opts.lock().unwrap().look) }
-/// Achtergrond van het netwerkmenu. Die van een skin wordt één keer omgezet en dan bewaard.
-fn net_background(s: &Srv) -> std::sync::Arc<Vec<u8>> {
-    static LAST: Mutex<Option<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(None);
-    let name = s.opts.lock().unwrap().look.clone();
-    let mut last = LAST.lock().unwrap();
-    if let Some((n, png)) = last.as_ref() { if *n == name { return png.clone(); } }
-    let plain = crate::builder::look(&name).base.get_file("background.png").map(|f| f.contents()).unwrap_or_default();
-    let png = std::sync::Arc::new(crate::builder::look(&name).background(false).and_then(|r| r.ok()).unwrap_or_else(|| plain.to_vec()));
-    *last = Some((name, png.clone()));
-    png
-}
+/// Achtergrond van het netwerkmenu.
+fn net_background(s: &Srv) -> &'static [u8] { look(s).file("background.png").unwrap_or_default() }
 fn safe_gfx(s: &Srv, peer: &str) -> bool { s.gfail.lock().unwrap().get(peer).copied().unwrap_or(0) > 0 }
 
 /// Rechtsonder: "FlashrNet" op pill.png (vlak met icoon, 180x40, veilige stand 126x28, zie tools/build_theme.py) met het adres ernaast.
@@ -2435,10 +2426,10 @@ mod tests {
         let o = fill_menu(&room, &tar).unwrap();
         assert_eq!(o.len(), room.len());
         assert!(fill_menu(&room, &vec![1; 4 << 20]).is_none());
-        // Elke skin moet passen, met alle iconen erbij
+        // Elk uiterlijk moet passen, met alle iconen erbij
         let icons: usize = crate::builder::THEME.get_dir("icons").unwrap().files().map(|f| f.contents().len() + 1024).sum();
-        for id in crate::builder::SKINS.dirs().filter_map(|d| d.path().to_str()) {
-            let bg = crate::builder::look(id).background(false).unwrap().unwrap();
+        for id in ["light", "dark"] {
+            let bg = crate::builder::look(id).file("background.png").unwrap();
             assert!(bg.len() + icons + 300_000 < 4 << 20, "{id}: {} bytes", bg.len());
         }
     }
