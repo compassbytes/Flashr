@@ -26,6 +26,7 @@ import { NetKeeper, type NbPrefs } from "./net";
 import { StickFit, roomOn, useF } from "./StickFit";
 import { StickFill, StickKey, useParts } from "./StickKey";
 import { ThisPcPage, usePc } from "./ThisPc";
+import { ClientDemo } from "./Client";
 import { keyTexts } from "./stickKeyTexts";
 import { BackupPage, BackupPill, BackupReadyChip, DemoSave, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
@@ -44,7 +45,7 @@ export const Overlay = ({ children }: { children: React.ReactNode }) => {
 const setOffline = (v: boolean) => { try { localStorage.setItem("flashr-offline", v ? "1" : "0"); } catch { /* geen opslag */ } };
 const offline = () => { try { return localStorage.getItem("flashr-offline") === "1"; } catch { return false; } };
 
-const T = createContext<Strings>(STRINGS.en);
+export const T = createContext<Strings>(STRINGS.en);
 export const useT = () => useContext(T);
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 export const useGb = () => { const t = useT(); return (b: number) => b > 0 && b < 107_374_182 ? Math.max(1, Math.round(b / 1_048_576)) + " MB" : (b / 1_073_741_824).toLocaleString(t.locale, { maximumFractionDigits: 1 }) + " GB"; };
@@ -75,6 +76,8 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", set);
   }, []);
   if (location.hash === "#splash") return <StickSplash onDone={() => api.splashDone()} />;
+  // Alleen het ontwerp: de Flashr-Client, in de demo
+  if (api.isDemo && location.search === "?client") return <ClientDemo />;
   return <MainApp />;
 }
 
@@ -242,7 +245,7 @@ function MainApp() {
 }
 
 /** "by Compassbytes": Compass in inkt, bytes in het blauw van het logo. */
-const Byline = () => <span className="byline">by <b>Compass</b><i>bytes</i></span>;
+export const Byline = () => <span className="byline">by <b>Compass</b><i>bytes</i></span>;
 
 /** Alleen in de browser-demo: toont de app als venster op een bureaublad. */
 function DemoFrame({ children, note }: { children: React.ReactNode; note: string }) {
@@ -311,7 +314,7 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
   );
 }
 
-function NavBtn(p: { icon: string; label: string; active: boolean; dot?: boolean; onClick: () => void }) {
+export function NavBtn(p: { icon: string; label: string; active: boolean; dot?: boolean; onClick: () => void }) {
   return (
     <button className={"nav-btn" + (p.active ? " active" : "")} onClick={p.onClick}>
       <Icon name={p.icon} />{p.dot && <span className="nav-badge">1</span>}<span className="tip">{p.label}</span>
