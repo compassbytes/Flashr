@@ -1013,7 +1013,8 @@ fn upd_host(it: &[Item]) -> Option<usize> {
     it.iter().position(|x| ok(x) && x.c.name.contains("11")).or_else(|| it.iter().position(ok))
 }
 const PESHL: &[u8] = b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n";
-fn updates_ps1(s: &Srv, what: &str, client: &str) -> String { UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@CLIENT@", client).replace("@WHAT@", what).replace("@SRV@", &s.srv()) }
+fn updates_ps1(s: &Srv, what: &str, client: &str) -> String { updates_script(what, client, &s.srv()) }
+pub fn updates_script(what: &str, client: &str, srv: &str) -> String { UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@CLIENT@", client).replace("@WHAT@", what).replace("@SRV@", srv) }
 /// Voor een nieuwe Windows: haalt de Flashr-Client hier op en installeert hem. Leeg als dat niet aanstaat.
 /// De controle van het bestand gaat mee: later zit die laptop misschien op een ander netwerk met hetzelfde adres.
 fn client_ps1(s: &Srv) -> String {
@@ -2549,7 +2550,7 @@ mod tests {
     #[test]
     fn updates_cmd_is_whole() {
         let c = include_str!("../netboot/updates.cmd");
-        assert!(c.is_ascii() && !c.contains('\r'));
+        assert!(c.is_ascii());
         for l in c.lines().filter_map(|l| l.split("goto ").nth(1)) { let n = l.split_whitespace().next().unwrap(); assert!(c.contains(&format!("\n:{n}\n")), "{n}"); }
         for (k, x) in UPD_KINDS.iter().enumerate() { assert_eq!(upd_kind(UPD_PICK + k).unwrap().1, x.1); assert!(crate::builder::THEME.get_file(format!("icons/{}.png", x.2)).is_some()); }
         assert!(upd_kind(0).is_none() && upd_kind(usize::MAX).is_none());

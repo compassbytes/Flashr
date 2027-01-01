@@ -23,7 +23,8 @@ static UBUNTU: [(&str, &[u8]); 2] = [("shimx64.efi", include_bytes!("../securebo
 static FIND_ISO: &[u8] = include_bytes!("../secureboot/find-iso.sh");
 
 /// Een systeem op de stick, zoals het in het menu hoort te staan.
-pub struct Item { pub image: String, pub name: String, pub class: String, pub answer: Option<String> }
+#[derive(Clone)]
+pub struct Item { pub image: String, pub name: String, pub class: String, pub answer: Option<String>, /** Map Updates: de Windows-ISO waar deze mee start. Anders leeg. */ pub of: String }
 
 /// Uitkomst voor in flashr.json en in de melding aan het eind.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -84,6 +85,7 @@ fn id(image: &str) -> String {
 }
 
 pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder::Look) -> Result<Report, String> {
+    let (items, updates): (Vec<Item>, Vec<Item>) = items.iter().cloned().partition(|i| i.of.is_empty()); let items = &items[..];
     let mut st: State = std::fs::read(p.join(STATE)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
     if st.version != VERSION && st.version != DIRECT {
         for e in std::fs::read_dir(p).map_err(text)?.flatten() {
@@ -194,7 +196,9 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
     }
 
     // 5. Het menu
-    let ready: Vec<(&Item, String, Made)> = items.iter().filter_map(|i| { let k = id(&i.image); st.items.get(&k).map(|m| (i, k.clone(), m.clone())) }).collect();
+    let mut ready: Vec<(&Item, String, Made)> = items.iter().filter_map(|i| { let k = id(&i.image); st.items.get(&k).map(|m| (i, k.clone(), m.clone())) }).collect();
+    let names = ready.iter().map(|r| r.0.name.clone()).collect();
+    for u in &updates { if let Some(m) = st.items.get(&id(&u.of)).filter(|m| matches!(m.start, Start::Windows { .. })) { ready.push((u, id(&u.image), m.clone())); } }
     menu(p, &ready).map_err(text)?;
     let mut rows: Vec<(String, String)> = ready.iter().map(|(i, ..)| (i.class.clone(), i.name.clone())).collect();
     if rows.is_empty() { rows.push(("flashr-own".into(), "No system for Secure Boot on this stick yet".into())); }
@@ -206,7 +210,7 @@ pub(crate) fn fill(root: &Path, p: &Path, items: &[Item], look: &crate::builder:
         st.look = sig;
     }
     save(p, &mut st)?;
-    Ok(Report { ready: ready.iter().map(|r| r.0.name.clone()).collect(), not })
+    Ok(Report { ready: names, not })
 }
 
 fn save(p: &Path, st: &mut State) -> Result<(), String> {
@@ -589,7 +593,7 @@ fn menu(p: &Path, ready: &[(&Item, String, Made)]) -> std::io::Result<()> {
                 format!("{choose}{clean} chainloader /s/{shim}/shimx64.efi\n")
             }
             Start::Windows { .. } => {
-                put(&p.join("v").join(format!("{k}.win")), format!("{}\r\n{}\r\n{}\r\n", i.name, i.image.replace('/', "\\"), i.answer.clone().unwrap_or_default().replace('/', "\\")).as_bytes())?;
+                put(&p.join("v").join(format!("{k}.win")), format!("{}\r\n{}\r\n{}\r\n", i.name, if i.of.is_empty() { &i.image } else { &i.of }.replace('/', "\\"), i.answer.clone().unwrap_or_default().replace('/', "\\")).as_bytes())?;
                 format!("{choose}{clean} chainloader /efi/microsoft/boot/bootmgfw.efi\n")
             }
             Start::Pe { first: true } => format!("{choose}{clean} chainloader /v/wimboot gui\n"),

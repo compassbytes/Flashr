@@ -140,7 +140,7 @@ fn iso_files(root: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(root) else { return };
     for e in rd.flatten() {
         let p = e.path(); let n = e.file_name().to_string_lossy().to_lowercase();
-        if p.is_dir() { if depth > 0 && !["ventoy", "persistence", "system volume information", "$recycle.bin"].contains(&n.as_str()) { iso_files(&p, depth - 1, out); } }
+        if p.is_dir() { if depth > 0 && !["ventoy", "updates", "persistence", "system volume information", "$recycle.bin"].contains(&n.as_str()) { iso_files(&p, depth - 1, out); } }
         else if n.ends_with(".iso") && !n.contains("flashr-netserver") { out.push(p); }
     }
 }

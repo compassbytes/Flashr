@@ -1,6 +1,7 @@
 @echo off
 rem Updates in the FlashrNet menu: puts updates.ps1 in the Windows that is on this PC already. That gets the drivers and BIOS itself, once it runs.
-rem Starts in the Windows PE of a Windows ISO: no PowerShell there, and no network needed.
+rem Starts in the Windows PE of a Windows ISO: no PowerShell there, and no network needed. The script for Windows is next to this file.
+set F=%~dp0
 title Flashr updates
 color f1
 echo.
@@ -31,6 +32,8 @@ echo   Keep the charger connected. A BIOS update installs at the restart after t
 ping -n 8 127.0.0.1 >nul
 :restart
 wpeutil reboot
+rem On a stick Windows Setup is waiting behind this
+ping -n 120 127.0.0.1 >nul
 exit
 
 :all
@@ -59,7 +62,7 @@ if /i "%H%"=="HIBR" goto asleep
 :awake
 set T=%1:\Windows\flashr-updates
 del /f /q %T%.ps1 %T%.txt %T%.log >nul 2>&1
-copy /y %S%\flashr-updates.ps1 %T%.ps1 >nul || goto bad
+copy /y "%F%flashr-updates.ps1" %T%.ps1 >nul || goto bad
 reg load HKLM\flashr %1:\Windows\System32\config\SYSTEM >nul 2>&1 || goto bad
 set C=
 for /f "tokens=3" %%c in ('reg query HKLM\flashr\Select /v Default') do set /a C=%%c

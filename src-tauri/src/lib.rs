@@ -12,6 +12,7 @@ mod engine;
 mod stick;
 mod portable;
 mod tools;
+mod stickupd;
 mod unattend;
 mod util;
 mod files;

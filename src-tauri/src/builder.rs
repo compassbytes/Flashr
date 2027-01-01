@@ -285,6 +285,8 @@ async fn run_inner(app: AppHandle, req: BuildRequest) -> Result<(), String> {
     let mut failed: Vec<(String, String, String)> = vec![];
     let job = crate::job::current();
     let items: Vec<&catalog::Item> = owned.iter().collect();
+    // De map Updates houdt een oude Windows-ISO vast; aan het eind komt hij terug
+    if !req.windows.is_empty() || !req.custom_isos.is_empty() { crate::stickupd::clear(&root); }
     // Vooraf controleren: past het, en kan het bestandssysteem zulke grote bestanden aan?
     {
         let info = disks::list().await.ok().and_then(|l| l.into_iter().find(|d| d.id == req.disk_id));
@@ -720,7 +722,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
 }
 
 /// Verhoog dit getal als het bootmenu-thema verandert; sticks met een lager getal krijgen een update.
-pub const THEME_VERSION: &str = "38";
+pub const THEME_VERSION: &str = "39";
 
 fn theme_stamp() -> String { format!("{}.{THEME_VERSION}", env!("CARGO_PKG_VERSION")) }
 
@@ -793,7 +795,7 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let mut tips = vec![];
     let mut boot_count = 0;
     let mut start = vec![]; // voor het menu met Secure Boot aan
-    let mut starts = |image: &str, name: String, class: &str| start.push(crate::secure::Item { image: image.into(), name, class: class.into(), answer: None });
+    let mut starts = |image: &str, name: String, class: &str| start.push(crate::secure::Item { image: image.into(), name, class: class.into(), answer: None, of: String::new() });
     for item in &cat.items {
         let p = item.path_on(&root);
         if item.bootable() && p.exists() {
@@ -832,6 +834,21 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
         aliases.push(serde_json::json!({ "image": image, "alias": crate::netserver::ALIAS }));
         classes.push(serde_json::json!({ "key": class_key(crate::netserver::FILE), "class": "netserver" }));
         tips.push(serde_json::json!({ "image": image, "tip": crate::netserver::TIP }));
+    }
+    // Updates voor een pc waar al Windows op staat
+    let updates = crate::stickupd::sync(root);
+    if let Some(of) = &updates {
+        for k in &crate::stickupd::KINDS {
+            let image = format!("/{}/{}", crate::stickupd::DIR, k.file);
+            aliases.push(serde_json::json!({ "image": image, "alias": k.name }));
+            classes.push(serde_json::json!({ "key": class_key(k.file), "class": k.class }));
+            tips.push(serde_json::json!({ "image": image, "tip": k.tip }));
+            start.push(crate::secure::Item { image, name: k.long.into(), class: k.class.into(), answer: Some(crate::stickupd::answer(k)), of: of.clone() });
+        }
+        let dir = format!("/{}", crate::stickupd::DIR);
+        aliases.push(serde_json::json!({ "dir": dir, "alias": "Updates" }));
+        classes.push(serde_json::json!({ "dir": dir, "class": "folder-updates" }));
+        tips.push(serde_json::json!({ "dir": dir, "tip": "Drivers and BIOS for the Windows on this PC" }));
     }
     // Ventoy zoekt de key als stukje van de bestandsnaam en neemt de eerste treffer:
     // langste eerst, anders krijgt "kubuntu-…" het icoon van "ubuntu-…".
@@ -881,7 +898,8 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let pers = crate::persist::config_entries(root, cat);
     if !pers.is_empty() { config["persistence"] = serde_json::Value::Array(pers); }
     // Windows op maat: antwoordbestanden voor de Windows-ISO's.
-    let auto = crate::unattend::config_entries(root)?;
+    let mut auto = crate::unattend::config_entries(root)?;
+    if updates.is_some() { auto.extend(crate::stickupd::KINDS.iter().map(|k| serde_json::json!({ "image": format!("/{}/{}", crate::stickupd::DIR, k.file), "template": [crate::stickupd::answer(k)], "autosel": 1 }))); }
     if !auto.is_empty() { config["auto_install"] = serde_json::Value::Array(auto); }
     let dir = root.join("ventoy");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -890,9 +908,9 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     crate::drivers::sync(root)?;
 
     // Hetzelfde menu nog eens voor pc's met Secure Boot aan (alleen als de stick daar een startdeel voor heeft)
-    let place = |i: &crate::secure::Item| (MENU_FOLDERS.iter().position(|f| i.image.starts_with(&format!("/{}/", f.0))).unwrap_or(9), i.name.to_lowercase());
+    let place = |i: &crate::secure::Item| (MENU_FOLDERS.iter().position(|f| i.image.starts_with(&format!("/{}/", f.0))).unwrap_or(9), if i.of.is_empty() { i.name.to_lowercase() } else { i.image.clone() });
     start.sort_by_key(place);
-    for i in &mut start {
+    for i in start.iter_mut().filter(|i| i.of.is_empty()) {
         i.answer = config["auto_install"].as_array().into_iter().flatten().find(|a| a["image"] == i.image.as_str()).and_then(|a| a["template"][0].as_str()).map(String::from);
     }
     let secure = crate::secure::sync(root, &start, &look(&stick_style(root)))?;
@@ -938,7 +956,7 @@ fn start_files(root: &Path) -> Vec<(String, u64, u64)> {
         dirs
     };
     for (dir, at) in look(root, "") {
-        if !["/ventoy", "/system volume information", "/$recycle.bin"].contains(&at.to_lowercase().as_str()) && !at.starts_with("/.") { look(&dir, &at); }
+        if !["/ventoy", "/updates", "/system volume information", "/$recycle.bin"].contains(&at.to_lowercase().as_str()) && !at.starts_with("/.") { look(&dir, &at); }
     }
     out.sort();
     out

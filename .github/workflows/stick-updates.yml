@@ -1,0 +1,49 @@
+name: Updates from the stick
+
+# Folder Updates in the boot menu of a stick: it must put the updates in the Windows that is on the PC, and never start Windows Setup
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: [.github/workflows/stick-updates.yml, tools/try_stick_updates.py, src-tauri/src/stickupd.rs, src-tauri/netboot/updates.cmd]
+
+concurrency:
+  group: stick-updates-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+
+jobs:
+  updates:
+    strategy:
+      fail-fast: false
+      matrix:
+        win: [win11, win10]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo chmod 666 /dev/kvm; sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf ntfs-3g mtools gdisk wimtools libhivex-bin imagemagick tesseract-ocr libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
+          rustup toolchain install $RUST --profile minimal; rustup default $RUST
+          mkdir -p dist app; cd src-tauri; cargo test --lib --no-run --locked --message-format=json > /tmp/b.json
+          cp "$(jq -r 'select(.executable != null) | .executable' /tmp/b.json | tail -1)" ../app/flashr-test; rm -rf target
+      - run: |
+          python3 tools/app_stick.py app/flashr-test ${{ matrix.win }}-answer
+          # The ISO again, from the stick itself
+          read -r at len < <(python3 -c "import struct; b=open('stick.img','rb').read(34*512); s,e=struct.unpack_from('<QQ',b,1024+32); print(s*512,(e-s+1)*512)")
+          mkdir p1; sudo mount -t ntfs-3g -o ro,loop,offset=$at,sizelimit=$len stick.img p1; ls -lai p1/Windows p1/Updates p1/ventoy/updates; df -h p1
+          cp p1/Updates/1-drivers-and-bios.iso win.iso; cat p1/ventoy/updates/both.xml; sudo umount p1
+      - run: |
+          bad=0; for m in uefi sb bios; do echo "== $m"; sudo python3 -u tools/try_stick_updates.py stick.img win.iso $m || { bad=1; cp screen.png screen-$m.png || true; }; done; exit $bad
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "screen-${{ matrix.win }}", path: "screen-*.png", retention-days: 2 }
