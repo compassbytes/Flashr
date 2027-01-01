@@ -493,12 +493,11 @@ function Home({ onStart, onCatalog, catalog, onStick, onSet, onPc }: { onPc: () 
           <span className="grow"><strong>{rt.open}</strong><span className="muted small">{rt.openSub}</span></span>
           <span className="arrow"><Icon name="chevR" /></span>
         </button>
-        {/* Alleen in de demo tot het echt werkt */}
-        {api.isDemo && <button className="card panel upd-card rc-home" onClick={onPc}>
+        <button className="card panel upd-card rc-home" onClick={onPc}>
           <span className="upd-dot"><Icon name="monitor" /></span>
           <span className="grow"><strong>{pc.btn}</strong><span className="muted small">{pc.btnSub}</span></span>
           <span className="arrow"><Icon name="chevR" /></span>
-        </button>}
+        </button>
         <section className="card panel note">
           <Blocks kind="small" />
           <strong>{t.alwaysChecked}</strong>

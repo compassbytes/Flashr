@@ -9,3 +9,5 @@
 .tp-good { display: flex; align-items: center; gap: 8px; margin-top: auto !important; min-height: 44px; font-weight: 600; color: var(--ok); } .tp-good .icon { width: 18px; height: 18px; flex: none; }
 .tp-spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--blue); animation: tp-spin .8s linear infinite; } @keyframes tp-spin { to { transform: rotate(360deg); } }
 .tp-wait { min-height: 200px; display: grid; place-items: center; } .tp-foot { margin: 0; }
+.tp-bad { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(217, 58, 75, .12); color: var(--danger); } .tp-bad .icon { width: 14px; height: 14px; }
+.tp-wait { display: flex; align-items: center; justify-content: center; gap: 12px; }

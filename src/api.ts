@@ -851,3 +851,14 @@ export async function nbHealth(port: number): Promise<NbHealth> {
   if (isDemo) return { free: 182 * GBy, portFree: true, cache: "C:/Users/you/AppData/Local/Flashr/cache/netboot", library: 19.4e9, temp: demoTemp };
   return invoke("nb_health", { port });
 }
+
+// ---------- Deze pc: drivers en BIOS ----------
+export type PcInfo = { maker: string; model: string; system: string; bios: string; biosDate: string; battery: number | null; plugged: boolean; locked: boolean };
+export type PcUpdate = { id: string; name: string; title: string; version: string; now: string; bios: boolean };
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const DEMO_PC: PcInfo = { maker: "Lenovo", model: "ThinkPad T14 Gen 4", system: "Windows 11 Pro", bios: "1.18", biosDate: "2026-03-11", battery: 82, plugged: true, locked: true };
+const DEMO_UPD: PcUpdate[] = [["Intel Wi-Fi 6E AX211", "23.60.1", "23.120.0"], ["Intel Iris Xe Graphics", "31.0.101", "32.0.101"], ["Realtek Audio", "6.0.9549", "6.0.9733"], ["Lenovo System Firmware", "1.18", "1.24"]].map(([name, now, version], i) => ({ id: String(i), name, title: name, now, version, bios: i === 3 }));
+/** In de demo kun je ook zien hoe het op Linux is. */
+export async function pcInfo(linux = false): Promise<PcInfo> { if (isDemo) return linux ? { ...DEMO_PC, system: "Ubuntu 24.04 LTS", locked: false } : DEMO_PC; return invoke("pc_info"); }
+export async function pcUpdates(linux = false): Promise<PcUpdate[]> { if (isDemo) { await wait(1300); return DEMO_UPD.filter((u) => !linux || u.bios); } return invoke("pc_updates"); }
+export async function pcInstall(id: string): Promise<{ restart: boolean }> { if (isDemo) { await wait(1100); return { restart: id === "3" }; } return invoke("pc_install", { id }); }
