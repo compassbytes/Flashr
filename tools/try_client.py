@@ -3,12 +3,15 @@
    python3 tools/try_client.py <flashr program>
    Linux: as root (network ports), nothing is installed. Windows: as administrator; really installs the Client and an app, and removes the Client."""
 import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
-EXE = os.path.abspath(sys.argv[1]); PORT = 18080; IP = "127.0.0.1"; WIN = os.name == "nt"
+EXE = os.path.abspath(sys.argv[1]); PORT = 18080; WIN = os.name == "nt"; IP = "127.0.0.1"
+if WIN:
+    # Windows does not let a server use its network ports on 127.0.0.1. Nothing is sent here, this only asks for the own address
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u: u.connect(("8.8.8.8", 53)); IP = u.getsockname()[0]
 APP = {"id": "PuTTY.PuTTY", "name": "PuTTY"} if WIN else {"id": "x & calc", "name": "no"}
 DIR = r"C:\Program Files\Flashr Client"; DATA = r"C:\ProgramData\Flashr Client"
 def ps(c): return subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip()
 def local(q):
-    with socket.create_connection((IP, 47811), 5) as c:
+    with socket.create_connection(("127.0.0.1", 47811), 5) as c:
         c.sendall(f"FLASHR {q}\n".encode()); b = b""
         while d := c.recv(65536): b += d
     return json.loads(b)
