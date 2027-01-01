@@ -881,7 +881,9 @@ pub(crate) fn write_config(root: &Path, cat: &catalog::Catalog) -> Result<(), St
     let pers = crate::persist::config_entries(root, cat);
     if !pers.is_empty() { config["persistence"] = serde_json::Value::Array(pers); }
     // Windows op maat: antwoordbestanden voor de Windows-ISO's.
-    let auto = crate::unattend::config_entries(root)?;
+    let mut auto = crate::unattend::config_entries(root)?;
+    // Fedora op maat: antwoordbestand voor de Everything-ISO.
+    auto.extend(crate::fedora::config_entries(root)?);
     if !auto.is_empty() { config["auto_install"] = serde_json::Value::Array(auto); }
     let dir = root.join("ventoy");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

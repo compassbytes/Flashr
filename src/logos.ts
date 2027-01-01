@@ -20,6 +20,7 @@ const LOGOS: Record<string, string> = {
   "ubuntu-mate": "ubuntumate",
   "fedora-workstation": "fedora",
   "fedora-kde": "fedora",
+  "fedora-everything": "fedora",
   "fedora-silverblue": "fedora",
   "fedora-kinoite": "fedora",
   "fedora-xfce": "fedora",

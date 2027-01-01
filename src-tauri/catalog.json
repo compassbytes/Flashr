@@ -1,6 +1,6 @@
 {
-  "version": 12,
-  "updated": "2026-12-28",
+  "version": 13,
+  "updated": "2027-01-01",
   "engine": {
     "name": "Ventoy",
     "version": "1.1.19",
@@ -224,6 +224,24 @@
       "sha256Url": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/KDE/x86_64/iso/Fedora-KDE-45-1.4-x86_64-CHECKSUM",
       "file": "Fedora-KDE-Desktop-Live-45-1.4.x86_64.iso",
       "homepage": "https://fedoraproject.org/kde/",
+      "color": "#3C6EB4",
+      "license": "Open source (GPL and others)",
+      "sha256": "",
+      "category": "os"
+    },
+    {
+      "id": "fedora-everything",
+      "name": "Fedora Everything",
+      "family": "Fedora",
+      "variant": "Everything (installs over the internet)",
+      "version": "45",
+      "group": "Desktop",
+      "summary": "Small installer that fetches Fedora and your apps from the internet. Flashr-Deployer uses this one.",
+      "sizeBytes": 1261156352,
+      "url": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/iso/Fedora-Everything-netinst-x86_64-45-1.4.iso",
+      "sha256Url": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/iso/Fedora-Everything-45-1.4-x86_64-CHECKSUM",
+      "file": "Fedora-Everything-netinst-x86_64-45-1.4.iso",
+      "homepage": "https://fedoraproject.org/misc/#everything",
       "color": "#3C6EB4",
       "license": "Open source (GPL and others)",
       "sha256": "",

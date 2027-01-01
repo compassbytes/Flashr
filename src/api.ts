@@ -149,6 +149,21 @@ export async function deployPut(diskId: string, on: boolean, texts: DeployTexts,
   const un = await stepsOf(onP); try { return await invoke("deploy_put", { diskId, on, texts }); } finally { un(); }
 }
 /** Een installer of de map van een PSADT-pakket kiezen. */
+/** Keuze voor Fedora; apps als "rpm:naam" of "fh:naam" (zie fedora.rs). */
+export type Fedora = { pc: string; region: string; desktop: "" | "kde"; apps: string[] };
+export type FedoraStatus = { on: "" | "same" | "old"; iso: string | null };
+export const FEDORA_EMPTY: Fedora = { pc: "", region: "", desktop: "", apps: [] };
+let demoFedora = FEDORA_EMPTY; const demoFedoraOn: Record<string, string> = {};
+export async function fedoraLoad(): Promise<Fedora> { return isDemo ? demoFedora : invoke("fedora_load"); }
+export async function fedoraSave(state: Fedora): Promise<void> { if (isDemo) { demoFedora = state; return; } return invoke("fedora_save", { state }); }
+export async function fedoraStatus(diskId: string): Promise<FedoraStatus> {
+  if (isDemo) { await sleep(100); const d = demoFedoraOn[diskId]; return { on: !d ? "" : d === JSON.stringify(demoFedora) ? "same" : "old", iso: demoInstalled[diskId]?.has("fedora-everything") ? "Fedora-Everything-netinst-x86_64-45-1.4.iso" : null }; }
+  return invoke("fedora_status", { diskId });
+}
+export async function fedoraPut(diskId: string, on: boolean): Promise<void> {
+  if (isDemo) { await sleep(500); if (on) demoFedoraOn[diskId] = JSON.stringify(demoFedora); else delete demoFedoraOn[diskId]; return; }
+  return invoke("fedora_put", { diskId, on });
+}
 export async function pickInstaller(label: string, folder = false): Promise<string | null> {
   if (isDemo) return folder ? DEMO_PACKS[4].file : DEMO_PACKS[1].file;
   const { open } = await import("@tauri-apps/plugin-dialog");

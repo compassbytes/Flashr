@@ -6,6 +6,8 @@ import { READY, READY_CATS } from "./ready";
 import { NAME, catName, winTexts, type Texts } from "./winTexts";
 import { FY_STILL, Icon, Overlay, WinFields, useGb, useT, winErr, winLabel, winSummary } from "./App";
 import { About, CopyList, FromPc, HowTo, Mine, OpenFile, TakeSet, StillAsks, Why, useH, winCount } from "./WinHandy";
+import { FedoraPrograms, FedoraStick, FedoraTab, fedoraCount, useFedora } from "./FedoraApps";
+import { linuxTexts } from "./linuxTexts";
 import { throwing } from "./throwing";
 import type { SetDeploy, StickSet } from "./stickset";
 import * as api from "./api";
@@ -37,15 +39,19 @@ export const setupFromSet = (apps: string[], win: Partial<api.WinSettings>) => p
 /** Opstelling van een vorige stick: alles vervangen of erbij zetten. */
 const takeSet = (d: SetDeploy, all: boolean) => { const l = d.apps.filter((id) => all || !state.list.some((p) => p.id === id)).map(ready); put({ useWin: true, list: [...(all ? state.list.filter((p) => p.kind !== "winget") : state.list), ...l], win: { ...(all ? { ...api.WIN_EMPTY, user: state.win.user, pc: state.win.pc } : state.win), ...d.set } }); };
 
-/** Eerst programma's kiezen, dan Windows, dan op een stick; een tab in de Catalogus. */
+let lastSys: "windows" | "linux" = "windows";
+/** Eerst programma's kiezen, dan Windows of Fedora, dan op een stick; een tab in de Catalogus. */
 export function ProgramsPage() {
   const w = useW(); const h = useH(); const s = useStore(); const [tab, setTab] = useState(0); const [mine, setMine] = useState(false); const [got, setGot] = useState<StickSet | null>(null); const t = useT();
-  const n = s.list.filter((p) => !p.off).length, [set, all] = winCount(s.win);
+  const l = linuxTexts(t.locale); const f = useFedora(); const [sys, setSys] = useState(lastSys); const lin = sys === "linux";
+  const n = lin ? f.apps.length : s.list.filter((p) => !p.off).length, [set, all] = lin ? [fedoraCount(f), 3] : winCount(s.win);
   const sub = [n ? h.tabN.replace("{n}", String(n)) : w.choice0, h.tabW.replace("{n}", String(set)).replace("{t}", String(all)), h.tabS];
   return <div className="wa-in-cat wa-page">
-    <div className="wa-topbar"><div className="wh-tabs">{[w.t2, w.t1, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} aria-pressed={tab === i} onClick={() => setTab(i)}><i>{(i === 0 && n) || (i === 1 && set) ? <Icon name="check" /> : i + 1}</i><span><b>{x}</b><small>{sub[i]}</small></span></button>)}</div>
-      <button className="btn wh-mine" onClick={() => setMine(true)}><Icon name="folder" /> {h.mine}</button><span className="wa-brand"><img className="on-light" src={logo} alt={NAME} /><img className="on-dark" src={logoDark} alt={NAME} /></span></div>
-    {tab === 0 ? <Programs next={() => setTab(1)} onSet={setGot} /> : tab === 1 ? <WindowsTab next={() => setTab(2)} /> : <StickTab />}
+    <div className="wa-topbar"><div className="seg wa-sys" role="group" aria-label={l.system}>{(["windows", "linux"] as const).map((k) => <button key={k} className={sys === k ? "on" : ""} aria-pressed={sys === k} onClick={() => { lastSys = k; setSys(k); setTab(0); }}>{k === "linux" ? "Linux" : "Windows"}</button>)}</div>
+      <div className="wh-tabs">{[w.t2, lin ? l.t1 : w.t1, w.t3].map((x, i) => <button key={x} className={tab === i ? "on" : ""} aria-pressed={tab === i} onClick={() => setTab(i)}><i>{(i === 0 && n) || (i === 1 && set) ? <Icon name="check" /> : i + 1}</i><span><b>{x}</b><small>{sub[i]}</small></span></button>)}</div>
+      {!lin && <button className="btn wh-mine" onClick={() => setMine(true)}><Icon name="folder" /> {h.mine}</button>}<span className="wa-brand"><img className="on-light" src={logo} alt={NAME} /><img className="on-dark" src={logoDark} alt={NAME} /></span></div>
+    {lin ? tab === 0 ? <FedoraPrograms next={() => setTab(1)} /> : tab === 1 ? <FedoraTab next={() => setTab(2)} /> : <FedoraStick />
+      : tab === 0 ? <Programs next={() => setTab(1)} onSet={setGot} /> : tab === 1 ? <WindowsTab next={() => setTab(2)} /> : <StickTab />}
     {mine && <Mine now={{ list: s.list, win: s.win }} all={s.setups} save={(setups) => put({ setups })} use={(k) => { put({ list: k.list, win: { ...api.WIN_EMPTY, ...k.win } }); setMine(false); }} onSet={(x) => { setMine(false); setGot(x); }} onClose={() => setMine(false)} />}
     {got && <TakeSet set={got} labels={winLabel(t)} have={s.list.length} keeps={s.list.some((p) => p.kind !== "winget")} Tile={Tile} use={(d, all) => { takeSet(d, all); setGot(null); }} onClose={() => setGot(null)} />}
   </div>;
