@@ -152,7 +152,7 @@ function Programs({ next, onSet }: { next: () => void; onSet: (s: StickSet) => v
   </>;
 }
 
-const Tile = ({ id, name, cat }: { id: string; name: string; cat: string }) => { const l = programLogo(id); return l ? <i className="wa-ic logo"><s style={l} /></i> : <i className={"wa-ic c-" + cat}>{name[0]}</i>; };
+export const Tile = ({ id, name, cat }: { id: string; name: string; cat: string }) => { const l = programLogo(id); return l ? <i className="wa-ic logo"><s style={l} /></i> : <i className={"wa-ic c-" + cat}>{name[0]}</i>; };
 const Ic = ({ p }: { p: Prog }) => <Tile id={p.id} name={p.name} cat={READY.find((a) => a.id === p.id)?.cat ?? "own"} />;
 
 /** Wat er meegaat, in volgorde. */

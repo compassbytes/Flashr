@@ -57,6 +57,8 @@ struct Cfg {
     /// Laptops met de Flashr-Client die al gekoppeld zijn, en het programma dat een nieuwe laptop krijgt.
     #[serde(default)] clients: Vec<crate::client::Paired>,
     #[serde(default)] client_exe: Option<String>,
+    /// Programma's die laptops zelf mogen kiezen
+    #[serde(default)] offer: Vec<crate::client::App>,
     #[serde(default)] opts: Opts,
 }
 /// Beheeropties die tijdens het draaien kunnen wijzigen.
@@ -221,6 +223,7 @@ pub fn main() -> i32 {
         stop: false.into(), silent: Mutex::new(HashMap::new()), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
+    srv.seats.offer(cfg.offer.clone());
     if let Err(e) = start(&srv) {
         srv.ev(serde_json::json!({"ev":"error","msg":e}));
         cleanup(&srv);
@@ -260,6 +263,7 @@ pub fn main() -> i32 {
             "client-ok" => if let Some(p) = srv.seats.accept(v["id"].as_str().unwrap_or("")) { srv.log(format!("{} is connected with the Flashr Client", p.name)); srv.ev(serde_json::json!({"ev":"paired","client":p})); },
             "client-job" => if let Ok(j) = serde_json::from_value::<crate::client::Job>(v["job"].clone()) { srv.seats.give(v["id"].as_str().unwrap_or(""), j); },
             "client-help" => srv.seats.help(v["id"].as_str().unwrap_or(""), v["code"].as_str().unwrap_or("")),
+            "client-offer" => if let Ok(a) = serde_json::from_value(v["apps"].clone()) { srv.seats.offer(a); },
             "client-gone" => srv.seats.forget(v["id"].as_str().unwrap_or("")),
             "client-exe" => *srv.client_exe.lock().unwrap() = v["path"].as_str().map(String::from),
             // Tijdelijke downloads die nu niemand gebruikt

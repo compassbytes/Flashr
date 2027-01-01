@@ -26,7 +26,7 @@ import { NetKeeper, type NbPrefs } from "./net";
 import { StickFit, roomOn, useF } from "./StickFit";
 import { StickFill, StickKey, useParts } from "./StickKey";
 import { ThisPcPage, usePc } from "./ThisPc";
-import { ClientDemo } from "./Client";
+import { ClientApp, ClientDemo } from "./Client";
 import { keyTexts } from "./stickKeyTexts";
 import { BackupPage, BackupPill, BackupReadyChip, DemoSave, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
@@ -76,7 +76,8 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", set);
   }, []);
   if (location.hash === "#splash") return <StickSplash onDone={() => api.splashDone()} />;
-  // Alleen het ontwerp: de Flashr-Client, in de demo
+  // Hetzelfde programma als Flashr-Client op een laptop
+  if (location.hash === "#client" && !api.isDemo) return <ClientApp />;
   if (api.isDemo && location.search === "?client") return <ClientDemo />;
   return <MainApp />;
 }

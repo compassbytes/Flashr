@@ -37,13 +37,15 @@ vm = start('-action', 'reboot=shutdown,shutdown=pause'); time.sleep(2)
 s = socket.socket(socket.AF_UNIX); s.connect(d + '/m')
 def screen():
     s.sendall(f'screendump {d}/s.ppm\n'.encode()); time.sleep(1); sh(f"convert {d}/s.ppm -colorspace Gray -resize 200% {d}/s.png", check=False)
-    return re.sub(r'\s*\n\s*', ' | ', sh(f'tesseract {d}/s.png - --psm 11', check=False).strip())
+    # White on a colour is hard to read: then the other way around as well
+    if LAN == 'ask': sh(f"convert {d}/s.ppm -colorspace Gray -resize 200% -negate -normalize {d}/n.png", check=False)
+    return re.sub(r'\s*\n\s*', ' | ', ' '.join(sh(f'tesseract {d}/{f}.png - --psm {m}', check=False).strip() for f, m in ([('s', 11), ('n', 11), ('n', 3)] if LAN == 'ask' else [('s', 11)])))
 def stopped():
     # A restart or a crash leaves the PC standing still, with its last picture on the screen
     s.settimeout(3); s.sendall(b'info status\n'); time.sleep(.3)
     return 'paused' in s.recv(1 << 20).decode(errors='replace').rsplit('info status', 1)[-1]
 old = ''; done = False; has = lambda x: any(x in l for l in log); ok = False
-while not done and time.time() - begin < 2700:
+while not done and time.time() - begin < (900 if LAN == 'ask' else 2700):
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
     if t != old: print(f'{time.time() - begin:.0f} s: {t[-400:]}', flush=True); old = t
     if LAN == 'ask':
@@ -51,8 +53,10 @@ while not done and time.time() - begin < 2700:
         if re.search('Select (the operating system|image)|Windows 1[01] (Home|Pro)', t): ok = True; break
         if re.search('agree everything|Select setup option', t): s.sendall(b'sendkey spc\n'); time.sleep(1)
         if re.search('language|keyboard|Install now|agree everything|Select setup|product key', t): s.sendall(b'sendkey alt-n\n'); time.sleep(1); s.sendall(b'sendkey ret\n')
+    if re.search('License Terms. Make sure', t): break
     if LAN == 'none' and has('did not ask for an address'): ok = not has('(Windows'); break
     if re.search('installation has failed|unexpected error|unknown command-line', t): break
+if LAN == 'ask': sh(f'convert {d}/s.ppm screen.png', check=False)
 vm.kill(); vm.wait()
 if LAN not in ('none', 'ask'):
     if not has('(Windows'): print('FAIL Windows Setup has no network')

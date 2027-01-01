@@ -8,3 +8,7 @@
 .cl-bar { height: 5px; margin-top: 4px; border-radius: 9px; background: var(--fill); overflow: hidden; } .cl-bar i { display: block; height: 100%; border-radius: 9px; background: var(--blue); transform-origin: left; transition: transform .6s ease-out; }
 .cl-act { display: flex; align-items: center; gap: 10px; } .cl-help { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; } .cl-help p { max-width: 60ch; }
 .client-desk .cl-modes { align-self: center; width: max-content; max-width: 100%; margin: 0 auto; background: var(--win); flex: none; } .client-desk .cl-modes button { padding: 10px 18px; white-space: nowrap; } .client-desk .cl-modes button.on { background: var(--blue); color: #fff; }
+.is-client .topstrip { display: flex; align-items: center; left: 330px; }
+.cl-srv { display: flex; align-items: flex-end; gap: 12px; } .cl-srv label { display: grid; gap: 6px; flex: 1; } .cl-srv input { width: 100%; }
+.cl-qa { display: grid; gap: 2px; } .cl-qa strong { font: 600 34px/1.1 Sora; letter-spacing: .1em; user-select: text; } .cl-failed { display: grid; gap: 4px; } .cl-app.cl-none { background: var(--blue-soft); }
+.cl-srv input { box-sizing: border-box; min-height: 42px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: transparent; color: inherit; font: inherit; }

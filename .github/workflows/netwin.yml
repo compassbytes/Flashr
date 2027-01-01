@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["**"]
-    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/updates.ps1, src-tauri/netboot/winupdate.ps1, src-tauri/netboot/pc.ps1, tools/try_updates.ps1]
+    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/src/unattend.rs, src-tauri/netboot/updates.ps1, src-tauri/netboot/winupdate.ps1, src-tauri/netboot/pc.ps1, tools/try_updates.ps1]
 
 concurrency:
   group: netwin-${{ github.ref }}
@@ -68,3 +68,6 @@ jobs:
           curl -fsSL --retry 4 -o v.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
           7z e -y -ov v.iso 'NetKVM/${{ matrix.win == 'WIN10' && 'w10' || 'w11' }}/amd64/*' > /dev/null; rm v.iso v/*.pdb; ls v; (cd v; gcab -c ../lan/flashr-lan-test.cab *); ls -la lan
       - run: sudo python3 -u tools/try_net_win.py src-tauri/target/debug/flashr-app win.iso ${{ matrix.drivers }}
+      - if: failure() && matrix.drivers == 'ask'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "screen-${{ matrix.win }}", path: screen.png, retention-days: 2 }

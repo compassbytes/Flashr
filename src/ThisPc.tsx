@@ -56,7 +56,7 @@ export function ThisPcPage({ onBack }: { onBack: () => void }) {
           {again && !busy && <p className="muted">{x.restartDrv}</p>}
           {!todo(drivers).length ? <p className="tp-good"><Icon name="check" /> {x.drvDone}</p> : <button className="btn primary" disabled={!!busy} onClick={() => run(todo(drivers))}>{isBusy(drivers) ? put(x.drvBusy, isBusy(drivers)!.name) : put(x.drvGo, todo(drivers).length)}</button>}</>}
       </section>
-      <section className="card tp-box"><div className="tp-top"><strong>{x.bios}</strong>{todo(bios).length > 0 && <span className="pill">{x.biosNew}</span>}</div>
+      <section className="card tp-box"><div className="tp-top"><strong>{x.fw}</strong>{todo(bios).length > 0 && <span className="pill">{x.biosNew}</span>}</div>
         {!bios.length ? <><p className="muted">{x.biosNone}</p>{maker && <button className="btn" onClick={() => api.openLink(maker)}><Icon name="globe" /> {x.maker}</button>}</> : <>{rows(bios)}
           <ul className="tp-checks">{check(!!pc?.plugged, pc?.plugged ? x.cPow : x.cPowNo)}{pc?.battery != null && check(!low, put(low ? x.cBatLow : x.cBat, pc.battery))}{pc?.locked && check(true, x.cLock)}{lin && <li><span className="tp-note"><Icon name="key" /></span>{x.cLockLin}</li>}</ul>
           {!todo(bios).length ? <p className="tp-good"><Icon name="check" /> {x.biosDone}</p> : <button className="btn primary" disabled={!!busy || !power} onClick={() => setAsk(true)}>{isBusy(bios) ? x.biosBusy : x.biosGo}</button>}</>}

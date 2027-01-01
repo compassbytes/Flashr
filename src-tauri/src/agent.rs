@@ -23,14 +23,16 @@ struct Saved {
     job: u64, todo: Option<Job>,
     /// Er staat een BIOS of driver klaar tot de herstart; het moment waarop deze pc toen gestart was.
     restart: Option<u64>, next: String, checked: u64,
+    /// Programma's die hier via Flashr kwamen, en wat de gebruiker zelf mag kiezen.
+    apps: Vec<App>, offer: Vec<App>,
 }
 
 /// Stand voor het venster.
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default, rename_all = "camelCase")]
-pub struct View { pub server: String, pub host: String, pub paired: bool, /** Praat de server nu met deze laptop? */ pub online: bool, pub code: String, pub help: String, pub report: Report, pub apps: Vec<App> }
+pub struct View { pub server: String, pub host: String, pub paired: bool, /** Praat de server nu met deze laptop? */ pub online: bool, pub code: String, pub help: String, pub report: Report, pub apps: Vec<App>, pub offer: Vec<App> }
 
-struct State { saved: Saved, online: bool, code: String, help: String, report: Report, apps: Vec<App>, busy: bool }
+struct State { saved: Saved, online: bool, code: String, help: String, report: Report, busy: bool }
 type Shared = Arc<Mutex<State>>;
 
 fn dir() -> PathBuf {
@@ -65,7 +67,7 @@ pub fn agent() -> i32 {
         save(&saved);
         let step = if saved.restart.is_some() { "restart" } else if restarted { "done" } else { "idle" };
         let report = Report { step: step.into(), next: saved.next.clone(), job: saved.job, checked: saved.checked, ..Default::default() };
-        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, apps: vec![], busy: false }));
+        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, busy: false }));
         let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await else { return 1 };
         tokio::join!(listen(l, s.clone()), talk(s.clone()), look_at_pc(s.clone()), async { if let Some(j) = { let g = s.lock().unwrap(); g.saved.todo.clone() } { work(s.clone(), j).await; } });
         0
@@ -89,12 +91,14 @@ async fn answer(c: tokio::net::TcpStream, s: Shared) -> std::io::Result<()> {
     if p.next() != Some("FLASHR") { return Ok(()); }
     match (p.next().unwrap_or(""), p.next().unwrap_or("")) {
         ("check", _) => { let go = !s.lock().unwrap().busy; if go { tokio::spawn(work(s.clone(), Job { drivers: true, bios: true, ..Default::default() })); } }
+        // Alleen wat de beheerder aanbiedt
+        ("app", id) => { let a = { let g = s.lock().unwrap(); g.saved.offer.iter().find(|a| a.id == id && !g.busy).cloned() }; if let Some(a) = a { tokio::spawn(work(s.clone(), Job { apps: vec![a], ..Default::default() })); } }
         ("helped", _) => s.lock().unwrap().help.clear(),
         // Ander adres: alleen zolang hij nog niet gekoppeld is
         ("server", a) => if let Ok(a) = a.parse::<std::net::SocketAddrV4>() { let mut g = s.lock().unwrap(); if !g.saved.paired { g.saved.server = a.to_string(); g.saved.key.clear(); g.code.clear(); save(&g.saved); } },
         _ => {}
     }
-    let v = { let g = s.lock().unwrap(); View { server: g.saved.server.clone(), host: g.saved.host.clone(), paired: g.saved.paired, online: g.online, code: g.code.clone(), help: g.help.clone(), report: g.report.clone(), apps: g.apps.clone() } };
+    let v = { let g = s.lock().unwrap(); View { server: g.saved.server.clone(), host: g.saved.host.clone(), paired: g.saved.paired, online: g.online, code: g.code.clone(), help: g.help.clone(), report: g.report.clone(), apps: g.saved.apps.clone(), offer: g.saved.offer.clone() } };
     w.write_all(&serde_json::to_vec(&v).unwrap_or_default()).await
 }
 /// Vraag aan de agent op deze pc.
@@ -111,6 +115,16 @@ async fn ask(q: &str) -> Result<View, String> {
 pub async fn client_state() -> Result<View, String> { ask("state").await }
 #[tauri::command]
 pub async fn client_check() -> Result<View, String> { ask("check").await }
+#[tauri::command]
+pub async fn client_app(id: String) -> Result<View, String> { if !good_app(&id) { return Err("NOT_LISTED".into()); } ask(&format!("app {id}")).await }
+/// Opent Quick Assist van Windows. Via explorer, dan draait het als de gebruiker en niet als beheerder.
+#[tauri::command]
+pub fn quick_assist() -> Result<(), String> {
+    #[cfg(windows)]
+    { std::process::Command::new("explorer.exe").arg("ms-quick-assist:").spawn().map(|_| ()).map_err(|e| e.to_string()) }
+    #[cfg(not(windows))]
+    { Err("ONLY_WINDOWS".into()) }
+}
 #[tauri::command]
 pub async fn client_helped() -> Result<View, String> { ask("helped").await }
 #[tauri::command]
@@ -172,7 +186,7 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     let (id, key, paired, m) = {
         let mut g = s.lock().unwrap();
         g.saved.n = (g.saved.n + 1).max(now() * 1000);
-        let r = Report { job: g.saved.job, ..g.report.clone() };
+        let r = Report { job: g.saved.job, apps: g.saved.apps.iter().map(|a| a.id.clone()).collect(), ..g.report.clone() };
         (g.saved.id.clone(), g.saved.key.clone(), g.saved.paired, sign(&g.saved.key, "c", &g.saved.id, g.saved.n, &r))
     };
     let r = post::<Signed>(http, to, "poll", &m).await;
@@ -193,8 +207,9 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     if !paired { g.saved.paired = true; g.code.clear(); }
     if !a.host.is_empty() && a.host != g.saved.host { g.saved.host = a.host; keep = true; }
     if !a.help.is_empty() { g.help = a.help; }
+    if a.offer != g.saved.offer { g.saved.offer = a.offer; keep = true; }
     if let Some(j) = a.job.filter(|j| j.no > g.saved.job && !g.busy) {
-        g.saved.job = j.no; g.saved.todo = Some(j.clone()); keep = true;
+        g.saved.job = j.no; g.report.job = j.no; g.saved.todo = Some(j.clone()); keep = true;
         tokio::spawn(work(s.clone(), j));
     }
     if keep { save(&g.saved); }
@@ -214,9 +229,11 @@ fn strong(p: &Pc) -> bool { p.plugged && p.battery.is_none_or(|b| b >= 30) }
 
 /// Eerst drivers, dan programma's, de BIOS als laatste. Start de pc nooit zelf opnieuw.
 async fn work(s: Shared, job: Job) {
-    { let mut g = s.lock().unwrap(); if g.busy { return; } g.busy = true; g.report.failed.clear(); g.apps = job.apps.clone(); }
+    { let mut g = s.lock().unwrap(); if g.busy { return; } g.busy = true; g.report.failed.clear(); }
     let set = |step: &str, at: usize, of: usize, name: &str| { let mut g = s.lock().unwrap(); let r = &mut g.report; r.step = step.into(); r.at = at; r.of = of; r.name = name.into(); };
     let fail = |m: String| s.lock().unwrap().report.failed.push(m);
+    let done = |a: App| { let mut g = s.lock().unwrap(); if !g.saved.apps.iter().any(|x| x.id == a.id) { g.saved.apps.push(a); } save(&g.saved); };
+    let here = s.lock().unwrap().saved.apps.clone();
     let mut restart = false;
     if job.drivers || job.bios {
         set("look", 0, 0, "");
@@ -229,7 +246,7 @@ async fn work(s: Shared, job: Job) {
                     set("drv", i + 1, drv.len(), &u.name);
                     match pc::pc_install(u.id.clone()).await { Ok(d) => restart |= d.restart, Err(e) => fail(format!("{}: {e}", u.name)) }
                 } }
-                apps(&job, &set, &fail, &mut restart).await;
+                apps(&job, &here, &set, &fail, &done, &mut restart).await;
                 // Staat er al een BIOS klaar, dan niet nog eens
                 let ready = { let g = s.lock().unwrap(); g.saved.restart.is_some() && !g.saved.next.is_empty() };
                 if job.bios && !ready { for (i, u) in bios.iter().enumerate() {
@@ -247,7 +264,7 @@ async fn work(s: Shared, job: Job) {
                 } }
             }
         }
-    } else { apps(&job, &set, &fail, &mut restart).await; }
+    } else { apps(&job, &here, &set, &fail, &done, &mut restart).await; }
     let mut g = s.lock().unwrap();
     if restart { g.saved.restart = Some(started()); }
     g.saved.todo = None; g.busy = false; save(&g.saved);
@@ -255,10 +272,17 @@ async fn work(s: Shared, job: Job) {
     let r = &mut g.report; r.at = 0; r.of = 0; r.name.clear(); r.next = next; r.step = if waits { "restart" } else { "done" }.into();
 }
 
-async fn apps(job: &Job, set: &impl Fn(&str, usize, usize, &str), fail: &impl Fn(String), restart: &mut bool) {
+/// `here`: wat Flashr hier al eerder zette.
+async fn apps(job: &Job, here: &[App], set: &impl Fn(&str, usize, usize, &str), fail: &impl Fn(String), done: &impl Fn(App), restart: &mut bool) {
     use crate::winget;
-    let list: Vec<&App> = job.apps.iter().filter(|a| good_app(&a.id)).collect();
+    let mut list: Vec<&App> = job.apps.iter().filter(|a| good_app(&a.id)).collect();
     if list.is_empty() { return; }
+    // Al gezet en er nog steeds: overslaan
+    if list.iter().any(|a| here.iter().any(|h| h.id == a.id)) {
+        let names = crate::deploy::installed_names().await;
+        list.retain(|a| !(here.iter().any(|h| h.id == a.id) && names.iter().any(|n| n.to_lowercase().starts_with(&a.name.to_lowercase()))));
+        if list.is_empty() { return; }
+    }
     let name = |id: &str| list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
     set("app", 1, list.len(), &list[0].name);
     let (plans, bad) = winget::plans(&list.iter().map(|a| a.id.clone()).collect::<Vec<_>>()).await;
@@ -272,7 +296,7 @@ async fn apps(job: &Job, set: &impl Fn(&str, usize, usize, &str), fail: &impl Fn
             let k = winget::fetch(&store, &p, |_, _| {}).await?;
             setup(&store.join(&k.id).join("files"), &k, &deps).await
         }.await;
-        match r { Ok(again) => *restart |= again, Err(e) => fail(format!("{n}: {e}")) }
+        match r { Ok(again) => { *restart |= again; done(App { id: p.id.clone(), name: n }); } Err(e) => fail(format!("{n}: {e}")) }
         let _ = std::fs::remove_dir_all(&store);
     }
 }
@@ -334,7 +358,10 @@ mod win {
         script("install", &exe.display().to_string())?;
         // Opnieuw gedownload = opnieuw koppelen. Hiervoor waren beheerrechten nodig
         if let Some(a) = addr { let old = load(); save(&Saved { id: hex::encode(random::<16>()), server: a, restart: old.restart, next: old.next, ..Default::default() }); }
-        script("start", "")
+        script("start", "")?;
+        // Bij de volgende aanmelding start dit vanzelf; nu meteen alvast
+        if let Some(d) = std::env::var_os("ProgramFiles") { let _ = std::process::Command::new(PathBuf::from(d).join("Flashr Client").join("Flashr-Client.exe")).arg("--client-watch").creation_flags(crate::util::CREATE_NO_WINDOW).spawn(); }
+        Ok(())
     }
     pub fn remove() -> i32 { match script("remove", "") { Ok(_) => 0, Err(_) => 1 } }
 

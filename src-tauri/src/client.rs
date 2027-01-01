@@ -43,7 +43,8 @@ pub struct Report {
     /// Nummer van de laatste opdracht die hij aannam.
     pub job: u64,
     pub checked: u64,
-}
+    /// Programma's die via Flashr op deze laptop kwamen.
+    pub apps: Vec<String> }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(default)]
@@ -58,7 +59,7 @@ pub struct Signed { #[serde(default)] pub id: String, pub n: u64, pub body: Stri
 /// Het antwoord aan een gekoppelde laptop.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(default)]
-pub struct Answer { pub job: Option<Job>, /** Code van Quick Assist, als de beheerder wil meekijken. */ pub help: String, pub host: String }
+pub struct Answer { pub job: Option<Job>, /** Code van Quick Assist, als de beheerder wil meekijken. */ pub help: String, pub host: String, /** Programma's die de gebruiker van de laptop zelf mag kiezen. */ pub offer: Vec<App> }
 
 // ---------- Sleutels ----------
 
@@ -115,7 +116,7 @@ pub struct Paired { pub id: String, pub name: String, pub key: String, pub pc: P
 struct Seat { name: String, pc: Pc, key: String, paired: bool, code: String, commit: String, half: Option<Half>, last: Instant, n: u64, job: Option<Job>, help: String }
 
 /// Alle laptops met de Client die de server kent.
-pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String }
+pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, offer: Mutex<Vec<App>> }
 
 /// Wat de app over een laptop moet weten.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -125,7 +126,7 @@ pub struct Seen { pub id: String, pub name: String, pub ip: String, /** Leeg = g
 impl Seats {
     pub fn new(known: Vec<Paired>, host: String) -> Seats {
         let all = known.into_iter().filter(|p| good_id(&p.id)).map(|p| (p.id, Seat { name: p.name, pc: p.pc, key: p.key, paired: true, code: String::new(), commit: String::new(), half: None, last: Instant::now(), n: 0, job: None, help: String::new() })).collect();
-        Seats { all: Mutex::new(all), host }
+        Seats { all: Mutex::new(all), host, offer: Mutex::new(vec![]) }
     }
     /// Een bericht van een laptop: antwoord, en wat de app moet weten. Geen antwoord = niet geldig.
     pub fn post(&self, what: &str, body: &[u8], ip: &str) -> Option<(String, Option<Seen>)> {
@@ -162,7 +163,7 @@ impl Seats {
                 r.pc = clean(r.pc); r.name = tidy(&r.name); r.next = tidy(&r.next); r.step = tidy(&r.step); r.failed.truncate(20); r.failed.iter_mut().for_each(|f| *f = f.chars().filter(|c| !c.is_control()).take(200).collect());
                 s.pc = r.pc.clone();
                 if s.job.as_ref().is_some_and(|j| j.no <= r.job) { s.job = None; }
-                let a = Answer { job: s.job.clone(), help: std::mem::take(&mut s.help), host: self.host.clone() };
+                let a = Answer { job: s.job.clone(), help: std::mem::take(&mut s.help), host: self.host.clone(), offer: self.offer.lock().unwrap().clone() };
                 let seen = Seen { id: m.id.clone(), name: s.name.clone(), ip: ip.into(), code: String::new(), pc: s.pc.clone(), report: Some(r) };
                 Some((serde_json::to_string(&sign(&s.key, "s", &m.id, m.n, &a)).ok()?, Some(seen)))
             }
@@ -175,6 +176,7 @@ impl Seats {
         s.paired = true; s.code.clear();
         Some(Paired { id: id.into(), name: s.name.clone(), key: s.key.clone(), pc: s.pc.clone() })
     }
+    pub fn offer(&self, apps: Vec<App>) { *self.offer.lock().unwrap() = apps.into_iter().filter(|a| good_app(&a.id)).take(200).collect(); }
     pub fn forget(&self, id: &str) { self.all.lock().unwrap().remove(id); }
     pub fn give(&self, id: &str, job: Job) { if let Some(s) = self.all.lock().unwrap().get_mut(id).filter(|s| s.paired) { s.job = Some(job); } }
     pub fn help(&self, id: &str, code: &str) { if let Some(s) = self.all.lock().unwrap().get_mut(id).filter(|s| s.paired) { s.help = code.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect(); } }
@@ -183,6 +185,7 @@ fn clean(p: Pc) -> Pc { Pc { maker: tidy(&p.maker), model: tidy(&p.model), syste
 
 /// Het adres van de server staat in de naam van het gedownloade bestand: "Flashr-Client 192.168.1.20-8080.exe".
 pub fn file_name(ip: &str, port: u16) -> String { format!("Flashr-Client {ip}-{port}.exe") }
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn server_in(name: &str) -> Option<String> {
     let t = name.strip_prefix("Flashr-Client")?.trim_start_matches([' ', '+']).trim_start_matches("%20");
     let (ip, rest) = t.split_once('-')?;

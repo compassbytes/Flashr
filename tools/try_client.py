@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Flashr Client against the FlashrNet server, both for real on this PC: page, download, connecting with a code, sending a job.
-   python3 tools/try_client.py <flashr program>     Linux: as root (network ports). Nothing is installed."""
-import json, os, queue, re, socket, subprocess, sys, tempfile, threading, time, urllib.request
-EXE = os.path.abspath(sys.argv[1]); PORT = 18080; IP = "127.0.0.1"
+   python3 tools/try_client.py <flashr program>
+   Linux: as root (network ports), nothing is installed. Windows: as administrator; really installs the Client and an app, and removes the Client."""
+import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+EXE = os.path.abspath(sys.argv[1]); PORT = 18080; IP = "127.0.0.1"; WIN = os.name == "nt"
+APP = {"id": "PuTTY.PuTTY", "name": "PuTTY"} if WIN else {"id": "x & calc", "name": "no"}
+DIR = r"C:\Program Files\Flashr Client"; DATA = r"C:\ProgramData\Flashr Client"
+def ps(c): return subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip()
 def local(q):
     with socket.create_connection((IP, 47811), 5) as c:
         c.sendall(f"FLASHR {q}\n".encode()); b = b""
@@ -33,13 +37,21 @@ def get(p): return urllib.request.urlopen(f"http://{IP}:{PORT}/{p}", timeout=10)
 with tempfile.TemporaryDirectory() as d:
     env = {**os.environ, "FLASHR_CLIENT_DIR": d}
     start = lambda: subprocess.Popen([EXE, "--client-agent"], env=env)
-    srv, agent = Server([]), start()
+    srv, agent = Server([]), None if WIN else start()
     try:
         page = until("the page for a laptop", lambda: get("client").read().decode())
         link = re.search(r'href="/(client/[^"]+\.exe)"', page)[1]; r = get(link)
         assert r.headers["Content-Disposition"] == f'attachment; filename="Flashr-Client {IP}-{PORT}.exe"' and int(r.headers["Content-Length"]) == os.path.getsize(EXE); print("ok   the download")
-        until("the client answers", lambda: local("state")); assert not local("server nonsense")["server"]
-        local(f"server {IP}:{PORT}")
+        if WIN:
+            # The downloaded file is the installer. It knows the address from its own name
+            own = os.path.join(d, f"Flashr-Client {IP}-{PORT}.exe"); shutil.copyfile(EXE, own); subprocess.Popen([own])
+            assert until("installed and answering", lambda: local("state"), 120)["server"] == f"{IP}:{PORT}"
+            until("the window", lambda: ps("Get-Process Flashr-Client* | Where-Object MainWindowTitle -eq 'Flashr Client'"))
+            print(ps(f"(Get-ScheduledTask 'Flashr Client').State; (Get-ScheduledTask 'Flashr Client').Principal.UserId; icacls '{DATA}'; Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Flashr Client' | Format-List Display*, UninstallString"))
+            who = ps(f"(Get-Acl '{DATA}').Access.IdentityReference.Value -join ','"); assert set(who.split(",")) == {"NT AUTHORITY\\SYSTEM", "BUILTIN\\Administrators"}, who; print("ok   the key is only for administrators")
+        else:
+            until("the client answers", lambda: local("state")); assert not local("server nonsense")["server"]
+            local(f"server {IP}:{PORT}")
         code = until("a code on the laptop", lambda: local("state")["code"])
         seat = until("the same code on the server", lambda: next((x for x in srv.seen.values() if x["code"] == code), None))
         srv.say({"cmd": "client-job", "id": seat["id"], "job": {"no": 1, "drivers": True}}); time.sleep(3); assert not local("state")["paired"]
@@ -48,14 +60,22 @@ with tempfile.TemporaryDirectory() as d:
         assert local("server 10.9.9.9:80")["server"] == f"{IP}:{PORT}"; print("ok   a connected laptop stays with its server")
         key = srv.paired; srv.stop(); until("offline", lambda: not local("state")["online"])
         srv = Server([key]); until("back after a restart of the server", lambda: local("state")["online"])
-        agent.kill(); agent.wait(); agent = start(); until("back after a restart of the laptop", lambda: local("state")["online"] and local("state")["paired"])
+        
+        if WIN: ps("Stop-ScheduledTask 'Flashr Client'; Start-Sleep 2; Start-ScheduledTask 'Flashr Client'")
+        else: agent.kill(); agent.wait(); agent = start()
+        until("back after a restart of the laptop", lambda: local("state")["online"] and local("state")["paired"])
         srv.say({"cmd": "client-help", "id": key["id"], "code": "ABC123"}); until("the code to look along", lambda: local("state")["help"] == "ABC123"); assert not local("helped")["help"]
-        srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 7, "drivers": True, "bios": False, "apps": [{"id": "x & calc", "name": "no"}]}})
+        srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 7, "drivers": True, "bios": False, "apps": [APP]}})
         rep = until("the job arrives and ends", lambda: (x := srv.seen[key["id"]]["report"])["job"] == 7 and x["step"] in ("done", "restart") and x, 900)
         print("    ", json.dumps(rep))
+        if WIN: assert os.path.exists(r"C:\Program Files\PuTTY\putty.exe") and local("state")["apps"] == [APP]; print("ok   the app is installed")
         for bad in (b"{}", b"x", b"\xff" * 100):
             try: urllib.request.urlopen(f"http://{IP}:{PORT}/client/poll", bad, 5); raise SystemExit("FAILED: nonsense accepted")
             except urllib.error.HTTPError as e: assert e.code == 403
         print("ok   nonsense is refused")
-    finally: agent.kill(); srv.stop() if srv.p.poll() is None else None
+        if WIN:
+            subprocess.run([DIR + r"\Flashr-Client.exe", "--client-remove"]); until("removed again", lambda: not os.path.exists(DIR) and not os.path.exists(DATA) and not ps("Get-ScheduledTask 'Flashr Client' -ErrorAction SilentlyContinue"))
+    finally:
+        if agent: agent.kill()
+        srv.stop() if srv.p.poll() is None else None
 print("All good")

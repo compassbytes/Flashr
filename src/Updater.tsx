@@ -1,59 +1,109 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon, Overlay, useT } from "./App";
 import { Switch } from "./FlashrNet";
+import * as api from "./api";
+import { READY, READY_CATS } from "./ready";
+import { Tile } from "./WinApps";
+import { catName } from "./winTexts";
 import { updaterTexts } from "./updaterTexts";
 import "./updater.css";
 
-/* Tabblad Updater: stuurt drivers, BIOS en apps naar laptops met de Flashr-Client. Nu alleen het ontwerp, met voorbeeldgegevens in de demo. */
-type Want = { drv: boolean; bios: boolean; apps: boolean };
-type Row = { id: string; name: string; bios: string; next: string; drivers: number; code?: string; away?: boolean; power?: boolean; sent?: { at: number; want: Want } };
-const DEMO: Row[] = [
-  { id: "1", name: "Lenovo ThinkPad T14 Gen 4", bios: "1.18", next: "1.24", drivers: 3 }, { id: "2", name: "Lenovo ThinkPad L13 Gen 3", bios: "1.30", next: "", drivers: 2 },
-  { id: "3", name: "Lenovo ThinkBook 14 G6", bios: "LNCN38WW", next: "LNCN45WW", drivers: 4, power: true }, { id: "4", name: "Lenovo ThinkPad X13 Gen 4", bios: "1.09", next: "1.15", drivers: 1, away: true },
-  { id: "5", name: "Lenovo ThinkPad E14 Gen 5", bios: "1.12", next: "1.21", drivers: 5, code: "482 913" }];
-const APPS = ["7-Zip", "VLC", "Google Chrome"];
-type Step = "new" | "away" | "wait" | "idle" | "look" | "drv" | "app" | "power" | "restart" | "done";
-const put = (s: string, a: string | number, b: string | number = "") => s.replace("{a}", String(a)).replace("{b}", String(b));
-/** Waar een laptop nu is: eerst zoeken, dan drivers, dan apps, en de BIOS als laatste. */
-const where = (r: Row, now: number): { step: Step; at: number; pct: number } => {
-  if (r.code) return { step: "new", at: 0, pct: 0 };
-  if (!r.sent) return { step: r.away ? "away" : "idle", at: 0, pct: 0 };
-  if (r.away) return { step: "wait", at: 0, pct: 0 };
-  const w = r.sent.want, d = w.drv ? r.drivers : 0, a = w.apps ? APPS.length : 0, t = Math.floor((now - r.sent.at) / 2) - 1, pct = Math.max(4, Math.min(100, (t + .5) / (d + a || 1) * 100));
-  if (t < 0) return { step: "look", at: 0, pct: 4 };
-  if (t < d) return { step: "drv", at: t + 1, pct };
-  if (t < d + a) return { step: "app", at: t - d, pct };
-  return { step: !w.bios || !r.next ? "done" : r.power && t < d + a + 5 ? "power" : "restart", at: 0, pct: 100 };
+/* Tabblad Updater: stuurt drivers, BIOS en apps naar laptops met de Flashr-Client. */
+type Want = { drivers: boolean; bios: boolean };
+type Step = "new" | "away" | "wait" | "sent" | "idle" | "look" | "drv" | "app" | "bios" | "power" | "restart" | "done";
+const put = (s: string, a: string | number, b: string | number = "", c = "") => s.replace("{a}", String(a)).replace("{b}", String(b)).replace("{c}", c);
+/** Een laptop meldt zich elke 10 seconden. */
+const AWAY = 35;
+const stepOf = (s: api.Seat): Step => {
+  const away = s.ago === null || s.ago > AWAY, r = s.report?.step as Step | undefined;
+  return s.code ? "new" : away ? s.waiting ? "wait" : "away" : s.waiting ? "sent" : r || "idle";
+};
+const MOVING: Step[] = ["look", "drv", "app", "bios"];
+const ICON: Record<Step, string> = { new: "plus", away: "moon", wait: "history", sent: "share", idle: "monitor", look: "search", drv: "download", app: "download", bios: "power", power: "power", restart: "refresh", done: "check" };
+const title = (s: api.Seat) => [s.pc.maker, s.pc.model].filter(Boolean).join(" ") || s.name || s.ip;
+
+/* Voorbeeldlaptops voor de demo: drivers, dan apps, de BIOS als laatste. */
+type Demo = { id: string; model: string; bios: string; next: string; drivers: number; code?: string; away?: boolean; power?: boolean; has?: string[]; sent?: { at: number; want: Want; apps: string[] } };
+const DEMO: Demo[] = [
+  { id: "1", model: "ThinkPad T14 Gen 4", bios: "1.18", next: "1.24", drivers: 3 }, { id: "2", model: "ThinkPad L13 Gen 3", bios: "1.30", next: "", drivers: 2 },
+  { id: "3", model: "ThinkBook 14 G6", bios: "LNCN38WW", next: "LNCN45WW", drivers: 4, power: true }, { id: "4", model: "ThinkPad X13 Gen 4", bios: "1.09", next: "1.15", drivers: 1, away: true },
+  { id: "5", model: "ThinkPad E14 Gen 5", bios: "1.12", next: "1.21", drivers: 5, code: "482 913" }];
+const DRV = ["Intel Wi-Fi 6E AX211", "Intel Iris Xe Graphics", "Realtek Audio", "Synaptics Fingerprint", "Intel Bluetooth"];
+const DEMO_APPS = ["7zip.7zip", "VideoLAN.VLC", "Google.Chrome"];
+const DEMO_HAS: Record<string, string[]> = { "1": ["Google.Chrome"], "2": ["7zip.7zip", "Google.Chrome", "VideoLAN.VLC"], "4": ["Mozilla.Firefox"] };
+const nameOf = (id: string) => READY.find((a) => a.id === id)?.name ?? id;
+const demoSeat = (r: Demo, now: number): api.Seat => {
+  const pc: api.PcInfo = { maker: "Lenovo", model: r.model, system: "Windows 11 Pro", bios: r.bios, biosDate: "", battery: 80, plugged: !r.power, locked: false };
+  const base: api.ClientReport = { pc, step: "idle", at: 0, of: 0, name: "", next: r.next, failed: [], job: 0, checked: 0, apps: [] }, had = [...(DEMO_HAS[r.id] ?? []), ...(r.has ?? [])], todo = (r.sent?.apps ?? []).filter((i) => !had.includes(i)), w = r.sent?.want;
+  const d = w?.drivers ? r.drivers : 0, a = todo.length, t = Math.floor((now - (r.sent?.at ?? 0)) / 2) - 1;
+  const step: Partial<api.ClientReport> = !w || r.away ? {} : t < 0 ? { step: "look" } : t < d ? { step: "drv", at: t + 1, of: d, name: DRV[t] } : t < d + a ? { step: "app", at: t - d + 1, of: a, name: nameOf(todo[t - d]) }
+    : { step: !w.bios || !r.next ? "done" : r.power && t < d + a + 5 ? "power" : "restart" };
+  return { id: r.id, name: "", ip: "", code: r.code ?? "", pc, report: { ...base, ...step, apps: [...had, ...todo.slice(0, r.away ? 0 : Math.max(0, t - d))] }, ago: r.away ? null : 1, waiting: !!r.away && !!w };
 };
 
-export function Updater({ url, fresh }: { /** Leeg zolang de server uit staat. */ url: string; /** Schakelaar voor nieuwe installaties. */ fresh: ReactNode }) {
+export function Updater({ url, seats, windows, fresh }: { /** Leeg zolang de server uit staat. */ url: string; seats: api.Seat[]; /** Quick Assist bestaat alleen op Windows. */ windows: boolean; /** Schakelaar voor nieuwe installaties. */ fresh: ReactNode }) {
   const x = updaterTexts(useT().locale);
-  const [now, setNow] = useState(0), [copied, setCopied] = useState(false), [list, setList] = useState<Row[]>(DEMO), [pick, setPick] = useState<string[]>(["1", "2", "3"]);
-  const [want, setWant] = useState<Want>({ drv: true, bios: true, apps: false }), [help, setHelp] = useState<Row | null>(null);
-  useEffect(() => { if (!url) return; const id = setInterval(() => setNow((n) => n + 1), 1000); return () => clearInterval(id); }, [url]);
-  const busy = (r: Row) => ["look", "drv", "app"].includes(where(r, now).step);
-  const on = pick.filter((id) => list.some((r) => r.id === id && !r.code && !busy(r)));
-  const any = want.drv || want.bios || want.apps;
-  const send = () => { setList(list.map((r) => on.includes(r.id) ? { ...r, sent: { at: now, want } } : r)); setPick([]); };
-  const link = (id: string) => { setList(list.map((r) => r.id === id ? { ...r, code: undefined } : r)); setPick([...pick, id]); };
-  const text = (r: Row) => { const { step, at } = where(r, now); return step === "drv" ? put(x.drv, at, r.drivers) : step === "app" ? put(x.app, APPS[at]) : step === "new" ? put(x.new, r.code!) : x[step]; };
+  const [now, setNow] = useState(0), [demo, setDemo] = useState<Demo[]>(DEMO);
+  const [copied, setCopied] = useState(false), [pick, setPick] = useState<string[]>(api.isDemo ? ["1", "2", "3"] : []), [err, setErr] = useState("");
+  const [want, setWant] = useState<Want>({ drivers: true, bios: true }), [mine, setMine] = useState<string[]>(api.isDemo ? DEMO_APPS : []), [apps, setApps] = useState<string[]>([]), [choose, setChoose] = useState(false);
+  const [help, setHelp] = useState<api.Seat | null>(null), [code, setCode] = useState(""), [gone, setGone] = useState<api.Seat | null>(null);
+  useEffect(() => { if (!url || !api.isDemo) return; const id = setInterval(() => setNow((n) => n + 1), 1000); return () => clearInterval(id); }, [url]);
+  // De keuze uit de Deployer mogen laptops ook zelf installeren
+  useEffect(() => { if (api.isDemo) return; api.readyApps().then((a) => { setMine(a.map((p) => p.id)); if (url) return api.clientOffer(a); }).catch((e) => setErr(String(e))); }, [url]);
+  const list = api.isDemo ? demo.map((r) => demoSeat(r, now)) : seats;
+  const free = (s: api.Seat) => !["new", "sent", ...MOVING].includes(stepOf(s));
+  const on = list.filter((s) => pick.includes(s.id) && free(s)).map((s) => s.id);
+  const any = want.drivers || want.bios || apps.length > 0, nApps = apps.length === 1 ? x.apps1 : put(x.appsN, apps.length);
+  const what = [want.drivers && x.wDrv, want.bios && x.wBios, apps.length > 0 && nApps].filter(Boolean).join(" · ");
+  const act = (real: () => Promise<void>, pretend: () => void) => { setErr(""); if (api.isDemo) pretend(); else real().catch((e) => setErr(String(e))); };
+  const send = () => { act(() => api.clientSend(on, { drivers: want.drivers, bios: want.bios, apps: apps.map((id) => ({ id, name: nameOf(id) })) }), () => setDemo(demo.map((r) => on.includes(r.id) ? { ...r, has: [...(r.has ?? []), ...(r.sent?.apps ?? [])], sent: { at: now, want, apps } } : r))); setPick([]); };
+  const link = (id: string) => { act(() => api.clientAccept(id), () => setDemo(demo.map((r) => r.id === id ? { ...r, code: undefined } : r))); setPick([...pick, id]); };
+  const forget = (id: string) => { act(() => api.clientForget(id), () => setDemo(demo.filter((r) => r.id !== id))); setGone(null); };
+  const assist = (s: api.Seat) => { setCode(""); setHelp(s); act(api.quickAssist, () => {}); };
+  const text = (s: api.Seat, step: Step) => { const r = s.report; const f = r?.failed.length && (step === "done" || step === "restart") ? " · " + put(x.failed, r.failed.length) : "";
+    return (step === "new" ? put(x.new, s.code) : step === "drv" ? put(x.drv, r!.at, r!.of, r!.name) : step === "app" ? put(x.app, "", "", r!.name) : x[step]) + f; };
   const toggle = (k: keyof Want, a: string, b: string) => <div className="up-opt"><span className="grow"><b>{a}</b><span className="muted small">{b}</span></span><Switch label={a} on={want[k]} set={() => setWant({ ...want, [k]: !want[k] })} /></div>;
-  const ICON: Record<Step, string> = { new: "plus", away: "moon", wait: "history", idle: "monitor", look: "search", drv: "download", app: "download", power: "power", restart: "refresh", done: "check" };
+  const good = code.length >= 6;
   return <div className="up">
-    <div className="up-side"><section className="card up-list"><div className="up-top"><strong>{x.list}</strong>{url && <button className="btn small ghost" onClick={() => setPick(on.length ? [] : list.filter((r) => !r.code && !busy(r)).map((r) => r.id))}>{on.length ? x.nobody : x.all}</button>}</div>
-      {!url ? <p className="muted">{x.off}</p> : <ul>{list.map((r) => { const { step, pct } = where(r, now), moving = busy(r); return <li key={r.id} className={"s-" + step}>
-        {step === "new" ? <span className="up-ic"><Icon name="plus" /></span> : <button className={"up-ic" + (on.includes(r.id) ? " on" : "")} role="checkbox" aria-checked={on.includes(r.id)} aria-label={r.name} disabled={moving} onClick={() => setPick(on.includes(r.id) ? pick.filter((i) => i !== r.id) : [...pick, r.id])}><Icon name={on.includes(r.id) ? "check" : ICON[step]} /></button>}
-        <span className="grow"><b>{r.name}</b><span className="small muted">{text(r)}</span>{moving && <span className="up-bar"><i style={{ transform: `scaleX(${pct / 100})` }} /></span>}</span>
-        {step === "new" ? <button className="btn small primary" onClick={() => link(r.id)}>{x.link}</button> : <><span className="muted small up-v">{r.next && step !== "done" ? put(x.biosV, r.bios, r.next) : put(x.biosOk, r.bios)}</span>{!r.away && <button className="round-btn" title={x.help} aria-label={`${x.help}: ${r.name}`} onClick={() => setHelp(r)}><Icon name="eye" /></button>}</>}</li>; })}</ul>}</section>
+    <div className="up-side"><section className="card up-list"><div className="up-top"><strong>{x.list}</strong>{url && list.some(free) && <button className="btn small ghost" onClick={() => setPick(on.length ? [] : list.filter(free).map((s) => s.id))}>{on.length ? x.nobody : x.all}</button>}</div>
+      {!url ? <p className="muted">{x.off}</p> : !list.length ? <p className="muted">{x.none}</p> : <ul>{list.map((s) => { const step = stepOf(s), is = on.includes(s.id), r = s.report, name = title(s); return <li key={s.id} className={"s-" + step}>
+        {step === "new" ? <span className="up-ic"><Icon name="plus" /></span> : <button className={"up-ic" + (is ? " on" : "")} role="checkbox" aria-checked={is} aria-label={name} disabled={!free(s)} onClick={() => setPick(is ? pick.filter((i) => i !== s.id) : [...pick, s.id])}><Icon name={is ? "check" : ICON[step]} /></button>}
+        <span className="grow"><b>{name}</b><span className="small muted" title={r?.failed.join("\n")}>{s.name && s.name !== name ? s.name + " · " : ""}{text(s, step)}</span>{(step === "drv" || step === "app") && <span className="up-bar"><i style={{ transform: `scaleX(${(r!.at - .5) / Math.max(1, r!.of)})` }} /></span>}{!!r?.apps.length && <span className="up-has" title={put(x.here, r.apps.map(nameOf).join(", "))}>{r.apps.slice(0, 7).map((id) => <Tile key={id} id={id} name={nameOf(id)} cat={READY.find((a) => a.id === id)?.cat ?? "own"} />)}{r.apps.length > 7 && <em>+{r.apps.length - 7}</em>}</span>}</span>
+        {step === "new" ? <button className="btn small primary" onClick={() => link(s.id)}>{x.link}</button> : <>{s.pc.bios && <span className="muted small up-v">{r?.next && step !== "done" ? put(x.biosV, s.pc.bios, r.next) : put(x.biosOk, s.pc.bios)}</span>}
+          {windows && step !== "away" && step !== "wait" && <button className="round-btn" title={x.help} aria-label={`${x.help}: ${name}`} onClick={() => assist(s)}><Icon name="eye" /></button>}
+          <button className="round-btn" title={x.remove} aria-label={`${x.remove}: ${name}`} onClick={() => setGone(s)}><Icon name="close" /></button></>}</li>; })}</ul>}
+      {err && <p className="warn">{err}</p>}</section>
     </div>
     <div className="up-side"><section className="card up-send"><strong>{x.what}</strong>
-      {toggle("drv", x.wDrv, x.wDrvB)}{toggle("bios", x.wBios, x.wBiosB)}{toggle("apps", x.wApps, want.apps ? APPS.join(", ") : x.wAppsB)}
-      <button className="btn primary" disabled={!url || !on.length || !any} onClick={send}><Icon name="share" /> {!on.length ? x.send0 : on.length === 1 ? x.send1 : put(x.send, on.length)}</button></section>
+      {toggle("drivers", x.wDrv, x.wDrvB)}{toggle("bios", x.wBios, x.wBiosB)}
+      <div className="up-opt up-apps"><div className="up-top"><b>{x.wApps}</b><button className={"btn small" + (apps.length ? " ghost" : "")} onClick={() => setChoose(true)}>{!apps.length && <Icon name="plus" />} {apps.length ? x.change : x.pick}</button></div>
+        {apps.length > 0 && <div className="up-chips">{apps.map((id) => <span key={id}><Tile id={id} name={nameOf(id)} cat={READY.find((a) => a.id === id)?.cat ?? "own"} />{nameOf(id)}<button aria-label={put(x.off1, nameOf(id))} onClick={() => setApps(apps.filter((i) => i !== id))}><Icon name="close" /></button></span>)}</div>}</div>
+      <button className="btn primary" disabled={!url || !on.length || !any} onClick={send}><Icon name="share" /> {!on.length ? x.send0 : on.length === 1 ? x.send1 : put(x.send, on.length)}</button>{on.length > 0 && any && <p className="muted small up-sum">{what}</p>}</section>
     <section className="card"><div><strong>{x.join}</strong><p className="muted small">{x.joinB}</p></div>
       {url && <div className="up-url"><Icon name="globe" /><b>{url}</b><button className="btn small" onClick={() => { navigator.clipboard?.writeText(url).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Icon name={copied ? "check" : "copy"} /> {x.copy}</button></div>}</section>
     <section className="card up-fresh"><strong>{x.fresh}</strong>{fresh}</section></div>
-    {help && <Overlay><div className="sheet-back center" onClick={() => setHelp(null)}><div className="dialog" role="dialog" aria-label={x.help} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setHelp(null)}>
-      <h2>{x.help}</h2><p className="muted">{help.name}</p><p>{x.helpB}</p>
-      <div className="dialog-actions"><button className="btn" onClick={() => setHelp(null)}>{x.cancel}</button><button className="btn primary" autoFocus onClick={() => setHelp(null)}>{x.helpGo}</button></div></div></div></Overlay>}
+    {choose && <PickApps mine={mine} got={apps} set={setApps} onClose={() => setChoose(false)} />}
+    {help && <Overlay><div className="sheet-back center" onClick={() => setHelp(null)}><form className="dialog" role="dialog" aria-label={x.help} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setHelp(null)}
+      onSubmit={(e) => { e.preventDefault(); if (!good) return; act(() => api.clientHelp(help.id, code), () => {}); setHelp(null); }}>
+      <h2>{x.help}</h2><p className="muted">{title(help)}</p><p>{x.helpB}</p>
+      <label className="up-code"><span className="small muted">{x.helpCode}</span><input autoFocus value={code} maxLength={12} autoComplete="off" spellCheck={false} onChange={(e) => setCode(e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase())} /></label>
+      <div className="dialog-actions"><button type="button" className="btn" onClick={() => setHelp(null)}>{x.cancel}</button><button className="btn primary" disabled={!good}>{x.helpGo}</button></div></form></div></Overlay>}
+    {gone && <Overlay><div className="sheet-back center" onClick={() => setGone(null)}><div className="dialog" role="dialog" aria-label={x.remove} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setGone(null)}>
+      <h2>{x.remove}</h2><p className="muted">{title(gone)}</p><p>{x.removeB}</p>
+      <div className="dialog-actions"><button className="btn" autoFocus onClick={() => setGone(null)}>{x.cancel}</button><button className="btn danger" onClick={() => forget(gone.id)}>{x.remove}</button></div></div></div></Overlay>}
   </div>;
+}
+
+/** Apps kiezen uit dezelfde lijst als de Deployer: zoeken, op soort, of in één keer je eigen keuze. */
+function PickApps({ mine, got, set, onClose }: { mine: string[]; got: string[]; set: (ids: string[]) => void; onClose: () => void }) {
+  const loc = useT().locale, x = updaterTexts(loc), nl = loc.startsWith("nl"), [cat, setCat] = useState("all"), [q, setQ] = useState(""), n = q.trim().toLowerCase();
+  const own = mine.filter((id) => READY.some((a) => a.id === id)), all = own.length > 0 && own.every((id) => got.includes(id));
+  const hits = READY.filter((a) => n ? `${a.name} ${a.nl} ${a.en} ${a.id}`.toLowerCase().includes(n) : cat === "all" || (cat === "got" ? got.includes(a.id) : a.cat === cat));
+  if (n) hits.sort((a, b) => Number(b.name.toLowerCase().startsWith(n)) - Number(a.name.toLowerCase().startsWith(n)));
+  return <Overlay><div className="sheet-back center" onClick={onClose}><div className="dialog up-pick" role="dialog" aria-label={x.pick} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <div><h2>{x.pick}</h2><p className="muted small">{x.appsB}</p></div>
+    <div className="wa-find"><label className="search"><Icon name="search" /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={put(x.find, READY.length)} /></label>{own.length > 0 && <button className={"btn" + (all ? " primary" : "")} aria-pressed={all} onClick={() => set(all ? got.filter((id) => !own.includes(id)) : [...new Set([...got, ...own])])}><Icon name={all ? "check" : "store"} /> {x.from}</button>}</div>
+    <div className="wa-cats">{[["all", x.all2], ["got", `${x.chosen} (${got.length})`], ...READY_CATS.map((c) => [c.id, catName(loc, c)])].map(([id, l]) => <button key={id} className={"chip-btn" + (!n && cat === id ? " on" : "")} onClick={() => { setCat(id); setQ(""); }}>{l}</button>)}</div>
+    <div className="up-scroll">{hits.length ? <div className="wa-apps">{hits.map((a) => { const on = got.includes(a.id); return <button key={a.id} className={"wa-app" + (on ? " on" : "")} aria-pressed={on} title={a.id} onClick={() => set(on ? got.filter((i) => i !== a.id) : [...got, a.id])}><Tile id={a.id} name={a.name} cat={a.cat} /><span><b>{a.name}</b><small>{nl ? a.nl : a.en}</small></span><em aria-hidden><Icon name={on ? "check" : "plus"} /></em></button>; })}</div> : <p className="muted">{x.noHit}</p>}</div>
+    <div className="dialog-actions"><span className="muted grow">{got.length === 1 ? x.apps1 : put(x.appsN, got.length)}</span><button className="btn primary" onClick={onClose}>{x.close}</button></div></div></div></Overlay>;
 }

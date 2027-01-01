@@ -1,0 +1,56 @@
+name: Flashr Client
+
+# Installs the Flashr Client on a real Windows, connects it with the FlashrNet server, sends an app and removes it. Nothing is released.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: [.github/workflows/client.yml, tools/try_client.py, src-tauri/src/client.rs, src-tauri/src/agent.rs, src-tauri/netboot/client.ps1, src-tauri/src/winget.rs]
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 >/dev/null
+          rustup toolchain install $RUST --profile minimal --target x86_64-pc-windows-gnu; rustup default $RUST
+          npm ci --no-audit --no-fund
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 npx tauri build --target x86_64-pc-windows-gnu --no-bundle
+          mkdir out; cp src-tauri/target/x86_64-pc-windows-gnu/release/flashr-app.exe out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app
+          path: out
+          retention-days: 1
+
+  client:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: app
+          path: app
+      - run: python -u tools/try_client.py app/flashr-app.exe

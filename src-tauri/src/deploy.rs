@@ -426,16 +426,25 @@ foreach($e in 'LOCALAPPDATA','APPDATA','USERPROFILE'){ $r=[Environment]::GetEnvi
 #[derive(Serialize, Default)]
 pub struct Installed { names: Vec<String>, ids: Vec<String> }
 
+/// Namen van programma's die Windows voor iedereen op deze pc kent.
+pub async fn installed_names() -> Vec<String> {
+    #[cfg(not(windows))]
+    { vec![] }
+    #[cfg(windows)]
+    { crate::util::powershell_for(NAMES, 60).await.map(|s| s.lines().map(tidy).filter(|l| !l.is_empty()).collect()).unwrap_or_default() }
+}
+#[cfg(windows)]
+const NAMES: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'
+'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | ForEach-Object { Get-ItemProperty $_ } |
+ Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName } | ForEach-Object { "$($_.DisplayName)".Trim() } | Sort-Object -Unique
+exit 0"#;
+
 #[tauri::command]
 pub async fn deploy_installed() -> Result<Installed, String> {
     #[cfg(not(windows))]
     { Err("ONLY_WINDOWS".into()) }
     #[cfg(windows)]
     {
-        const NAMES: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'
-'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | ForEach-Object { Get-ItemProperty $_ } |
- Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName } | ForEach-Object { "$($_.DisplayName)".Trim() } | Sort-Object -Unique
-exit 0"#;
         // Winget is er niet altijd; dan blijven de namen over
         const IDS: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'
 if (-not (Get-Command winget)) { exit 0 }

@@ -285,6 +285,9 @@ pub fn client_send(ids: Vec<String>, mut job: client::Job) -> Result<(), String>
     for id in ids { to_seat(p, &id, |s| { s.waiting = true; s.job = job.no; }); send(p, serde_json::json!({"cmd":"client-job","id":id,"job":job})); }
     Ok(())
 }
+/// Wat laptops zelf mogen installeren: de kant-en-klare programma's uit de Deployer.
+#[tauri::command]
+pub fn client_offer(apps: Vec<client::App>) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-offer","apps":apps})); } }
 #[tauri::command]
 pub fn client_help(id: String, code: String) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-help","id":id,"code":code})); } }
 #[tauri::command(async)]
@@ -351,7 +354,8 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     let macs: Vec<String> = opts.macs.iter().map(|m| m.trim().to_lowercase().replace('-', ":")).filter(|m| m.len() == 17).collect();
     let lan = builder::cache_dir(&app)?.join("network-drivers");
     let paired = clients_load(&app);
-    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan, "clients": paired, "client_exe": client_exe(),
+    let offer: Vec<client::App> = crate::deploy::deploy_load(app.clone()).unwrap_or_default().list.into_iter().filter(|p| p.kind == "winget" && !p.off).map(|p| client::App { id: p.id, name: p.name }).collect();
+    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan, "clients": paired, "client_exe": client_exe(), "offer": offer,
         "opts": menu_json(&list.iter().map(|x| x.0.key.clone()).collect::<Vec<_>>(), &opts.menu) });
     let tmpdir = builder::cache_dir(&app)?.join("netboot");
     let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {

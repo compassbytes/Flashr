@@ -206,7 +206,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
 
   return <div className="page nb-page fn-page">
     <Header title="FlashrNet" sub={n.sub}>
-      <div className="seg fn-tabs">{([["over", x.over, "gauge"], ["pcs", x.pcs, "monitor"], ["menu", x.menu, "store"], ...(api.isDemo ? [["upd", updaterTexts(t.locale).tab, "refresh"]] : []), ["ctl", x.admin, "gear"]] as string[][]).map(([k, l, ic]) =>
+      <div className="seg fn-tabs">{([["over", x.over, "gauge"], ["pcs", x.pcs, "monitor"], ["menu", x.menu, "store"], ["upd", updaterTexts(t.locale).tab, "refresh"], ["ctl", x.admin, "gear"]] as string[][]).map(([k, l, ic]) =>
         <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><Icon name={ic} /> {l}{k === "pcs" && waiting.length > 0 && <i className="fn-badge">{waiting.length}</i>}</button>)}</div>
     </Header>
     {(err || st?.error) && <p className="warn">{err ?? st?.error}</p>}
@@ -274,7 +274,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
       </div>
     </>}
 
-    {tab === "upd" && <Updater url={st?.running ? `http://${addr}:${pr.port}/client` : ""} fresh={<Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>} />}
+    {tab === "upd" && <Updater windows={platform === "windows"} seats={st?.seats ?? []} url={st?.running ? `http://${addr}:${pr.port}/client` : ""} fresh={<Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>} />}
 
     {tab === "ctl" && <div className="fn-admin">
       <nav>{SECS.map(([k, l, ic]) => <button key={k} className={sec === k ? "on" : ""} onClick={() => setSec(k)}><Icon name={ic} /> {l}</button>)}</nav>

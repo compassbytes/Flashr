@@ -674,7 +674,7 @@ export interface NbOffer { key: string; name: string; folder: string; present: b
 export interface NbItem { key: string; name: string; folder: string; status: string; pct: number; temp: boolean; size: number }
 /** `id` = MAC-adres (of IP als dat onbekend is), `total` = zoveel laadt hij ongeveer (0 = onbekend). */
 export interface NbClient { id: string; ip: string; mac: string; bios: boolean; key: string; name: string; state: "menu" | "get" | "load" | "done" | "stuck"; bytes: number; total: number; file: string; ago: number }
-export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: NbLog[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; dhcp?: string; fwBlocked?: string; /** Merk, model en serienummer per pc, zolang de server aanstaat. */ hw: Record<string, NbHw> }
+export interface NbState { running: boolean; starting: boolean; ip: string; port: number; error: string | null; items: NbItem[]; clients: NbClient[]; log: NbLog[]; requests: number; notes: NbNote[]; pending: { id: string; ip: string }[]; onceDone: string[]; since: number; stopAt: number; seats?: Seat[]; dhcp?: string; fwBlocked?: string; /** Merk, model en serienummer per pc, zolang de server aanstaat. */ hw: Record<string, NbHw> }
 export interface NbHw { maker: string; model: string; serial: string; /** Heeft de pc zijn hash voor Autopilot al gestuurd? */ hash: boolean }
 export interface NbLog { at: number; msg: string }
 export interface NbNote { kind: "boot" | "dl" | "stuck" | "new"; id: string; ip: string; name: string; at: number }
@@ -862,3 +862,24 @@ const DEMO_UPD: PcUpdate[] = [["Intel Wi-Fi 6E AX211", "23.60.1", "23.120.0"], [
 export async function pcInfo(linux = false): Promise<PcInfo> { if (isDemo) return linux ? { ...DEMO_PC, system: "Ubuntu 24.04 LTS", locked: false } : DEMO_PC; return invoke("pc_info"); }
 export async function pcUpdates(linux = false): Promise<PcUpdate[]> { if (isDemo) { await wait(1300); return DEMO_UPD.filter((u) => !linux || u.bios); } return invoke("pc_updates"); }
 export async function pcInstall(id: string): Promise<{ restart: boolean }> { if (isDemo) { await wait(1100); return { restart: id === "3" }; } return invoke("pc_install", { id }); }
+
+// ---------- Flashr-Client ----------
+export type App = { id: string; name: string };
+/** idle, look, drv, app, bios, power, restart of done */
+export type ClientReport = { pc: PcInfo; step: string; at: number; of: number; name: string; next: string; failed: string[]; job: number; checked: number; /** Wat er via Flashr op staat (namen uit de lijst van Microsoft). */ apps: string[] };
+/** Een laptop zoals FlashrNet hem ziet. `code` is leeg als hij gekoppeld is. */
+export type Seat = { id: string; name: string; ip: string; code: string; pc: PcInfo; report: ClientReport | null; ago: number | null; waiting: boolean };
+export type ClientView = { server: string; host: string; paired: boolean; online: boolean; code: string; help: string; report: ClientReport; apps: App[]; offer: App[] };
+export const clientAccept = (id: string): Promise<void> => invoke("client_accept", { id });
+export const clientSend = (ids: string[], job: { drivers: boolean; bios: boolean; apps: App[] }): Promise<void> => invoke("client_send", { ids, job });
+export const clientHelp = (id: string, code: string): Promise<void> => invoke("client_help", { id, code });
+export const clientForget = (id: string): Promise<void> => invoke("client_forget", { id });
+export const clientOffer = (apps: App[]): Promise<void> => invoke("client_offer", { apps });
+export const quickAssist = async (): Promise<void> => { if (!isDemo) await invoke("quick_assist"); };
+/** In de Client zelf: de stand, en wat de gebruiker vraagt. */
+export const clientDo = (what: "state" | "check" | "helped"): Promise<ClientView> => invoke(`client_${what}`);
+export const clientApp = (id: string): Promise<ClientView> => invoke("client_app", { id });
+export const clientServer = (addr: string): Promise<ClientView> => invoke("client_server", { addr });
+export const clientRestart = (): Promise<void> => invoke("client_restart");
+/** Kant-en-klare programma's uit Flashr Deployer: alleen die kunnen naar een laptop. */
+export async function readyApps(): Promise<App[]> { return (await deployLoad()).list.filter((p) => p.kind === "winget" && !p.off).map((p) => ({ id: p.id, name: p.name })); }
