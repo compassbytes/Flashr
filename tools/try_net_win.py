@@ -49,8 +49,8 @@ while not done and time.time() - begin < (900 if LAN == 'ask' else 2700):
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
     if t != old: print(f'{time.time() - begin:.0f} s: {t[-400:]}', flush=True); old = t
     if LAN == 'ask':
-        # The next page: until Setup lists the editions. That is past the language and the key, and nothing is on the disk yet
-        if re.search('Select (the operating system|image)|Windows 1[01] (Home|Pro)', t): ok = True; break
+        # The next page: until Setup lists the editions, or shows the license when it has only one. That is past the language and the key, and nothing is on the disk yet
+        if re.search('Select (the operating system|image)|Windows 1[01] (Home|Pro)|MICROSOFT SOFTWARE LICENSE', t): ok = True; break
         if re.search('agree everything|Select setup option', t): s.sendall(b'sendkey spc\n'); time.sleep(1)
         if re.search('language|keyboard|Install now|agree everything|Select setup|product key', t): s.sendall(b'sendkey alt-n\n'); time.sleep(1); s.sendall(b'sendkey ret\n')
     if re.search('License Terms. Make sure', t): break
