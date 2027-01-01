@@ -1,7 +1,7 @@
 //! Pagina "FlashrNet": deze pc als netwerkserver. Start het hulpproces (netd) met beheerrechten,
 //! houdt de stand bij voor het paneel en downloadt op aanvraag ontbrekende ISO's.
 //! Offline modus aan: download blijft in de offline map. Uit: tijdelijke map, weg zodra geen pc hem meer gebruikt.
-use crate::{builder, catalog};
+use crate::{builder, catalog, client};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -73,9 +73,15 @@ pub struct NbState {
     pub stop_at: u64,
     /// Zonder router: "link" (geen kabel), "wait" (zoekt router), "on" (deelt adressen uit), "foreign" (er is een router). Anders leeg.
     pub dhcp: String,
+    /// Laptops met de Flashr-Client.
+    pub seats: Vec<Seat>,
     /// Profiel (Public, Private, Domain) waarop beleid de firewallregel van Flashr negeert. Anders leeg.
     pub fw_blocked: String,
 }
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Seat { #[serde(flatten)] pub seen: client::Seen, /** Seconden sinds het laatste teken; leeg = nog niet gezien. */ pub ago: Option<u64>, /** Opdracht die nog niet aangenomen is. */ pub waiting: bool, #[serde(skip)] at: Option<std::time::Instant>, #[serde(skip)] job: u64 }
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -250,6 +256,45 @@ fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
         "look": m.look, "once": numbers(&m.once), "approve": m.approve, "known": m.known, "blocked": m.blocked, "locks": locks, "limit": m.limit, "internet": m.internet, "updates": m.updates })
 }
 
+// ---------- Laptops met de Flashr-Client ----------
+
+/// Hier staan ook de sleutels; alleen deze gebruiker mag erbij.
+fn clients_path(app: &AppHandle) -> Option<PathBuf> { builder::data_dir(app).ok().map(|d| d.join("flashrnet-clients.json")) }
+fn clients_load(app: &AppHandle) -> Vec<client::Paired> { clients_path(app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+fn clients_save(app: &AppHandle, v: &[client::Paired]) -> Result<(), String> {
+    let p = clients_path(app).ok_or("No folder for settings")?; let new = p.with_extension("new");
+    let mut o = std::fs::OpenOptions::new(); o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+    o.open(&new).and_then(|mut f| f.write_all(&serde_json::to_vec_pretty(v)?)).and_then(|_| std::fs::rename(&new, &p)).map_err(|e| e.to_string())
+}
+/// Het programma dat een laptop krijgt: deze Flashr zelf. Op Linux is dat er niet, dan komt de losse Windows-versie van GitHub.
+fn client_exe() -> Option<PathBuf> { if cfg!(windows) { std::env::current_exe().ok() } else { None } }
+
+fn to_seat(p: &mut Panel, id: &str, f: impl FnOnce(&mut Seat)) { if let Some(s) = p.st.seats.iter_mut().find(|s| s.seen.id == id) { f(s); } }
+
+#[tauri::command]
+pub fn client_accept(id: String) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-ok","id":id})); } }
+
+/// Opdracht voor één of meer laptops. Staat er een uit, dan begint hij zodra hij weer aan is.
+#[tauri::command]
+pub fn client_send(ids: Vec<String>, mut job: client::Job) -> Result<(), String> {
+    if let Some(a) = job.apps.iter().find(|a| !client::good_app(&a.id)) { return Err(format!("{} cannot be sent", a.name)); }
+    job.no = now_ms();
+    let mut g = P.lock().unwrap(); let Some(p) = g.as_mut().filter(|p| p.st.running) else { return Err("The server is not running.".into()) };
+    for id in ids { to_seat(p, &id, |s| { s.waiting = true; s.job = job.no; }); send(p, serde_json::json!({"cmd":"client-job","id":id,"job":job})); }
+    Ok(())
+}
+#[tauri::command]
+pub fn client_help(id: String, code: String) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-help","id":id,"code":code})); } }
+#[tauri::command(async)]
+pub fn client_forget(app: AppHandle, id: String) -> Result<(), String> {
+    let mut v = clients_load(&app); v.retain(|c| c.id != id); clients_save(&app, &v)?;
+    if let Some(p) = P.lock().unwrap().as_mut() { p.st.seats.retain(|s| s.seen.id != id); send(p, serde_json::json!({"cmd":"client-gone","id":id})); }
+    Ok(())
+}
+fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
+
 /// Beheeropties bijwerken terwijl de server draait.
 #[tauri::command]
 pub fn nb_menu(menu: MenuOpts) {
@@ -305,11 +350,13 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     let default = opts.default_key.as_ref().and_then(|k| list.iter().position(|o| &o.0.key == k));
     let macs: Vec<String> = opts.macs.iter().map(|m| m.trim().to_lowercase().replace('-', ":")).filter(|m| m.len() == 17).collect();
     let lan = builder::cache_dir(&app)?.join("network-drivers");
-    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan,
+    let paired = clients_load(&app);
+    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan, "clients": paired, "client_exe": client_exe(),
         "opts": menu_json(&list.iter().map(|x| x.0.key.clone()).collect::<Vec<_>>(), &opts.menu) });
     let tmpdir = builder::cache_dir(&app)?.join("netboot");
     let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {
-        key: o.key.clone(), name: o.name.clone(), folder: o.folder.clone(), status: if o.present { "checking".into() } else { "missing".into() }, pct: 0.0, temp: false, size: o.size }).collect(), ..Default::default() };
+        key: o.key.clone(), name: o.name.clone(), folder: o.folder.clone(), status: if o.present { "checking".into() } else { "missing".into() }, pct: 0.0, temp: false, size: o.size }).collect(),
+        seats: paired.into_iter().map(|c| Seat { seen: client::Seen { id: c.id, name: c.name, pc: c.pc, ..Default::default() }, ..Default::default() }).collect(), ..Default::default() };
     let cat_items: Vec<Src> = list.iter().map(|x| x.2.clone()).collect();
     *P.lock().unwrap() = Some(Panel { stdin: None, st, keys: list.iter().map(|x| x.0.key.clone()).collect(), temps: vec![None; list.len()], seen: Default::default(), offline: opts.offline, live: Default::default(), bios: Default::default() });
     *NOTIFY.lock().unwrap() = opts.notify;
@@ -370,6 +417,17 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
             if v["on"].as_bool() == Some(true) { let ip = v["ip"].as_str().unwrap_or("").to_string(); note(app, p, "new", &id, &ip, ""); p.st.pending.push(Pending { id, ip }); }
         }
         "once" => { let id = v["id"].as_str().unwrap_or("").to_string(); if !p.st.once_done.contains(&id) { p.st.once_done.push(id); } }
+        "seat" => if let Ok(x) = serde_json::from_value::<client::Seen>(v["seat"].clone()) {
+            if !p.st.seats.iter().any(|s| s.seen.id == x.id) { if !x.code.is_empty() { note(app, p, "new", &x.id, &x.ip, &x.name); } p.st.seats.push(Seat::default()); p.st.seats.last_mut().unwrap().seen.id = x.id.clone(); }
+            let id = x.id.clone();
+            // Gekoppeld is gekoppeld: het laatste bericht van voor het koppelen kan nog onderweg zijn
+            to_seat(p, &id, |s| { s.waiting &= x.report.as_ref().is_none_or(|r| r.job < s.job); s.at = Some(std::time::Instant::now()); s.seen = x; });
+        },
+        "paired" => if let Ok(x) = serde_json::from_value::<client::Paired>(v["client"].clone()) {
+            to_seat(p, &x.id, |s| s.seen.code.clear());
+            let mut all = clients_load(app); all.retain(|c| c.id != x.id); all.push(x);
+            if let Err(e) = clients_save(app, &all) { push_log(p, format!("The connection with this laptop could not be saved: {e}")); }
+        },
         "item" => if let Some(i) = p.st.items.get_mut(n) { i.status = v["kind"].as_str().unwrap_or("ready").into(); },
         "boot" => {
             let (id, ip) = (v["id"].as_str().unwrap_or("").to_string(), v["ip"].as_str().unwrap_or("").to_string());
@@ -545,6 +603,9 @@ pub fn nb_state() -> NbState {
     let Some(p) = g.as_ref() else { return NbState::default() };
     let mut st = p.st.clone();
     for c in st.clients.iter_mut() { c.ago = p.seen.get(&c.id).map(|t| t.elapsed().as_secs()).unwrap_or(0); }
+    for c in st.seats.iter_mut() { c.ago = c.at.map(|t| t.elapsed().as_secs()); }
+    // Vroeg om een koppeling en ging weg
+    st.seats.retain(|s| s.seen.code.is_empty() || s.ago.is_some_and(|a| a < 60));
     let _ = &p.keys;
     st
 }

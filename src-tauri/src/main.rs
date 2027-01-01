@@ -10,8 +10,25 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--stick") {
         std::process::exit(flashr_app_lib::stick_main());
     }
+    // De Flashr-Client op een laptop: dit programma in het klein, zie agent.rs
+    let client = match std::env::args().nth(1).as_deref() {
+        Some("--client-agent") => std::process::exit(flashr_app_lib::client_agent()),
+        #[cfg(windows)]
+        Some("--client-watch") => std::process::exit(flashr_app_lib::client_watch()),
+        #[cfg(windows)]
+        Some("--client-remove") => std::process::exit(flashr_app_lib::client_remove()),
+        Some("--client") => true,
+        _ => false,
+    };
     #[cfg(windows)]
-    webview2::ensure();
+    {
+        webview2::ensure();
+        if !client && flashr_app_lib::client_is_setup() {
+            if let Err(e) = flashr_app_lib::client_install() { webview2::msg(&format!("The Flashr Client could not be installed.\n\n{e}"), 0x10); std::process::exit(1); }
+            return flashr_app_lib::run_client();
+        }
+    }
+    if client { return flashr_app_lib::run_client(); }
     flashr_app_lib::run()
 }
 
@@ -29,7 +46,7 @@ mod webview2 {
     unsafe extern "system" {
         fn MessageBoxW(h: isize, text: *const u16, cap: *const u16, t: u32) -> i32;
     }
-    fn msg(text: &str, icon: u32) {
+    pub fn msg(text: &str, icon: u32) {
         let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
         unsafe { MessageBoxW(0, w(text).as_ptr(), w("Flashr").as_ptr(), icon) };
     }

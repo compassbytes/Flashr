@@ -33,9 +33,34 @@ mod secure;
 mod securetheme;
 mod netpanel;
 mod pc;
+mod client;
+mod agent;
 
 pub fn netserver_main() -> i32 { netd::main() }
 pub fn stick_main() -> i32 { stick::main() }
+pub fn client_agent() -> i32 { agent::agent() }
+#[cfg(windows)]
+pub use agent::{install as client_install, is_setup as client_is_setup, remove as client_remove, watch as client_watch};
+
+/// Het venster van de Flashr-Client: dezelfde app, kleiner.
+pub fn run_client() {
+    // Al open: dan niet nog een keer
+    #[cfg(windows)]
+    let Some(_first) = agent::first() else { return };
+    let mut context = tauri::generate_context!();
+    let c = context.config_mut();
+    // Eigen map voor het venster, los van een gewone Flashr op dezelfde pc
+    c.identifier = "com.compassbytes.flashr.client".into();
+    c.app.windows.retain(|w| w.label == "main");
+    for w in c.app.windows.iter_mut() {
+        w.title = "Flashr Client".into(); w.url = tauri::WebviewUrl::App("index.html#client".into());
+        (w.width, w.height, w.min_width, w.min_height) = (888.0, 588.0, Some(700.0), Some(480.0)); w.maximizable = false; w.visible = true;
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![agent::client_state, agent::client_check, agent::client_helped, agent::client_server, agent::client_restart])
+        .run(context).expect("The Flashr Client could not start");
+}
 
 #[tauri::command(async)]
 fn get_catalog() -> catalog::Catalog {
@@ -394,7 +419,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![stickset::set_read, stickset::set_save, stickset::set_started, size_window, zoom_window, files::fs_places, files::fs_list, files::fs_info, files::fs_image, files::fs_text, files::fs_open, files::backup_state, files::backup_setup, files::backup_mkdir, files::backup_rename, files::backup_move, files::backup_delete, files::backup_run, files::backup_restore, files::backup_lock_key, files::backup_lock_run, files::backup_lock_password, files::backup_lock_save, files::backup_unlock, files::backup_shut,
-            check_updates, smart_app_control, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::nb_intune, netpanel::nb_set_notify, netpanel::nb_clean, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, deploy::deploy_load, deploy::deploy_save, deploy::deploy_look, deploy::deploy_add, deploy::deploy_try, deploy::deploy_installed, deploy::deploy_status, deploy::deploy_put, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, own_sizes, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
+            check_updates, smart_app_control, auto_update, set_auto_update, netpanel::nb_interfaces, netpanel::nb_items, netpanel::nb_start, netpanel::nb_stop, netpanel::nb_state, netpanel::client_accept, netpanel::client_send, netpanel::client_help, netpanel::client_forget, netpanel::nb_intune, netpanel::nb_set_notify, netpanel::nb_clean, netpanel::nb_menu, netpanel::nb_stop_after, netpanel::nb_health, netpanel::nb_stats, netpanel::nb_stats_clear, netpanel::nb_stats_export, netserver_status, netserver_set, netserver_toggle, cancel_downloads, prefetch, prefetch_clean, persist_list, persist_set, deploy::deploy_load, deploy::deploy_save, deploy::deploy_look, deploy::deploy_add, deploy::deploy_try, deploy::deploy_installed, deploy::deploy_status, deploy::deploy_put, splash_done, save_report, hash_file, inspect_image, capacity_test, startup_check, pending_update, install_update, install_qemu, win_languages, win_download, own_files, own_sizes, library_fetch, library_add, portable::is_portable, library_location, set_library_location, test_boot, smart_info, wipe_disk, library_list, library_remove, set_password, has_password, check_password, eject_disk, disk_contents, stick_junk, stick_clean, pc_usage, pc_clean, outdated_items, remove_old, verify_files, speed_test,
             cancel_check, stick_status, update_stick, get_catalog, list_disks, platform, start_build, pc::pc_info, pc::pc_updates, pc::pc_install, installed_items, remove_item, remove_own])
         .build(tauri::generate_context!())
         .expect("Flashr could not start")

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// PowerShell dat ook naar een nieuwe Windows meegaat (updates.ps1).
 pub const COMMON: &str = include_str!("../netboot/winupdate.ps1");
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Pc {
     pub maker: String, pub model: String, pub system: String, pub bios: String, pub bios_date: String,
@@ -15,7 +15,7 @@ pub struct Pc {
     /// BitLocker staat aan en pauzeert vanzelf voor een BIOS-update.
     pub locked: bool,
 }
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct Update { pub id: String, pub name: String, pub title: String, pub version: String, pub now: String, pub bios: bool }
 

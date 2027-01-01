@@ -1,0 +1,370 @@
+//! De Flashr-Client op de laptop zelf. Eén programma met drie taken:
+//! - `--client-agent`: draait altijd als systeem, praat met FlashrNet en installeert. Alleen uit officiële bronnen.
+//! - `--client-watch`: draait bij de gebruiker en opent het venster als er iets te vragen is.
+//! - `--client`: het venster. Dat heeft geen beheerrechten nodig; het vraagt alles aan de agent, op deze pc zelf.
+use crate::client::*;
+use crate::pc::{self, Pc};
+use serde::{Deserialize, Serialize};
+use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+/// Alleen op deze pc bereikbaar.
+const PORT: u16 = 47811;
+/// Houdt bij dat het venster al open is.
+#[cfg(windows)]
+const WINDOW: u16 = 47812;
+
+/// Wat op de laptop bewaard blijft. De map is alleen voor beheerders leesbaar: hier staat de sleutel.
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
+struct Saved {
+    id: String, server: String, host: String, key: String, paired: bool, n: u64,
+    /// Laatste opdracht die aangenomen is, en wat daarvan nog moet (na een herstart gaat hij verder).
+    job: u64, todo: Option<Job>,
+    /// Er staat een BIOS of driver klaar tot de herstart; het moment waarop deze pc toen gestart was.
+    restart: Option<u64>, next: String, checked: u64,
+}
+
+/// Stand voor het venster.
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct View { pub server: String, pub host: String, pub paired: bool, /** Praat de server nu met deze laptop? */ pub online: bool, pub code: String, pub help: String, pub report: Report, pub apps: Vec<App> }
+
+struct State { saved: Saved, online: bool, code: String, help: String, report: Report, apps: Vec<App>, busy: bool }
+type Shared = Arc<Mutex<State>>;
+
+fn dir() -> PathBuf {
+    if let (false, Some(d)) = (cfg!(windows), std::env::var_os("FLASHR_CLIENT_DIR")) { return d.into(); }
+    if cfg!(windows) { PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into())).join("Flashr Client") } else { "/var/lib/flashr-client".into() }
+}
+fn load() -> Saved { std::fs::read(dir().join("client.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+fn save(s: &Saved) {
+    let d = dir(); let _ = std::fs::create_dir_all(&d); let new = d.join("client.new");
+    if std::fs::write(&new, serde_json::to_vec(s).unwrap_or_default()).is_ok() { let _ = std::fs::rename(new, d.join("client.json")); }
+}
+fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+/// Wanneer deze pc gestart is.
+fn started() -> u64 {
+    #[cfg(windows)]
+    let up = { #[link(name = "kernel32")] unsafe extern "system" { fn GetTickCount64() -> u64; } unsafe { GetTickCount64() / 1000 } };
+    #[cfg(not(windows))]
+    let up = std::fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split('.').next()?.parse().ok()).unwrap_or(0);
+    now().saturating_sub(up)
+}
+/// De klok kan een beetje verschuiven; meer verschil is een herstart.
+fn same_start(a: u64, b: u64) -> bool { a.abs_diff(b) < 90 }
+fn name() -> String { std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Laptop".into()) }
+
+pub fn agent() -> i32 {
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return 1 };
+    rt.block_on(async {
+        let mut saved = load();
+        if saved.id.len() != 32 { saved.id = hex::encode(random::<16>()); }
+        let restarted = saved.restart.is_some_and(|b| !same_start(b, started()));
+        if restarted { saved.restart = None; saved.next.clear(); }
+        save(&saved);
+        let step = if saved.restart.is_some() { "restart" } else if restarted { "done" } else { "idle" };
+        let report = Report { step: step.into(), next: saved.next.clone(), job: saved.job, checked: saved.checked, ..Default::default() };
+        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, apps: vec![], busy: false }));
+        let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await else { return 1 };
+        tokio::join!(listen(l, s.clone()), talk(s.clone()), look_at_pc(s.clone()), async { if let Some(j) = { let g = s.lock().unwrap(); g.saved.todo.clone() } { work(s.clone(), j).await; } });
+        0
+    })
+}
+
+// ---------- Het venster vraagt ----------
+
+/// Eén regel per vraag. Geen http: zo kan een website in de browser hier niets vragen.
+async fn listen(l: tokio::net::TcpListener, s: Shared) {
+    loop {
+        let Ok((c, _)) = l.accept().await else { tokio::time::sleep(Duration::from_millis(200)).await; continue };
+        let s = s.clone();
+        tokio::spawn(async move { let _ = tokio::time::timeout(Duration::from_secs(5), answer(c, s)).await; });
+    }
+}
+async fn answer(c: tokio::net::TcpStream, s: Shared) -> std::io::Result<()> {
+    let (r, mut w) = c.into_split(); let mut line = String::new();
+    BufReader::new(r.take(200)).read_line(&mut line).await?;
+    let mut p = line.trim().split(' ');
+    if p.next() != Some("FLASHR") { return Ok(()); }
+    match (p.next().unwrap_or(""), p.next().unwrap_or("")) {
+        ("check", _) => { let go = !s.lock().unwrap().busy; if go { tokio::spawn(work(s.clone(), Job { drivers: true, bios: true, ..Default::default() })); } }
+        ("helped", _) => s.lock().unwrap().help.clear(),
+        // Ander adres: alleen zolang hij nog niet gekoppeld is
+        ("server", a) => if let Ok(a) = a.parse::<std::net::SocketAddrV4>() { let mut g = s.lock().unwrap(); if !g.saved.paired { g.saved.server = a.to_string(); g.saved.key.clear(); g.code.clear(); save(&g.saved); } },
+        _ => {}
+    }
+    let v = { let g = s.lock().unwrap(); View { server: g.saved.server.clone(), host: g.saved.host.clone(), paired: g.saved.paired, online: g.online, code: g.code.clone(), help: g.help.clone(), report: g.report.clone(), apps: g.apps.clone() } };
+    w.write_all(&serde_json::to_vec(&v).unwrap_or_default()).await
+}
+/// Vraag aan de agent op deze pc.
+async fn ask(q: &str) -> Result<View, String> {
+    let go = async {
+        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", PORT)).await.map_err(|_| "NO_AGENT".to_string())?;
+        c.write_all(format!("FLASHR {q}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+        let mut b = vec![]; c.take(1 << 20).read_to_end(&mut b).await.map_err(|e| e.to_string())?;
+        serde_json::from_slice(&b).map_err(|_| "NO_AGENT".to_string())
+    };
+    tokio::time::timeout(Duration::from_secs(6), go).await.map_err(|_| "NO_AGENT".to_string())?
+}
+#[tauri::command]
+pub async fn client_state() -> Result<View, String> { ask("state").await }
+#[tauri::command]
+pub async fn client_check() -> Result<View, String> { ask("check").await }
+#[tauri::command]
+pub async fn client_helped() -> Result<View, String> { ask("helped").await }
+#[tauri::command]
+pub async fn client_server(addr: String) -> Result<View, String> {
+    let a = addr.trim().trim_start_matches("http://").split('/').next().unwrap_or("").to_string();
+    let a = if a.contains(':') { a } else { format!("{a}:8080") };
+    a.parse::<std::net::SocketAddrV4>().map_err(|_| "BAD_ADDRESS".to_string())?; ask(&format!("server {a}")).await
+}
+#[tauri::command]
+pub fn client_restart() -> Result<(), String> {
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; std::process::Command::new("shutdown").args(["/r", "/t", "0"]).creation_flags(crate::util::CREATE_NO_WINDOW).spawn().map(|_| ()).map_err(|e| e.to_string()) }
+    #[cfg(not(windows))]
+    { Err("ONLY_WINDOWS".into()) }
+}
+
+// ---------- Praten met FlashrNet ----------
+
+async fn post<T: serde::de::DeserializeOwned>(http: &reqwest::Client, server: &str, what: &str, v: &impl Serialize) -> Result<T, Option<u16>> {
+    let r = http.post(format!("http://{server}/client/{what}")).body(serde_json::to_vec(v).unwrap_or_default()).send().await.map_err(|_| None)?;
+    if !r.status().is_success() { return Err(Some(r.status().as_u16())); }
+    if r.content_length().is_some_and(|n| n > MAX as u64) { return Err(Some(0)); }
+    r.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or(Some(0))
+}
+
+async fn talk(s: Shared) {
+    // Het adres is altijd in het eigen netwerk: nooit via een proxy
+    let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default();
+    let mut by_name = false;
+    loop {
+        let (sv, server) = { let g = s.lock().unwrap(); (g.saved.clone(), g.saved.server.clone()) };
+        let wait = if server.is_empty() { 2 }
+            else if sv.key.is_empty() { join(&http, &s, &sv).await; 2 }
+            else {
+                // De Flashr-pc kan een nieuw adres hebben gekregen: dan op naam
+                let port = server.rsplit(':').next().unwrap_or("8080");
+                let to = if by_name && !sv.host.is_empty() { format!("{}:{port}", sv.host) } else { server.clone() };
+                let ok = poll(&http, &s, &to).await;
+                if !ok { by_name = !by_name; }
+                let g = s.lock().unwrap(); if !g.saved.paired || g.busy { 2 } else { 10 }
+            };
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+    }
+}
+
+/// Om een koppeling vragen: daarna staat op beide schermen dezelfde code.
+async fn join(http: &reqwest::Client, s: &Shared, sv: &Saved) {
+    let pc = s.lock().unwrap().report.pc.clone();
+    let half = Half::new(); let key = hex::encode(&half.public);
+    let Ok(w) = post::<Welcome>(http, &sv.server, "hello", &Hello { id: sv.id.clone(), name: name(), commit: half.commit(), pc }).await else { s.lock().unwrap().online = false; return };
+    let Some((shared, code)) = hex::decode(&w.key).ok().and_then(|k| half.join(&k, true)) else { return };
+    if post::<serde_json::Value>(http, &sv.server, "show", &Show { id: sv.id.clone(), key }).await.is_err() { return; }
+    let mut g = s.lock().unwrap();
+    if g.saved.server != sv.server { return; }
+    g.saved.key = shared; g.saved.host = w.host; g.code = code; g.online = true;
+}
+
+async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
+    let (id, key, paired, m) = {
+        let mut g = s.lock().unwrap();
+        g.saved.n = (g.saved.n + 1).max(now() * 1000);
+        let r = Report { job: g.saved.job, ..g.report.clone() };
+        (g.saved.id.clone(), g.saved.key.clone(), g.saved.paired, sign(&g.saved.key, "c", &g.saved.id, g.saved.n, &r))
+    };
+    let r = post::<Signed>(http, to, "poll", &m).await;
+    let mut g = s.lock().unwrap();
+    if g.saved.key != key { return true; }
+    let a = match r {
+        Ok(a) => a,
+        // Kent hij ons niet meer (server herstart voor het koppelen), dan opnieuw vragen
+        Err(Some(403)) if !paired => { g.saved.key.clear(); g.code.clear(); return true; }
+        // Nog niet goedgekeurd
+        Err(Some(0)) if !paired => { g.online = true; return true; }
+        Err(_) => { g.online = false; return false; }
+    };
+    if a.n != m.n { return !paired; }
+    let Some(a) = open::<Answer>(&key, "s", &id, &a) else { g.online = false; return false };
+    g.online = true;
+    let mut keep = !paired;
+    if !paired { g.saved.paired = true; g.code.clear(); }
+    if !a.host.is_empty() && a.host != g.saved.host { g.saved.host = a.host; keep = true; }
+    if !a.help.is_empty() { g.help = a.help; }
+    if let Some(j) = a.job.filter(|j| j.no > g.saved.job && !g.busy) {
+        g.saved.job = j.no; g.saved.todo = Some(j.clone()); keep = true;
+        tokio::spawn(work(s.clone(), j));
+    }
+    if keep { save(&g.saved); }
+    true
+}
+
+async fn look_at_pc(s: Shared) {
+    loop {
+        if let Ok(pc) = pc::pc_info().await { s.lock().unwrap().report.pc = pc; }
+        tokio::time::sleep(Duration::from_secs(300)).await;
+    }
+}
+
+// ---------- Installeren ----------
+
+fn strong(p: &Pc) -> bool { p.plugged && p.battery.is_none_or(|b| b >= 30) }
+
+/// Eerst drivers, dan programma's, de BIOS als laatste. Start de pc nooit zelf opnieuw.
+async fn work(s: Shared, job: Job) {
+    { let mut g = s.lock().unwrap(); if g.busy { return; } g.busy = true; g.report.failed.clear(); g.apps = job.apps.clone(); }
+    let set = |step: &str, at: usize, of: usize, name: &str| { let mut g = s.lock().unwrap(); let r = &mut g.report; r.step = step.into(); r.at = at; r.of = of; r.name = name.into(); };
+    let fail = |m: String| s.lock().unwrap().report.failed.push(m);
+    let mut restart = false;
+    if job.drivers || job.bios {
+        set("look", 0, 0, "");
+        match pc::pc_updates().await {
+            Err(e) => fail(format!("Windows Update: {e}")),
+            Ok(all) => {
+                { let mut g = s.lock().unwrap(); g.saved.checked = now(); g.report.checked = g.saved.checked; }
+                let (bios, drv): (Vec<_>, Vec<_>) = all.into_iter().partition(|u| u.bios);
+                if job.drivers { for (i, u) in drv.iter().enumerate() {
+                    set("drv", i + 1, drv.len(), &u.name);
+                    match pc::pc_install(u.id.clone()).await { Ok(d) => restart |= d.restart, Err(e) => fail(format!("{}: {e}", u.name)) }
+                } }
+                apps(&job, &set, &fail, &mut restart).await;
+                // Staat er al een BIOS klaar, dan niet nog eens
+                let ready = { let g = s.lock().unwrap(); g.saved.restart.is_some() && !g.saved.next.is_empty() };
+                if job.bios && !ready { for (i, u) in bios.iter().enumerate() {
+                    s.lock().unwrap().report.next = u.version.clone();
+                    loop {
+                        if let Ok(p) = pc::pc_info().await { let ok = strong(&p); s.lock().unwrap().report.pc = p; if ok { break; } }
+                        set("power", i + 1, bios.len(), &u.name);
+                        tokio::time::sleep(Duration::from_secs(20)).await;
+                    }
+                    set("bios", i + 1, bios.len(), &u.name);
+                    match pc::pc_install(u.id.clone()).await {
+                        Ok(_) => { restart = true; s.lock().unwrap().saved.next = if u.version.is_empty() { u.name.clone() } else { u.version.clone() }; }
+                        Err(e) => { fail(format!("{}: {e}", u.name)); s.lock().unwrap().report.next.clear(); }
+                    }
+                } }
+            }
+        }
+    } else { apps(&job, &set, &fail, &mut restart).await; }
+    let mut g = s.lock().unwrap();
+    if restart { g.saved.restart = Some(started()); }
+    g.saved.todo = None; g.busy = false; save(&g.saved);
+    let (next, waits) = (g.saved.next.clone(), g.saved.restart.is_some());
+    let r = &mut g.report; r.at = 0; r.of = 0; r.name.clear(); r.next = next; r.step = if waits { "restart" } else { "done" }.into();
+}
+
+async fn apps(job: &Job, set: &impl Fn(&str, usize, usize, &str), fail: &impl Fn(String), restart: &mut bool) {
+    use crate::winget;
+    let list: Vec<&App> = job.apps.iter().filter(|a| good_app(&a.id)).collect();
+    if list.is_empty() { return; }
+    let name = |id: &str| list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
+    set("app", 1, list.len(), &list[0].name);
+    let (plans, bad) = winget::plans(&list.iter().map(|a| a.id.clone()).collect::<Vec<_>>()).await;
+    for (id, e) in bad { fail(format!("{}: {e}", name(&id))); }
+    let (store, of) = (dir().join("apps"), plans.len());
+    for (i, (p, with)) in plans.into_iter().enumerate() {
+        let n = name(&p.id); set("app", i + 1, of, &n);
+        let r = async {
+            let mut deps = vec![];
+            for x in &with { let k = winget::fetch(&store, x, |_, _| {}).await?; deps.push(store.join(&k.id).join("files").join(&k.file)); }
+            let k = winget::fetch(&store, &p, |_, _| {}).await?;
+            setup(&store.join(&k.id).join("files"), &k, &deps).await
+        }.await;
+        match r { Ok(again) => *restart |= again, Err(e) => fail(format!("{n}: {e}")) }
+        let _ = std::fs::remove_dir_all(&store);
+    }
+}
+
+/// Goed afgelopen? En wil Windows een herstart?
+fn outcome(code: i32, codes: &str) -> Result<bool, String> {
+    match code {
+        0 => Ok(false), 1641 | 3010 => Ok(true),
+        c if codes.split(',').any(|x| x == c.to_string() || x == (c as u32).to_string()) => Ok(false),
+        c => Err(format!("the installer gave code {c}")),
+    }
+}
+
+#[cfg(windows)]
+async fn setup(files: &std::path::Path, k: &crate::deploy::Pack, deps: &[PathBuf]) -> Result<bool, String> {
+    let file = files.join(&k.file);
+    let mut c = match k.kind.as_str() {
+        // Installeert alleen bij de gebruiker die aangemeld is; het systeem kan dat niet voor hem doen
+        "Portable" => return Err("ONLY_USER".into()),
+        _ if k.user => return Err("ONLY_USER".into()),
+        "MSIX" => {
+            let q = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
+            let with = if deps.is_empty() { String::new() } else { format!(" -DependencyPackagePath {}", deps.iter().map(|d| q(d)).collect::<Vec<_>>().join(",")) };
+            return crate::util::powershell_for(&format!("$ErrorActionPreference='Stop'; [void](Add-AppxProvisionedPackage -Online -SkipLicense -PackagePath {}{with})", q(&file)), 1800).await.map(|_| false);
+        }
+        "MSI" => { let mut c = tokio::process::Command::new("msiexec.exe"); c.arg("/i").arg(&file).raw_arg(&k.args); c }
+        _ => { let mut c = tokio::process::Command::new(&file); c.raw_arg(&k.args); c }
+    };
+    let run = c.current_dir(files).creation_flags(crate::util::CREATE_NO_WINDOW).kill_on_drop(true).status();
+    let st = tokio::time::timeout(Duration::from_secs(1800), run).await.map_err(|_| "timeout".to_string())?.map_err(|e| e.to_string())?;
+    outcome(st.code().unwrap_or(-1), &k.codes)
+}
+#[cfg(not(windows))]
+async fn setup(_: &std::path::Path, k: &crate::deploy::Pack, _: &[PathBuf]) -> Result<bool, String> { outcome(-1, &k.codes).map_err(|_| "ONLY_WINDOWS".into()) }
+
+// ---------- Installeren en het venster (Windows) ----------
+
+#[cfg(windows)]
+/// Gestart als het gedownloade bestand "Flashr-Client <adres>.exe"?
+pub fn is_setup() -> bool {
+    std::env::args().len() == 1 && std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_string_lossy().starts_with("Flashr-Client"))).unwrap_or(false)
+}
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+
+    fn script(mode: &str, exe: &str) -> Result<(), String> {
+        let t = format!("$mode='{mode}'; $exe='{}'; $version='{}'\n{}", exe.replace('\'', "''"), env!("CARGO_PKG_VERSION"), include_str!("../netboot/client.ps1"));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+        rt.block_on(crate::util::powershell_for(&t, 180)).map(|_| ())
+    }
+    /// Zet de Client op deze laptop en opent het venster.
+    pub fn install() -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let addr = exe.file_name().and_then(|n| server_in(&n.to_string_lossy()));
+        script("stop", "")?;
+        script("install", &exe.display().to_string())?;
+        // Opnieuw gedownload = opnieuw koppelen. Hiervoor waren beheerrechten nodig
+        if let Some(a) = addr { let old = load(); save(&Saved { id: hex::encode(random::<16>()), server: a, restart: old.restart, next: old.next, ..Default::default() }); }
+        script("start", "")
+    }
+    pub fn remove() -> i32 { match script("remove", "") { Ok(_) => 0, Err(_) => 1 } }
+
+    /// Opent het venster als er hulp gevraagd wordt of als de BIOS klaarstaat. Zelf heeft dit geen venster en bijna geen geheugen nodig.
+    pub fn watch() -> i32 {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return 1 };
+        let (mut help, mut step) = (String::new(), String::new());
+        loop {
+            if let Ok(v) = rt.block_on(ask("state")) {
+                let call = (!v.help.is_empty() && v.help != help) || (v.report.step == "restart" && step != "restart") || (v.report.step == "power" && step != "power");
+                help = v.help; step = v.report.step;
+                if call { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--client").creation_flags(crate::util::CREATE_NO_WINDOW).spawn(); } }
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    }
+    pub fn first() -> Option<std::net::TcpListener> { std::net::TcpListener::bind(("127.0.0.1", WINDOW)).ok() }
+}
+#[cfg(windows)]
+pub use win::{first, install, remove, watch};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn knows_a_good_end() {
+        assert_eq!(outcome(0, ""), Ok(false)); assert_eq!(outcome(3010, ""), Ok(true));
+        assert_eq!(outcome(-1978335189, "1,-1978335189"), Ok(false)); assert_eq!(outcome(-1978335189, "2316632107"), Ok(false));
+        assert!(outcome(1603, "").is_err() && outcome(1, "11").is_err());
+        assert!(same_start(1000, 1060) && !same_start(1000, 1200));
+        assert!(strong(&Pc { plugged: true, ..Default::default() }) && !strong(&Pc { plugged: true, battery: Some(20), ..Default::default() }) && !strong(&Pc { battery: Some(90), ..Default::default() }));
+    }
+}

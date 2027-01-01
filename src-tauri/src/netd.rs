@@ -54,6 +54,9 @@ struct Cfg {
     #[serde(default)] firewall: bool,
     /// Map met netwerkdrivers (.cab van Microsoft) voor Windows Setup; de app vult hem.
     #[serde(default)] lan: Option<String>,
+    /// Laptops met de Flashr-Client die al gekoppeld zijn, en het programma dat een nieuwe laptop krijgt.
+    #[serde(default)] clients: Vec<crate::client::Paired>,
+    #[serde(default)] client_exe: Option<String>,
     #[serde(default)] opts: Opts,
 }
 /// Beheeropties die tijdens het draaien kunnen wijzigen.
@@ -114,6 +117,8 @@ struct Client { n: usize, bytes: u64, last_emit: Instant }
 
 struct Srv {
     cfg: Cfg,
+    seats: crate::client::Seats,
+    client_exe: Mutex<Option<String>>,
     items: Mutex<Vec<Item>>,
     clients: Mutex<HashMap<String, Client>>,
     out: Mutex<std::io::Stdout>,
@@ -212,7 +217,7 @@ pub fn main() -> i32 {
     }
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
-        cfg: cfg.clone(), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
+        cfg: cfg.clone(), seats: crate::client::Seats::new(cfg.clients.clone(), hostname()), client_exe: Mutex::new(cfg.client_exe.clone()), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
         stop: false.into(), silent: Mutex::new(HashMap::new()), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
@@ -251,6 +256,12 @@ pub fn main() -> i32 {
                 if o.paused != srv.opts.lock().unwrap().paused { srv.log(if o.paused { "Paused: PCs start from their own disk" } else { "Running again" }); }
                 set_opts(&srv, o);
             },
+            // Laptops met de Flashr-Client
+            "client-ok" => if let Some(p) = srv.seats.accept(v["id"].as_str().unwrap_or("")) { srv.log(format!("{} is connected with the Flashr Client", p.name)); srv.ev(serde_json::json!({"ev":"paired","client":p})); },
+            "client-job" => if let Ok(j) = serde_json::from_value::<crate::client::Job>(v["job"].clone()) { srv.seats.give(v["id"].as_str().unwrap_or(""), j); },
+            "client-help" => srv.seats.help(v["id"].as_str().unwrap_or(""), v["code"].as_str().unwrap_or("")),
+            "client-gone" => srv.seats.forget(v["id"].as_str().unwrap_or("")),
+            "client-exe" => *srv.client_exe.lock().unwrap() = v["path"].as_str().map(String::from),
             // Tijdelijke downloads die nu niemand gebruikt
             "clean" => for i in unused(&srv, Duration::from_secs(30)) { srv.ev(serde_json::json!({"ev":"idle","n":i})); },
             "gone" => if let Some(it) = srv.items.lock().unwrap().get_mut(n) { it.st = St::Missing; it.c.path = None; },
@@ -1449,6 +1460,7 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
         let url = parts.next().unwrap_or("/").to_string();
         let mut range: Option<(u64, Option<u64>)> = None;
         let mut close = line.contains("HTTP/1.0");
+        let mut size = 0usize;
         loop {
             let mut h = String::new();
             if (&mut r).take(8192).read_line(&mut h)? == 0 || !h.ends_with('\n') { return Ok(()); }
@@ -1460,6 +1472,18 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
                 if let Ok(a) = a.trim().parse() { range = Some((a, b.trim().parse().ok())); }
             }
             if lh == "connection: close" { close = true; }
+            if let Some(v) = lh.strip_prefix("content-length:") { size = v.trim().parse().unwrap_or(usize::MAX); }
+        }
+        // Alleen de Flashr-Client stuurt iets op
+        if method == "POST" {
+            let Some(what) = url.strip_prefix("/client/").filter(|_| size <= crate::client::MAX) else { not_found(&mut c)?; return Ok(()); };
+            let mut body = vec![0; size]; r.read_exact(&mut body)?;
+            match s.seats.post(what, &body, &peer) {
+                Some((a, seen)) => { if let Some(x) = seen { s.ev(serde_json::json!({"ev":"seat","seat":x})); } send_bytes(&mut c, "application/json", a.as_bytes(), false)?; }
+                None => write!(c, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")?,
+            }
+            if close { return Ok(()); }
+            continue;
         }
         let raw = url.split('?').next().unwrap_or("/");
         // Geen bestanden maar tekst, met tekens die in een pad niet mogen: pas bij het lezen omzetten
@@ -1469,7 +1493,7 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
         let p = path.trim_start_matches('/');
         // Nog niet toegelaten: alleen het wachtscherm
         if let Some(x) = p.strip_prefix("hold/") { send_bytes(&mut c, "text/plain", hold_script(s, &peer, x == "0").as_bytes(), head)?; }
-        else if p != "bg.png" && !p.starts_with("hw/") && must_wait(s, &peer) { not_found(&mut c)?; }
+        else if p != "bg.png" && !p.starts_with("hw/") && p != "client" && !p.starts_with("client/") && must_wait(s, &peer) { not_found(&mut c)?; }
         else { serve(s, &mut c, &peer, &path, range, head)?; }
         if close { return Ok(()); }
     }
@@ -1504,6 +1528,18 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     let p = path.trim_start_matches('/');
     if p == "menu.ipxe" { return send_bytes(c, "text/plain", menu(s, &peer).as_bytes(), head); }
     if p == "bg.png" { return send_bytes(c, "image/png", &text_background(s), head); }
+    if p == "client" || p == "client/" {
+        let exe = s.client_exe.lock().unwrap().is_some();
+        if !head { s.log_once(format!("{peer} client page"), || format!("{peer} opened the page of the Flashr Client")); }
+        return send_bytes(c, "text/html; charset=utf-8", crate::client::page(&s.cfg.ip, s.cfg.port, exe).as_bytes(), head);
+    }
+    if p.starts_with("client/") && p.ends_with(".exe") {
+        let Some(mut f) = s.client_exe.lock().unwrap().clone().and_then(|e| std::fs::File::open(e).ok()) else { return not_found(c) };
+        let size = f.metadata()?.len();
+        write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\nContent-Disposition: attachment; filename=\"{}\"\r\nCache-Control: no-store\r\n\r\n", crate::client::file_name(&s.cfg.ip, s.cfg.port))?;
+        if !head { std::io::copy(&mut f, c)?; }
+        return Ok(());
+    }
     if p == "wimboot" { return send_bytes(c, "application/octet-stream", WIMBOOT, head); }
     if let Some(x) = p.strip_prefix("hw/") {
         let id = who(s, peer);
