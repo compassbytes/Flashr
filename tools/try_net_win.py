@@ -2,10 +2,10 @@
 """Installs Windows over the network on a virtual PC with a network card that Windows Setup does not know, like a new laptop.
 The app is the server. Checks that Setup loads the driver FlashrNet sends along, and that the new Windows has it too. Linux with KVM, as root.
 With "Drivers and BIOS after Windows" on: the new Windows then gets the drivers of its other virtual hardware from Windows Update.
-"ask" has no answers of its own: Setup must still ask its questions with the answer file of Flashr.
+"ask" has no answers of its own: Setup must still ask its questions with the answer file of Flashr. "ask-old" is a PC without a TPM: Setup of Windows 11 must say that it cannot run there.
 usage: try_net_win.py program windows.iso folder-with-drivers|none|ask"""
 import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
-EXE, ISO, LAN = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]
+EXE, ISO, LAN = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]; OLD = LAN == 'ask-old'; LAN = 'ask' if OLD else LAN
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 d = tempfile.mkdtemp(); shutil.copy('/usr/share/OVMF/OVMF_VARS_4M.ms.fd', d + '/v.fd'); log = []
 def sh(c, **k): return subprocess.run(c, shell=True, check=k.pop('check', True), text=True, capture_output=True, **k).stdout
@@ -28,11 +28,13 @@ if LAN != 'ask':
         '<OOBE><HideEULAPage>true</HideEULAPage><HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC></OOBE><UserAccounts><LocalAccounts><LocalAccount wcm:action="add"><Name>try</Name><Group>Administrators</Group><Password><Value></Value><PlainText>true</PlainText></Password></LocalAccount></LocalAccounts></UserAccounts>') + '</settings>'
     x = open(HERE + '/boot-engine/test/uefi/autounattend.xml').read(); open(d + '/autounattend.xml', 'w').write(x.replace('</unattend>', add + '</unattend>'))
     sh(f'mcopy -i {d}/a.img {d}/autounattend.xml ::')
+TPM = [] if LAN != 'ask' or OLD else ['-chardev', f'socket,id=c,path={d}/tpm', '-tpmdev', 'emulator,id=tpm0,chardev=c', '-device', 'tpm-tis,tpmdev=tpm0']
+if TPM: subprocess.Popen(['swtpm', 'socket', '--tpm2', '--tpmstate', 'dir=' + d, '--ctrl', f'type=unixio,path={d}/tpm']); time.sleep(1)
 def start(*more): return subprocess.Popen(['qemu-system-x86_64', '-m', '8192', '-smp', '4', '-accel', 'kvm', '-cpu', 'host', '-machine', 'q35,smm=on', '-display', 'none', '-monitor', f'unix:{d}/m,server,nowait',
     '-global', 'driver=cfi.pflash01,property=secure,value=on', '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.ms.fd', '-drive', f'if=pflash,format=raw,file={d}/v.fd',
     '-device', 'qemu-xhci', '-drive', f'if=none,id=a,format=raw,file={d}/a.img', '-device', 'usb-storage,drive=a,removable=on',
-    '-drive', f'if=none,id=t,format=raw,file={d}/disk.raw,cache=unsafe', '-device', 'ide-hd,drive=t,bus=ide.0',
-    '-netdev', 'tap,id=n,ifname=cable0,script=no,downscript=no', '-device', ('e1000e' if LAN == 'ask' else 'virtio-net-pci') + ',netdev=n,bootindex=' + ('9' if more[0] == '-netdev' else '0'), *more])
+    '-drive', f'if=none,id=t,format=raw,file={d}/disk.raw,cache=unsafe', '-device', 'ide-hd,drive=t,bus=ide.0,bootindex=1',
+    '-netdev', 'tap,id=n,ifname=cable0,script=no,downscript=no', '-device', ('e1000e' if LAN == 'ask' else 'virtio-net-pci') + ',netdev=n,bootindex=' + ('9' if more[0] == '-netdev' else '0'), *TPM, *more])
 vm = start('-action', 'reboot=shutdown,shutdown=pause'); time.sleep(2)
 s = socket.socket(socket.AF_UNIX); s.connect(d + '/m')
 def screen():
@@ -49,8 +51,9 @@ while not done and time.time() - begin < (900 if LAN == 'ask' else 2700):
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
     if t != old: print(f'{time.time() - begin:.0f} s: {t[-400:]}', flush=True); old = t
     if LAN == 'ask':
+        if OLD and re.search("can.t run Windows 11|doesn.t currently meet|minimum (system )?requirements", t): ok = True; break
         # The next page: until Setup lists the editions, or shows the license when it has only one. That is past the language and the key, and nothing is on the disk yet
-        if re.search('Select (the operating system|image)|Windows 1[01] (Home|Pro)|MICROSOFT SOFTWARE LICENSE', t): ok = True; break
+        if re.search('Select (the operating system|image)|Windows 1[01] (Home|Pro)|MICROSOFT SOFTWARE LICENSE', t): ok = not OLD; break
         if re.search('agree everything|Select setup option', t): s.sendall(b'sendkey spc\n'); time.sleep(1)
         if re.search('language|keyboard|Install now|agree everything|Select setup|product key', t, re.I): s.sendall(b'sendkey alt-n\n'); time.sleep(1); s.sendall(b'sendkey ret\n')
     if re.search('License Terms. Make sure', t): break
@@ -92,5 +95,5 @@ if LAN not in ('none', 'ask'):
             vm.kill(); vm.wait()
         print('ok   ' if ok else 'FAIL', 'Updates from the menu')
 app.stdin.close(); time.sleep(3); app.kill()
-print('ok  ' if ok else 'FAIL', 'Windows over the network,', {'none': 'without drivers', 'ask': 'questions of Setup'}.get(LAN, 'with drivers and updates'))
+print('ok  ' if ok else 'FAIL', 'Windows over the network,', {'none': 'without drivers', 'ask': 'questions of Setup' + (', PC without a TPM' if OLD else '')}.get(LAN, 'with drivers and updates'))
 sys.exit(not ok)
