@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["**"]
-    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs]
+    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/updates.ps1]
 
 concurrency:
   group: netwin-${{ github.ref }}
@@ -18,6 +18,16 @@ env:
   RUST: 1.100.1
 
 jobs:
+  rules:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: ./tools/try_updates.ps1
+
   windows:
     strategy:
       fail-fast: false
@@ -26,8 +36,10 @@ jobs:
           - { win: WIN11, drivers: lan }
           - { win: WIN10, drivers: lan }
           - { win: WIN11, drivers: none }
+          - { win: WIN11, drivers: ask }
+          - { win: WIN10, drivers: ask }
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,7 +55,7 @@ jobs:
           rustup toolchain install $RUST --profile minimal; rustup default $RUST
           mkdir -p dist; cd src-tauri; cargo build --locked
       # The drivers the app fetches, and the one for the network card of the virtual PC (signed by Microsoft, from the virtio project)
-      - if: matrix.drivers != 'none'
+      - if: matrix.drivers == 'lan'
         run: |
           mkdir lan; python3 - <<'P'
           import hashlib, json, urllib.request
@@ -55,4 +67,4 @@ jobs:
           for f in lan/*.cab; do 7z x -y -ox/$(basename $f) $f > /dev/null; done; echo "Lenovo and other new laptops, Intel I219 in the drivers:"; grep -raohE 'V.?E.?N.?_.?8.?0.?8.?6.?&.?D.?E.?V.?_.?[0-9A-Fa-f].?[0-9A-Fa-f].?[0-9A-Fa-f].?[0-9A-Fa-f]' x --include=*.inf | tr -d '\0' | sort -u | tr '\n' ' '
           curl -fsSL --retry 4 -o v.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
           7z e -y -ov v.iso 'NetKVM/${{ matrix.win == 'WIN10' && 'w10' || 'w11' }}/amd64/*' > /dev/null; rm v.iso v/*.pdb; ls v; (cd v; gcab -c ../lan/flashr-lan-test.cab *); ls -la lan
-      - run: sudo python3 -u tools/try_net_win.py src-tauri/target/debug/flashr-app win.iso ${{ matrix.drivers == 'none' && 'none' || 'lan' }}
+      - run: sudo python3 -u tools/try_net_win.py src-tauri/target/debug/flashr-app win.iso ${{ matrix.drivers }}

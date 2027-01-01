@@ -203,6 +203,17 @@ pub fn xml(s: &Settings, lang: Option<&str>, programs: bool) -> String {
     x + "</unattend>\n"
 }
 
+/// Antwoordbestand dat alleen een PowerShell-script meegeeft; alle vragen van Setup blijven. Het script start tijdens de installatie en staat dan
+/// in $s. Het zit in het bestand zelf, want op dat moment heeft Windows vaak nog geen netwerk.
+pub fn run_once(script: &str) -> String {
+    use base64::Engine;
+    let run = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$x=[xml](gc $env:SystemRoot\\Panther\\unattend.xml -Raw);$s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($x.unattend.Extensions.Flashr));iex $s\"";
+    let setup = component("Microsoft-Windows-Setup", "      <UserData>\n        <ProductKey>\n          <Key />\n        </ProductKey>\n        <AcceptEula>true</AcceptEula>\n      </UserData>\n");
+    let start = component("Microsoft-Windows-Deployment", &format!("      <RunSynchronous>\n        <RunSynchronousCommand wcm:action=\"add\">\n          <Order>1</Order>\n          <Path>{run}</Path>\n        </RunSynchronousCommand>\n      </RunSynchronous>\n"));
+    format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<unattend xmlns=\"urn:schemas-microsoft-com:unattend\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\n  <settings pass=\"windowsPE\">\n{setup}  </settings>\n  <settings pass=\"specialize\">\n{start}  </settings>\n  <Extensions xmlns=\"urn:flashr\"><Flashr>{}</Flashr></Extensions>\n</unattend>\n",
+        base64::engine::general_purpose::STANDARD.encode(script))
+}
+
 pub fn load(root: &Path) -> Settings {
     std::fs::read_to_string(root.join(DIR).join(SETTINGS)).ok().and_then(|t| serde_json::from_str(&t).ok())
         .filter(|s| validate(s).is_ok()).unwrap_or_default()
@@ -263,6 +274,14 @@ mod tests {
     use super::*;
 
     fn full() -> Settings { Settings { user: "José".into(), pc: "Werkplek-1".into(), region: "nl-NL".into(), privacy: true, no_encryption: true, edition: "pro".into(), skip_wifi: true, no_ads: true, fewer_apps: true, show_ext: true, dark: true, taskbar_left: true, classic_menu: true, no_fast_start: true } }
+
+    #[test]
+    fn script_goes_along_in_the_answer_file() {
+        let x = run_once("Say 'é' & <b>");
+        let path = x.split("<Path>").nth(1).unwrap().split("</Path>").next().unwrap();
+        assert!(path.len() <= 259 && !path.contains(['&', '<', '>']), "{}", path.len());
+        assert!(x.contains("<Flashr>U2F5ICfDqScgJiA8Yj4=</Flashr>") && !x.contains("DiskConfiguration"));
+    }
 
     #[test]
     fn picks_only_supported_isos() {

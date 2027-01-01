@@ -296,6 +296,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
           <Line title={x.limit} sub={x.limitSub}><Select value={pr.limit} onChange={(v) => set({ limit: Number(v) })}>{[0, 100, 50, 25, 10].map((m) => <option key={m} value={m}>{m ? `${m} MB/s` : x.free}</option>)}</Select></Line>
           <Line title={n.nic}><Select value={nic?.name ?? ""} disabled={on} onChange={(v) => set({ nic: v })}>{nics.map((x) => <option key={x.name} value={x.name}>{`${x.name} · ${x.direct ? n.dNic : x.ip}`}</option>)}</Select></Line>
           {nic?.direct && <Line title={x.inet} sub={x.inetSub}><Switch label={x.inet} on={pr.internet} set={() => set({ internet: !pr.internet })} /></Line>}
+          <Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>
           <Line title={n.port}><input type="number" aria-label={n.port} min={1} max={65535} value={pr.port} disabled={on} onChange={(e) => set({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 8080)) })} /></Line>
           <Line title={n.fw} sub={n.fwSub}><Switch label={n.fw} on={pr.fw} disabled={on} set={() => set({ fw: !pr.fw })} /></Line></div>}
         {sec === "store" && <div className="card"><h3>{x.store}</h3>

@@ -237,7 +237,7 @@ pub struct StartOpts {
 pub struct MenuOpts { #[serde(default)] pub favs: Vec<String>, #[serde(default)] pub pin: String, #[serde(default)] pub banner: String,
     #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String>, #[serde(default)] pub styles: std::collections::HashMap<String, String>,
     #[serde(default)] pub look: String, #[serde(default)] pub once: std::collections::HashMap<String, String>, #[serde(default)] pub approve: bool, #[serde(default)] pub known: Vec<String>,
-    #[serde(default)] pub blocked: Vec<String>, #[serde(default)] pub locks: Vec<String>, #[serde(default)] pub limit: u32, #[serde(default)] pub internet: bool }
+    #[serde(default)] pub blocked: Vec<String>, #[serde(default)] pub locks: Vec<String>, #[serde(default)] pub limit: u32, #[serde(default)] pub internet: bool, #[serde(default)] pub updates: bool }
 
 fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
     let idx = |k: &String| keys.iter().position(|x| x == k);
@@ -247,7 +247,7 @@ fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
     if locks.is_empty() && !m.locks.is_empty() { locks.push(usize::MAX); }
     serde_json::json!({ "favs": m.favs.iter().filter_map(idx).collect::<Vec<_>>(), "pin": m.pin.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect::<String>(),
         "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": numbers(&m.autos), "styles": m.styles,
-        "look": m.look, "once": numbers(&m.once), "approve": m.approve, "known": m.known, "blocked": m.blocked, "locks": locks, "limit": m.limit, "internet": m.internet })
+        "look": m.look, "once": numbers(&m.once), "approve": m.approve, "known": m.known, "blocked": m.blocked, "locks": locks, "limit": m.limit, "internet": m.internet, "updates": m.updates })
 }
 
 /// Beheeropties bijwerken terwijl de server draait.
