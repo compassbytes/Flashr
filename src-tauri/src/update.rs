@@ -255,6 +255,28 @@ pub fn watch(app: AppHandle) {
     });
 }
 
+/// De losse Windows-versie met hetzelfde nummer als deze Flashr, gecontroleerd met de handtekening: wordt de Client op laptops.
+pub async fn windows_exe(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    const OWN: &str = env!("CARGO_PKG_VERSION");
+    let none = |_| "no answer from GitHub".to_string();
+    let client = reqwest::Client::builder().user_agent(concat!("Flashr/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let at = |f: &str| format!("https://github.com/compassbytes/Flashr/releases/download/v{OWN}/{f}");
+    let text = fetch(&client, &at("version.json")).await.map_err(none)?.ok_or_else(|| format!("version {OWN} is not on GitHub"))?;
+    let sig = fetch(&client, &at("version.json.sig")).await.map_err(none)?.unwrap_or_default();
+    if !signed(&text, &sig, KEYS) { return Err("the signature of this version is not right".into()); }
+    let (file, sha) = portable_of(&text, OWN).ok_or("this version has no file for Windows")?;
+    let dest = crate::builder::cache_dir(app)?.join("client").join(&file);
+    crate::util::download_verified_noted(&at(&file), &sha, &dest, |_, _| {}, |_| {}).await?;
+    Ok(dest)
+}
+fn portable_of(text: &str, own: &str) -> Option<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v["version"] != own { return None; }
+    let (file, sha) = (v["portable"]["file"].as_str()?, v["portable"]["sha256"].as_str()?.to_lowercase());
+    let good = file.ends_with(".exe") && file.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) && sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit());
+    good.then(|| (file.to_string(), sha))
+}
+
 pub fn pending() -> Option<UpdateInfo> { PENDING.lock().unwrap().clone() }
 
 /// Nieuwe versie downloaden, controleren en installeren.
@@ -323,6 +345,12 @@ mod tests {
         format!(r#"{{"version":"{v}","windows":{0},"portable":{0},"linux":{0},"deb":{0},"appimage":{0}}}"#, f("x"))
     }
 
+    #[test]
+    fn client_only_from_the_own_version() {
+        let t = |v: &str, f: &str| format!(r#"{{"version":"{v}","portable":{{"file":"{f}","sha256":"{}"}}}}"#, "A".repeat(64));
+        assert_eq!(portable_of(&t("1.2.3", "Flashr-1.2.3-portable.exe"), "1.2.3").unwrap().1, "a".repeat(64));
+        assert!(portable_of(&t("1.2.4", "x.exe"), "1.2.3").is_none() && portable_of(&t("1.2.3", "../x.exe"), "1.2.3").is_none());
+    }
     #[test]
     fn finds_newer_version() {
         assert_eq!(parse_version(&json("0.2.4"), "0.2.3").unwrap().unwrap().version, "0.2.4");

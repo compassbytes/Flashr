@@ -5,7 +5,8 @@
 use crate::client::*;
 use crate::pc::{self, Pc};
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+use crate::{apps::{self, Has, Inst, Mark}, winget};
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// Alleen op deze pc bereikbaar.
@@ -24,7 +25,7 @@ struct Saved {
     /// Er staat een BIOS of driver klaar tot de herstart; het moment waarop deze pc toen gestart was.
     restart: Option<u64>, next: String, checked: u64,
     /// Programma's die hier via Flashr kwamen, en wat de gebruiker zelf mag kiezen.
-    apps: Vec<App>, offer: Vec<App>,
+    apps: Vec<App>, offer: Vec<App>, marks: HashMap<String, Mark>,
 }
 
 /// Stand voor het venster.
@@ -32,7 +33,9 @@ struct Saved {
 #[serde(default, rename_all = "camelCase")]
 pub struct View { pub server: String, pub host: String, pub paired: bool, /** Praat de server nu met deze laptop? */ pub online: bool, pub code: String, pub help: String, pub report: Report, pub apps: Vec<App>, pub offer: Vec<App> }
 
-struct State { saved: Saved, online: bool, code: String, help: String, report: Report, busy: bool }
+struct State { saved: Saved, online: bool, code: String, help: String, report: Report, busy: bool,
+    /// Waar de beheerder nu naar vraagt, wat er niet lukte, en of de lijst opnieuw moet.
+    look: Vec<App>, bad: HashMap<String, String>, stale: bool }
 type Shared = Arc<Mutex<State>>;
 
 fn dir() -> PathBuf {
@@ -67,9 +70,9 @@ pub fn agent() -> i32 {
         save(&saved);
         let step = if saved.restart.is_some() { "restart" } else if restarted { "done" } else { "idle" };
         let report = Report { step: step.into(), next: saved.next.clone(), job: saved.job, checked: saved.checked, ..Default::default() };
-        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, busy: false }));
+        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, busy: false, look: vec![], bad: HashMap::new(), stale: true }));
         let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await else { return 1 };
-        tokio::join!(listen(l, s.clone()), talk(s.clone()), look_at_pc(s.clone()), async { if let Some(j) = { let g = s.lock().unwrap(); g.saved.todo.clone() } { work(s.clone(), j).await; } });
+        tokio::join!(listen(l, s.clone()), talk(s.clone()), look_at_pc(s.clone()), look_at_apps(s.clone()), async { if let Some(j) = { let g = s.lock().unwrap(); g.saved.todo.clone() } { work(s.clone(), j).await; } });
         0
     })
 }
@@ -90,9 +93,9 @@ async fn answer(c: tokio::net::TcpStream, s: Shared) -> std::io::Result<()> {
     let mut p = line.trim().split(' ');
     if p.next() != Some("FLASHR") { return Ok(()); }
     match (p.next().unwrap_or(""), p.next().unwrap_or("")) {
-        ("check", _) => { let go = !s.lock().unwrap().busy; if go { tokio::spawn(work(s.clone(), Job { drivers: true, bios: true, ..Default::default() })); } }
-        // Alleen wat de beheerder aanbiedt
-        ("app", id) => { let a = { let g = s.lock().unwrap(); g.saved.offer.iter().find(|a| a.id == id && !g.busy).cloned() }; if let Some(a) = a { tokio::spawn(work(s.clone(), Job { apps: vec![a], ..Default::default() })); } }
+        ("check", _) => { let go = !s.lock().unwrap().busy; if go { tokio::spawn(work(s.clone(), Job { drivers: true, bios: true, update: true, ..Default::default() })); } }
+        // Alleen wat de beheerder aanbiedt of eerder stuurde
+        ("app", id) => { let a = { let g = s.lock().unwrap(); g.saved.offer.iter().chain(&g.saved.apps).find(|a| a.id == id && !g.busy).cloned() }; if let Some(a) = a { tokio::spawn(work(s.clone(), Job { apps: vec![a], ..Default::default() })); } }
         ("helped", _) => s.lock().unwrap().help.clear(),
         // Ander adres: alleen zolang hij nog niet gekoppeld is
         ("server", a) => if let Ok(a) = a.parse::<std::net::SocketAddrV4>() { let mut g = s.lock().unwrap(); if !g.saved.paired { g.saved.server = a.to_string(); g.saved.key.clear(); g.code.clear(); save(&g.saved); } },
@@ -164,7 +167,7 @@ async fn talk(s: Shared) {
                 let to = if by_name && !sv.host.is_empty() { format!("{}:{port}", sv.host) } else { server.clone() };
                 let ok = poll(&http, &s, &to).await;
                 if !ok { by_name = !by_name; }
-                let g = s.lock().unwrap(); if !g.saved.paired || g.busy { 2 } else { 10 }
+                let g = s.lock().unwrap(); if !g.saved.paired || g.busy { 2 } else { 5 }
             };
         tokio::time::sleep(Duration::from_secs(wait)).await;
     }
@@ -186,7 +189,7 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     let (id, key, paired, m) = {
         let mut g = s.lock().unwrap();
         g.saved.n = (g.saved.n + 1).max(now() * 1000);
-        let r = Report { job: g.saved.job, apps: g.saved.apps.iter().map(|a| a.id.clone()).collect(), ..g.report.clone() };
+        let r = Report { job: g.saved.job, ..g.report.clone() };
         (g.saved.id.clone(), g.saved.key.clone(), g.saved.paired, sign(&g.saved.key, "c", &g.saved.id, g.saved.n, &r))
     };
     let r = post::<Signed>(http, to, "poll", &m).await;
@@ -207,7 +210,8 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     if !paired { g.saved.paired = true; g.code.clear(); }
     if !a.host.is_empty() && a.host != g.saved.host { g.saved.host = a.host; keep = true; }
     if !a.help.is_empty() { g.help = a.help; }
-    if a.offer != g.saved.offer { g.saved.offer = a.offer; keep = true; }
+    if a.offer != g.saved.offer { g.saved.offer = a.offer; keep = true; g.stale = true; }
+    if a.look != g.look { g.look = a.look; g.stale = true; }
     if let Some(j) = a.job.filter(|j| j.no > g.saved.job && !g.busy) {
         g.saved.job = j.no; g.report.job = j.no; g.saved.todo = Some(j.clone()); keep = true;
         tokio::spawn(work(s.clone(), j));
@@ -232,8 +236,6 @@ async fn work(s: Shared, job: Job) {
     { let mut g = s.lock().unwrap(); if g.busy { return; } g.busy = true; g.report.failed.clear(); }
     let set = |step: &str, at: usize, of: usize, name: &str| { let mut g = s.lock().unwrap(); let r = &mut g.report; r.step = step.into(); r.at = at; r.of = of; r.name = name.into(); };
     let fail = |m: String| s.lock().unwrap().report.failed.push(m);
-    let done = |a: App| { let mut g = s.lock().unwrap(); if !g.saved.apps.iter().any(|x| x.id == a.id) { g.saved.apps.push(a); } save(&g.saved); };
-    let here = s.lock().unwrap().saved.apps.clone();
     let mut restart = false;
     if job.drivers || job.bios {
         set("look", 0, 0, "");
@@ -246,7 +248,7 @@ async fn work(s: Shared, job: Job) {
                     set("drv", i + 1, drv.len(), &u.name);
                     match pc::pc_install(u.id.clone()).await { Ok(d) => restart |= d.restart, Err(e) => fail(format!("{}: {e}", u.name)) }
                 } }
-                apps(&job, &here, &set, &fail, &done, &mut restart).await;
+                put_apps(&s, &job, &set, &mut restart).await;
                 // Staat er al een BIOS klaar, dan niet nog eens
                 let ready = { let g = s.lock().unwrap(); g.saved.restart.is_some() && !g.saved.next.is_empty() };
                 if job.bios && !ready { for (i, u) in bios.iter().enumerate() {
@@ -264,40 +266,107 @@ async fn work(s: Shared, job: Job) {
                 } }
             }
         }
-    } else { apps(&job, &here, &set, &fail, &done, &mut restart).await; }
+    } else { put_apps(&s, &job, &set, &mut restart).await; }
     let mut g = s.lock().unwrap();
     if restart { g.saved.restart = Some(started()); }
-    g.saved.todo = None; g.busy = false; save(&g.saved);
+    g.saved.todo = None; g.busy = false; g.stale = true; save(&g.saved);
     let (next, waits) = (g.saved.next.clone(), g.saved.restart.is_some());
     let r = &mut g.report; r.at = 0; r.of = 0; r.name.clear(); r.next = next; r.step = if waits { "restart" } else { "done" }.into();
 }
 
-/// `here`: wat Flashr hier al eerder zette.
-async fn apps(job: &Job, here: &[App], set: &impl Fn(&str, usize, usize, &str), fail: &impl Fn(String), done: &impl Fn(App), restart: &mut bool) {
-    use crate::winget;
-    let mut list: Vec<&App> = job.apps.iter().filter(|a| good_app(&a.id)).collect();
-    if list.is_empty() { return; }
-    // Al gezet en er nog steeds: overslaan
-    if list.iter().any(|a| here.iter().any(|h| h.id == a.id)) {
-        let names = crate::deploy::installed_names().await;
-        list.retain(|a| !(here.iter().any(|h| h.id == a.id) && names.iter().any(|n| n.to_lowercase().starts_with(&a.name.to_lowercase()))));
-        if list.is_empty() { return; }
+/// De nieuwste versie uit de lijst, een paar uur onthouden.
+async fn newest(id: &str) -> Result<winget::Plan, String> {
+    static SEEN: Mutex<Option<HashMap<String, (Instant, winget::Plan)>>> = Mutex::new(None);
+    if let Some((t, p)) = SEEN.lock().unwrap().as_ref().and_then(|m| m.get(id)) { if t.elapsed() < Duration::from_secs(3 * 3600) { return Ok(p.clone()); } }
+    let p = winget::find(id).await?;
+    SEEN.lock().unwrap().get_or_insert_default().insert(id.into(), (Instant::now(), p.clone())); Ok(p)
+}
+
+/// Kijkt bij elk programma waar het hier om gaat of het er staat en of er een nieuwere is: meteen als er iets verandert, en elk half uur.
+async fn look_at_apps(s: Shared) {
+    let mut last: Option<Instant> = None;
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let (list, sv) = {
+            let mut g = s.lock().unwrap();
+            if !g.saved.paired || g.busy || !(g.stale || last.is_none_or(|t| t.elapsed() > Duration::from_secs(1800))) { continue; }
+            g.stale = false;
+            let mut l = g.saved.apps.clone();
+            for a in g.look.iter().chain(&g.saved.offer) { if !l.iter().any(|x| x.id == a.id) { l.push(a.clone()); } }
+            (l, g.saved.clone())
+        };
+        last = Some(Instant::now());
+        let Ok(all) = apps::installed().await else { continue };
+        let mut out = vec![];
+        for a in list {
+            let mine = sv.apps.iter().any(|x| x.id == a.id); let mark = sv.marks.get(&a.id);
+            let why = s.lock().unwrap().bad.get(&a.id).cloned();
+            let mut h = Has { id: a.id.clone(), name: a.name.clone(), mine, ..Default::default() };
+            match newest(&a.id).await {
+                Ok(p) => match apps::find(&all, &p, mark) {
+                    Some(i) => { h.version = i.version.clone(); if apps::is_old(i, &p, mark) { h.newest = p.version; h.state = "old".into(); } else { h.state = "ok".into(); } }
+                    None => h.state = if mine { "gone" } else { "" }.into(),
+                },
+                // Zonder internet: alleen wat we zelf opschreven
+                Err(_) => if let Some(i) = mark.and_then(|m| all.iter().find(|i| i.key == m.key)) { h.version = i.version.clone(); h.state = "ok".into(); },
+            }
+            if let (Some(w), true) = (why, h.state != "ok") { h.state = "failed".into(); h.why = w; }
+            if !h.state.is_empty() { out.push(h); }
+        }
+        s.lock().unwrap().report.apps = out;
     }
+}
+
+/// Zet programma's erop. Wat er al staat en nieuw genoeg is, blijft zoals het is. Na elke installatie kijkt hij of Windows het ook echt kent.
+async fn put_apps(s: &Shared, job: &Job, set: &impl Fn(&str, usize, usize, &str), restart: &mut bool) {
+    let mut list: Vec<App> = job.apps.iter().filter(|a| good_app(&a.id)).cloned().collect();
+    let (known, marks) = { let g = s.lock().unwrap(); (g.saved.apps.clone(), g.saved.marks.clone()) };
+    let sent = list.len();
+    if job.update { for a in known { if !list.iter().any(|x| x.id == a.id) { list.push(a); } } }
+    if list.is_empty() { return; }
     let name = |id: &str| list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
-    set("app", 1, list.len(), &list[0].name);
+    let wrong = |id: &str, e: String| { let mut g = s.lock().unwrap(); g.report.failed.push(format!("{}: {e}", name(id))); g.bad.insert(id.into(), e); };
+    // Hoort bij Flashr: voortaan ook in de gaten houden
+    let keep = |id: &str, m: Mark| { let mut g = s.lock().unwrap(); g.bad.remove(id); if let Some(a) = list.iter().find(|a| a.id == id) { if !g.saved.apps.iter().any(|x| x.id == id) { g.saved.apps.push(a.clone()); } g.saved.marks.insert(id.into(), m); save(&g.saved); } };
+    set("app", 1, sent.max(1), &list[0].name);
+    let mut all = match apps::installed().await { Ok(a) => a, Err(e) => { s.lock().unwrap().report.failed.push(format!("Apps: {e}")); return; } };
     let (plans, bad) = winget::plans(&list.iter().map(|a| a.id.clone()).collect::<Vec<_>>()).await;
-    for (id, e) in bad { fail(format!("{}: {e}", name(&id))); }
-    let (store, of) = (dir().join("apps"), plans.len());
-    for (i, (p, with)) in plans.into_iter().enumerate() {
-        let n = name(&p.id); set("app", i + 1, of, &n);
+    for (id, e) in bad { if list.iter().position(|a| a.id == id).is_some_and(|i| i < sent) { wrong(&id, e); } }
+    // Wat klaar is valt af
+    let todo: Vec<_> = plans.into_iter().filter(|(p, _)| {
+        let (at, mark) = (list.iter().position(|a| a.id == p.id), marks.get(&p.id));
+        match apps::find(&all, p, mark) {
+            Some(i) if !apps::is_old(i, p, mark) => { if at.is_some() { keep(&p.id, mark.filter(|m| m.version == i.version).cloned().unwrap_or(Mark { key: i.key.clone(), version: i.version.clone(), package: String::new() })); } false }
+            Some(_) => true,
+            // Alleen bijwerken: wat iemand weghaalde komt niet vanzelf terug
+            None => at.is_none_or(|i| i < sent),
+        }
+    }).collect();
+    let (store, of) = (dir().join("apps"), todo.len());
+    for (i, (p, with)) in todo.into_iter().enumerate() {
+        set("app", i + 1, of, &name(&p.id));
         let r = async {
             let mut deps = vec![];
             for x in &with { let k = winget::fetch(&store, x, |_, _| {}).await?; deps.push(store.join(&k.id).join("files").join(&k.file)); }
             let k = winget::fetch(&store, &p, |_, _| {}).await?;
             setup(&store.join(&k.id).join("files"), &k, &deps).await
         }.await;
-        match r { Ok(again) => { *restart |= again; done(App { id: p.id.clone(), name: n }); } Err(e) => fail(format!("{n}: {e}")) }
         let _ = std::fs::remove_dir_all(&store);
+        match r {
+            Ok(again) => {
+                *restart |= again;
+                // Sommige installers zijn al klaar terwijl een tweede programma nog bezig is
+                let mut got: Option<Inst> = None;
+                for wait in [0u64, 5, 15, 40] {
+                    tokio::time::sleep(Duration::from_secs(wait)).await;
+                    let Ok(new) = apps::installed().await else { continue };
+                    got = apps::find(&new, &p, marks.get(&p.id)).filter(|i| !all.contains(i)).or_else(|| apps::changed(&all, &new)).cloned().or_else(|| apps::find(&new, &p, None).cloned());
+                    if got.is_some() { all = new; break; }
+                }
+                match got { Some(i) => keep(&p.id, Mark { key: i.key, version: i.version, package: p.version.clone() }), None => wrong(&p.id, "NOT_THERE".into()) }
+            }
+            Err(e) => wrong(&p.id, e),
+        }
     }
 }
 

@@ -9,10 +9,10 @@ use ring::{agreement, digest, hmac, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 
-use crate::pc::Pc;
+use crate::{apps::Has, pc::Pc};
 
 /// Grootste bericht van een laptop.
-pub const MAX: usize = 64 << 10;
+pub const MAX: usize = 128 << 10;
 /// Zoveel laptops kunnen tegelijk om een koppeling vragen.
 const WAITING: usize = 40;
 
@@ -23,6 +23,8 @@ pub struct Job {
     pub no: u64, pub drivers: bool, pub bios: bool,
     /// Programma's uit de officiële lijst van winget, op id.
     pub apps: Vec<App>,
+    /// Ook bijwerken wat er al via Flashr op staat.
+    pub update: bool,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct App { pub id: String, pub name: String }
@@ -43,8 +45,9 @@ pub struct Report {
     /// Nummer van de laatste opdracht die hij aannam.
     pub job: u64,
     pub checked: u64,
-    /// Programma's die via Flashr op deze laptop kwamen.
-    pub apps: Vec<String> }
+    /// Programma's op deze laptop waar het hier om gaat, met hun versie.
+    pub apps: Vec<Has>,
+}
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(default)]
@@ -59,7 +62,7 @@ pub struct Signed { #[serde(default)] pub id: String, pub n: u64, pub body: Stri
 /// Het antwoord aan een gekoppelde laptop.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(default)]
-pub struct Answer { pub job: Option<Job>, /** Code van Quick Assist, als de beheerder wil meekijken. */ pub help: String, pub host: String, /** Programma's die de gebruiker van de laptop zelf mag kiezen. */ pub offer: Vec<App> }
+pub struct Answer { pub job: Option<Job>, /** Code van Quick Assist, als de beheerder wil meekijken. */ pub help: String, pub host: String, /** Programma's die de gebruiker van de laptop zelf mag kiezen. */ pub offer: Vec<App>, /** Waarvan de beheerder wil weten of het er al op staat. */ pub look: Vec<App> }
 
 // ---------- Sleutels ----------
 
@@ -116,7 +119,7 @@ pub struct Paired { pub id: String, pub name: String, pub key: String, pub pc: P
 struct Seat { name: String, pc: Pc, key: String, paired: bool, code: String, commit: String, half: Option<Half>, last: Instant, n: u64, job: Option<Job>, help: String }
 
 /// Alle laptops met de Client die de server kent.
-pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, offer: Mutex<Vec<App>> }
+pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, offer: Mutex<Vec<App>>, look: Mutex<Vec<App>> }
 
 /// Wat de app over een laptop moet weten.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -126,7 +129,7 @@ pub struct Seen { pub id: String, pub name: String, pub ip: String, /** Leeg = g
 impl Seats {
     pub fn new(known: Vec<Paired>, host: String) -> Seats {
         let all = known.into_iter().filter(|p| good_id(&p.id)).map(|p| (p.id, Seat { name: p.name, pc: p.pc, key: p.key, paired: true, code: String::new(), commit: String::new(), half: None, last: Instant::now(), n: 0, job: None, help: String::new() })).collect();
-        Seats { all: Mutex::new(all), host, offer: Mutex::new(vec![]) }
+        Seats { all: Mutex::new(all), host, offer: Mutex::new(vec![]), look: Mutex::new(vec![]) }
     }
     /// Een bericht van een laptop: antwoord, en wat de app moet weten. Geen antwoord = niet geldig.
     pub fn post(&self, what: &str, body: &[u8], ip: &str) -> Option<(String, Option<Seen>)> {
@@ -161,9 +164,11 @@ impl Seats {
                 // Nog niet toegelaten: wachten
                 if !s.paired { let seen = Seen { id: m.id.clone(), name: s.name.clone(), ip: ip.into(), code: s.code.clone(), pc: s.pc.clone(), report: None }; return Some(("{}".into(), Some(seen))); }
                 r.pc = clean(r.pc); r.name = tidy(&r.name); r.next = tidy(&r.next); r.step = tidy(&r.step); r.failed.truncate(20); r.failed.iter_mut().for_each(|f| *f = f.chars().filter(|c| !c.is_control()).take(200).collect());
+                r.apps.truncate(400); r.apps.retain(|a| good_app(&a.id));
+                for a in &mut r.apps { for x in [&mut a.name, &mut a.version, &mut a.newest, &mut a.state, &mut a.why] { *x = tidy(x); } }
                 s.pc = r.pc.clone();
                 if s.job.as_ref().is_some_and(|j| j.no <= r.job) { s.job = None; }
-                let a = Answer { job: s.job.clone(), help: std::mem::take(&mut s.help), host: self.host.clone(), offer: self.offer.lock().unwrap().clone() };
+                let a = Answer { job: s.job.clone(), help: std::mem::take(&mut s.help), host: self.host.clone(), offer: self.offer.lock().unwrap().clone(), look: self.look.lock().unwrap().clone() };
                 let seen = Seen { id: m.id.clone(), name: s.name.clone(), ip: ip.into(), code: String::new(), pc: s.pc.clone(), report: Some(r) };
                 Some((serde_json::to_string(&sign(&s.key, "s", &m.id, m.n, &a)).ok()?, Some(seen)))
             }
@@ -176,11 +181,13 @@ impl Seats {
         s.paired = true; s.code.clear();
         Some(Paired { id: id.into(), name: s.name.clone(), key: s.key.clone(), pc: s.pc.clone() })
     }
-    pub fn offer(&self, apps: Vec<App>) { *self.offer.lock().unwrap() = apps.into_iter().filter(|a| good_app(&a.id)).take(200).collect(); }
+    pub fn offer(&self, apps: Vec<App>) { *self.offer.lock().unwrap() = good(apps); }
+    pub fn look(&self, apps: Vec<App>) { *self.look.lock().unwrap() = good(apps); }
     pub fn forget(&self, id: &str) { self.all.lock().unwrap().remove(id); }
     pub fn give(&self, id: &str, job: Job) { if let Some(s) = self.all.lock().unwrap().get_mut(id).filter(|s| s.paired) { s.job = Some(job); } }
     pub fn help(&self, id: &str, code: &str) { if let Some(s) = self.all.lock().unwrap().get_mut(id).filter(|s| s.paired) { s.help = code.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect(); } }
 }
+fn good(apps: Vec<App>) -> Vec<App> { apps.into_iter().filter(|a| good_app(&a.id)).take(200).collect() }
 fn clean(p: Pc) -> Pc { Pc { maker: tidy(&p.maker), model: tidy(&p.model), system: tidy(&p.system), bios: tidy(&p.bios), bios_date: tidy(&p.bios_date), ..p } }
 
 /// Het adres van de server staat in de naam van het gedownloade bestand: "Flashr-Client 192.168.1.20-8080.exe".

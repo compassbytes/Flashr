@@ -14,6 +14,8 @@ Flashr is a program that runs on your own computer. It has no account, telemetry
 | You choose Drivers in the Catalog | Microsoft (Windows Update) | Download network drivers |
 | You start the FlashrNet server in the app | Microsoft (Windows Update) | Download network drivers for Windows Setup, if they are not on your PC yet |
 | You open "Update this PC" | Microsoft (Windows Update) on Windows, the LVFS (`fwupd.org`) on Linux | Your system looks for drivers and a BIOS update for this PC, and downloads the ones you choose |
+| You send updates to a laptop with the Flashr Client, or press "Check now" there | Microsoft (Windows Update, the public winget list) and the maker of each app, from that laptop | Look for and download drivers, BIOS updates and the apps you chose |
+| A laptop opens the Client page of a Flashr on Linux | `github.com` | Download the Windows version of Flashr, which is the Client |
 | You choose programs in Windows Applications | Microsoft (the public winget list) and the maker of each program | Look up the latest version and checksum and download the program |
 | You let Flashr take over the programs of this PC | Microsoft (winget), if it is on your PC | Recognise your programs; the resulting list stays on your PC |
 | You turn on the FlashrNet server for a stick | `github.com` | Download the server image |
@@ -28,6 +30,8 @@ You can turn off the automatic update check in About Flashr, and check by hand t
 ## FlashrNet
 
 The FlashrNet server works on your local network. It shows the network addresses of PCs that start from it, and keeps names and statistics on your computer only. If you turn on "Pass on the internet of this PC" (off by default, only with a PC directly on the cable), the web traffic of that PC goes through your computer. Flashr reads the name of the site to connect to it, and for unencrypted (http) downloads also the file name and whether it worked. It shows those in the server log, which stays on your computer. The rest of the content is passed on unread and not kept. A PC that starts from the network tells its brand, model and serial number; Flashr shows them until you stop the server and does not store or send them. When Windows starts for the first time after OSDCloud, a small script on that PC sets the clock of that PC to the time of your computer, sends its hardware hash for Windows Autopilot over the cable to your computer and then removes itself. The server log shows how far off the clock was. Flashr keeps the hash in memory until you stop the server, never puts it in the log, and only writes a file when you click to save one. If you turn on "Drivers and BIOS after Windows" (off by default), a PC that gets Windows 10 or 11 from FlashrNet looks for its drivers and BIOS update with Windows Update, tells your server log what it installed, and then removes the script that did it. After OSDCloud, that PC looks up missing network drivers in the Microsoft Update Catalog, by the number of the chip.
+
+The Flashr Client on a laptop talks only to the Flashr PC you connected it with. It sends its name, maker, model, Windows version, BIOS version, battery level, the progress of updates and the apps that came through Flashr. Your PC keeps the name, the model and a key for each laptop until you remove it. To look at a screen, both open Quick Assist, which is part of Windows and works through Microsoft; the person at the laptop has to agree there.
 
 ## What stays on your computer
 

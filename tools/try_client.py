@@ -68,10 +68,20 @@ with tempfile.TemporaryDirectory() as d:
         else: agent.kill(); agent.wait(); agent = start()
         until("back after a restart of the laptop", lambda: local("state")["online"] and local("state")["paired"])
         srv.say({"cmd": "client-help", "id": key["id"], "code": "ABC123"}); until("the code to look along", lambda: local("state")["help"] == "ABC123"); assert not local("helped")["help"]
+        # Which of the chosen apps are there already, and is there a newer one
+        if not WIN: open(os.path.join(d, "installed.txt"), "w").write("{1}\t7-Zip 19.00 (x64)\t19.00\nGit_is1\tGit\t999.0\n")
+        srv.say({"cmd": "client-look", "apps": [{"id": i, "name": i} for i in ("7zip.7zip", "Git.Git", "PuTTY.PuTTY", "VideoLAN.VLC")]})
+        has = until("which apps are on it", lambda: {a["id"]: a for a in srv.seen[key["id"]]["report"]["apps"]}, 120); print("    ", has)
+        if not WIN: assert has["7zip.7zip"]["state"] == "old" and has["7zip.7zip"]["newest"] and has["Git.Git"]["state"] == "ok" and "PuTTY.PuTTY" not in has
         srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 7, "drivers": True, "bios": False, "apps": [APP]}})
         rep = until("the job arrives and ends", lambda: (x := srv.seen[key["id"]]["report"])["job"] == 7 and x["step"] in ("done", "restart") and x, 900)
         print("    ", json.dumps(rep))
         if WIN: assert os.path.exists(r"C:\Program Files\PuTTY\putty.exe") and local("state")["apps"] == [APP]; print("ok   the app is installed")
+        mine = until("the app is reported with its version", lambda: next((a for a in srv.seen[key["id"]]["report"]["apps"] if a["id"] == APP["id"] and a["mine"]), None) if WIN else True, 120); print("    ", mine)
+        if WIN:
+            assert mine["state"] == "ok" and mine["version"]
+            srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 8, "apps": [APP], "update": True}}); t0 = time.time()
+            until("sent again: skipped", lambda: (x := srv.seen[key["id"]]["report"])["job"] == 8 and x["step"] in ("done", "restart") and not x["failed"], 120); print(f"     {time.time() - t0:.0f} s")
         for bad in (b"{}", b"x", b"\xff" * 100):
             try: urllib.request.urlopen(f"http://{IP}:{PORT}/client/poll", bad, 5); raise SystemExit("FAILED: nonsense accepted")
             except urllib.error.HTTPError as e: assert e.code == 403

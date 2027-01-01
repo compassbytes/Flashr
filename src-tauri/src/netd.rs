@@ -264,6 +264,7 @@ pub fn main() -> i32 {
             "client-job" => if let Ok(j) = serde_json::from_value::<crate::client::Job>(v["job"].clone()) { srv.seats.give(v["id"].as_str().unwrap_or(""), j); },
             "client-help" => srv.seats.help(v["id"].as_str().unwrap_or(""), v["code"].as_str().unwrap_or("")),
             "client-offer" => if let Ok(a) = serde_json::from_value(v["apps"].clone()) { srv.seats.offer(a); },
+            "client-look" => if let Ok(a) = serde_json::from_value(v["apps"].clone()) { srv.seats.look(a); },
             "client-gone" => srv.seats.forget(v["id"].as_str().unwrap_or("")),
             "client-exe" => *srv.client_exe.lock().unwrap() = v["path"].as_str().map(String::from),
             // Tijdelijke downloads die nu niemand gebruikt
@@ -1546,6 +1547,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if p == "bg.png" { return send_bytes(c, "image/png", &text_background(s), head); }
     if p == "client" || p == "client/" {
         let exe = s.client_exe.lock().unwrap().is_some();
+        if !exe && !head { s.ev(serde_json::json!({"ev":"client-need"})); }
         if !head { s.log_once(format!("{peer} client page"), || format!("{peer} opened the page of the Flashr Client")); }
         return send_bytes(c, "text/html; charset=utf-8", crate::client::page(&s.cfg.ip, s.cfg.port, exe).as_bytes(), head);
     }

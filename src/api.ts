@@ -865,15 +865,21 @@ export async function pcInstall(id: string): Promise<{ restart: boolean }> { if 
 
 // ---------- Flashr-Client ----------
 export type App = { id: string; name: string };
+/** Een programma op een laptop. ok = nieuw genoeg, old = `newest` is er, gone = weggehaald, failed = `why`. mine = via Flashr. */
+export type Has = App & { version: string; newest: string; state: "ok" | "old" | "gone" | "failed"; why: string; mine: boolean };
+/** Redenen die Flashr zelf geeft, in gewone taal. */
+export const whyNot = (x: { eUser: string; eThere: string; eList: string }, e: string) => e.replace("ONLY_USER", x.eUser).replace("NOT_THERE", x.eThere).replace(/NOT_LISTED|NO_INSTALLER/, x.eList);
 /** idle, look, drv, app, bios, power, restart of done */
-export type ClientReport = { pc: PcInfo; step: string; at: number; of: number; name: string; next: string; failed: string[]; job: number; checked: number; /** Wat er via Flashr op staat (namen uit de lijst van Microsoft). */ apps: string[] };
+export type ClientReport = { pc: PcInfo; step: string; at: number; of: number; name: string; next: string; failed: string[]; job: number; checked: number; apps: Has[] };
 /** Een laptop zoals FlashrNet hem ziet. `code` is leeg als hij gekoppeld is. */
 export type Seat = { id: string; name: string; ip: string; code: string; pc: PcInfo; report: ClientReport | null; ago: number | null; waiting: boolean };
 export type ClientView = { server: string; host: string; paired: boolean; online: boolean; code: string; help: string; report: ClientReport; apps: App[]; offer: App[] };
 export const clientAccept = (id: string): Promise<void> => invoke("client_accept", { id });
-export const clientSend = (ids: string[], job: { drivers: boolean; bios: boolean; apps: App[] }): Promise<void> => invoke("client_send", { ids, job });
+export const clientSend = (ids: string[], job: { drivers: boolean; bios: boolean; apps: App[]; update: boolean }): Promise<void> => invoke("client_send", { ids, job });
 export const clientHelp = (id: string, code: string): Promise<void> => invoke("client_help", { id, code });
 export const clientForget = (id: string): Promise<void> => invoke("client_forget", { id });
+/** Vraagt elke laptop of deze apps er al op staan. */
+export const clientLook = (apps: App[]): Promise<void> => isDemo ? Promise.resolve() : invoke("client_look", { apps });
 export const clientOffer = (apps: App[]): Promise<void> => invoke("client_offer", { apps });
 export const quickAssist = async (): Promise<void> => { if (!isDemo) await invoke("quick_assist"); };
 /** In de Client zelf: de stand, en wat de gebruiker vraagt. */

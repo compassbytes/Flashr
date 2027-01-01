@@ -268,7 +268,7 @@ fn clients_save(app: &AppHandle, v: &[client::Paired]) -> Result<(), String> {
     { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
     o.open(&new).and_then(|mut f| f.write_all(&serde_json::to_vec_pretty(v)?)).and_then(|_| std::fs::rename(&new, &p)).map_err(|e| e.to_string())
 }
-/// Het programma dat een laptop krijgt: deze Flashr zelf. Op Linux is dat er niet, dan komt de losse Windows-versie van GitHub.
+/// Het programma dat een laptop krijgt: deze Flashr zelf. Op Linux komt de losse Windows-versie van GitHub, zodra een laptop erom vraagt (zie "client-need").
 fn client_exe() -> Option<PathBuf> { if cfg!(windows) { std::env::current_exe().ok() } else { None } }
 
 fn to_seat(p: &mut Panel, id: &str, f: impl FnOnce(&mut Seat)) { if let Some(s) = p.st.seats.iter_mut().find(|s| s.seen.id == id) { f(s); } }
@@ -288,6 +288,9 @@ pub fn client_send(ids: Vec<String>, mut job: client::Job) -> Result<(), String>
 /// Wat laptops zelf mogen installeren: de kant-en-klare programma's uit de Deployer.
 #[tauri::command]
 pub fn client_offer(apps: Vec<client::App>) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-offer","apps":apps})); } }
+/// Gekozen in de Updater: staat het er al op?
+#[tauri::command]
+pub fn client_look(apps: Vec<client::App>) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-look","apps":apps})); } }
 #[tauri::command]
 pub fn client_help(id: String, code: String) { if let Some(p) = P.lock().unwrap().as_mut() { send(p, serde_json::json!({"cmd":"client-help","id":id,"code":code})); } }
 #[tauri::command(async)]
@@ -468,6 +471,22 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
                 x => { c.state = x.into(); c.total = 0; }
             }
             c.key = key; c.name = v["name"].as_str().unwrap_or("").into(); c.bytes = bytes;
+        }
+        "client-need" => {
+            static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if cfg!(windows) || BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) { return }
+            push_log(p, "Getting the Flashr Client for Windows from GitHub".into());
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let r = crate::update::windows_exe(&app).await;
+                if let Some(p) = P.lock().unwrap().as_mut() { match r {
+                    Ok(f) => { push_log(p, "The Flashr Client is ready for laptops".into()); send(p, serde_json::json!({"cmd":"client-exe","path":f})); }
+                    Err(e) => push_log(p, format!("The Flashr Client could not be downloaded: {e}")),
+                } }
+                // Niet bij elke klik opnieuw proberen
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
         }
         "need" => {
             let src = cat.get(n).cloned().unwrap_or(Src::None);

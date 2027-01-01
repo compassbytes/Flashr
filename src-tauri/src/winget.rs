@@ -142,7 +142,9 @@ fn fixed_args(id: &str) -> Option<&'static str> {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Plan { pub id: String, pub version: String, pub name: String, pub url: String, pub sha: String, pub kind: String, pub args: String, pub codes: String, pub user: bool, pub nested: Vec<String>, pub unzip: bool, pub needs: Vec<String> }
+pub struct Plan { pub id: String, pub version: String, pub name: String, pub url: String, pub sha: String, pub kind: String, pub args: String, pub codes: String, pub user: bool, pub nested: Vec<String>, pub unzip: bool, pub needs: Vec<String>,
+    /// Hieraan is het te herkennen als het op een pc staat: productcodes, namen in Windows, en het versienummer daar.
+    pub products: Vec<String>, pub titles: Vec<String>, pub shown: String }
 
 /// Waarde van de installer, of anders die voor het hele programma.
 fn pick<'a>(m: &'a Value, i: &'a Value, k: &str) -> Option<&'a Value> { i.get(k).filter(|v| !v.is_null()).or_else(|| m.get(k)).filter(|v| !v.is_null()) }
@@ -180,7 +182,11 @@ pub fn plan(id: &str, version: &str, m: &Value) -> Result<Plan, String> {
     let nested = pick(m, i, "NestedInstallerFiles").and_then(Value::as_sequence).into_iter().flatten().map(|f| text(f, "RelativeFilePath").replace('\\', "/")).filter(|f| !f.is_empty()).collect::<Vec<_>>();
     if unzip && nested.is_empty() { return Err("NO_INSTALLER".into()); }
     let needs = pick(m, i, "Dependencies").and_then(|d| d.get("PackageDependencies")).and_then(Value::as_sequence).into_iter().flatten().map(|d| text(d, "PackageIdentifier").to_string()).filter(|d| !d.is_empty()).collect();
-    Ok(Plan { id: id.into(), version: version.into(), name: text(m, "PackageName").into(), url: text(i, "InstallerUrl").into(), sha: text(i, "InstallerSha256").to_lowercase(), kind: kind.into(), args,
+    let entries: Vec<&Value> = pick(m, i, "AppsAndFeaturesEntries").and_then(Value::as_sequence).into_iter().flatten().collect();
+    let list = |own: &[&str], k: &str| own.iter().map(|x| x.to_string()).chain(entries.iter().map(|e| text(e, k).to_string())).filter(|x| !x.is_empty()).collect::<Vec<_>>();
+    let (products, titles) = (list(&[word(m, i, "ProductCode"), word(m, i, "PackageFamilyName")], "ProductCode"), list(&[], "DisplayName"));
+    let shown = entries.iter().map(|e| text(e, "DisplayVersion")).find(|v| !v.is_empty()).unwrap_or("").to_string();
+    Ok(Plan { products, titles, shown, id: id.into(), version: version.into(), name: text(m, "PackageName").into(), url: text(i, "InstallerUrl").into(), sha: text(i, "InstallerSha256").to_lowercase(), kind: kind.into(), args,
         codes: codes.iter().map(i64::to_string).collect::<Vec<_>>().join(","), user: word(m, i, "ElevationRequirement") == "elevationProhibited", nested, unzip, needs })
 }
 
