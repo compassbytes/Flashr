@@ -274,7 +274,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
       </div>
     </>}
 
-    {tab === "upd" && <Updater url={st?.running ? `http://${addr}:${pr.port}/update` : ""} fresh={<Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>} />}
+    {tab === "upd" && <Updater url={st?.running ? `http://${addr}:${pr.port}/client` : ""} fresh={<Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>} />}
 
     {tab === "ctl" && <div className="fn-admin">
       <nav>{SECS.map(([k, l, ic]) => <button key={k} className={sec === k ? "on" : ""} onClick={() => setSec(k)}><Icon name={ic} /> {l}</button>)}</nav>
