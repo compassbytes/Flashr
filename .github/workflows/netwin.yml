@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["**"]
-    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/updates.ps1]
+    paths: [.github/workflows/netwin.yml, tools/try_net_win.py, src-tauri/src/netd.rs, src-tauri/src/iscsi.rs, src-tauri/netboot/updates.ps1, src-tauri/netboot/winupdate.ps1, src-tauri/netboot/pc.ps1, tools/try_updates.ps1]
 
 concurrency:
   group: netwin-${{ github.ref }}

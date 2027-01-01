@@ -1592,7 +1592,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             };
         }
         if f == "winpeshl.ini" { return send_bytes(c, "text/plain", b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n", head); }
-        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&UPDATES.replace("@SRV@", &s.srv())).as_bytes(), head); }
+        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@SRV@", &s.srv())).as_bytes(), head); }
         if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n).as_bytes(), head); }
         return not_found(c);
     }

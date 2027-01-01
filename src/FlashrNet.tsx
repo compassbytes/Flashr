@@ -1,5 +1,7 @@
 /** FlashrNet-pagina: bovenaan het netwerk zelf (server, kabels, schermen van de andere pc's), daaronder alleen wat je nu nodig hebt. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Updater } from "./Updater";
+import { updaterTexts } from "./updaterTexts";
 import * as api from "./api";
 import type { Catalog, Item, UsbDisk } from "./api";
 import { AppIcon, DemoPcScreen, Flashy, Header, Icon, LookPicker, NbCatalog, NbStats, NbSticks, Overlay, useGb, useT } from "./App";
@@ -13,7 +15,7 @@ type State = "wait" | "menu" | "get" | "load" | "done" | "stuck" | "blocked" | "
 /** pct null = onbekend hoeveel er nog komt */
 type Pc = { id: string; ip: string; name: string; state: State; pct: number | null; key: string; sys: string; bios?: boolean; bytes: number; ago: number };
 const useX = () => netTexts(useT().locale);
-const Switch = ({ on, set, label, disabled }: { on: boolean; set: () => void; label: string; disabled?: boolean }) =>
+export const Switch = ({ on, set, label, disabled }: { on: boolean; set: () => void; label: string; disabled?: boolean }) =>
   <button className={"switch" + (on ? " on" : "")} aria-pressed={on} aria-label={label} disabled={disabled} onClick={set}><span /></button>;
 const Line = ({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) =>
   <div className="fn-line"><div className="grow"><strong>{title}</strong>{sub && <span className="muted small">{sub}</span>}</div>{children}</div>;
@@ -204,7 +206,7 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
 
   return <div className="page nb-page fn-page">
     <Header title="FlashrNet" sub={n.sub}>
-      <div className="seg fn-tabs">{([["over", x.over, "gauge"], ["pcs", x.pcs, "monitor"], ["menu", x.menu, "store"], ["ctl", x.admin, "gear"]] as const).map(([k, l, ic]) =>
+      <div className="seg fn-tabs">{([["over", x.over, "gauge"], ["pcs", x.pcs, "monitor"], ["menu", x.menu, "store"], ...(api.isDemo ? [["upd", updaterTexts(t.locale).tab, "refresh"]] : []), ["ctl", x.admin, "gear"]] as string[][]).map(([k, l, ic]) =>
         <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><Icon name={ic} /> {l}{k === "pcs" && waiting.length > 0 && <i className="fn-badge">{waiting.length}</i>}</button>)}</div>
     </Header>
     {(err || st?.error) && <p className="warn">{err ?? st?.error}</p>}
@@ -272,6 +274,8 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
       </div>
     </>}
 
+    {tab === "upd" && <Updater url={st?.running ? `http://${addr}:${pr.port}/update` : ""} fresh={<Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>} />}
+
     {tab === "ctl" && <div className="fn-admin">
       <nav>{SECS.map(([k, l, ic]) => <button key={k} className={sec === k ? "on" : ""} onClick={() => setSec(k)}><Icon name={ic} /> {l}</button>)}</nav>
       <div className="fn-sec" key={sec}>
@@ -296,7 +300,6 @@ export function FlashrNetPage({ catalog }: { catalog: Catalog }) {
           <Line title={x.limit} sub={x.limitSub}><Select value={pr.limit} onChange={(v) => set({ limit: Number(v) })}>{[0, 100, 50, 25, 10].map((m) => <option key={m} value={m}>{m ? `${m} MB/s` : x.free}</option>)}</Select></Line>
           <Line title={n.nic}><Select value={nic?.name ?? ""} disabled={on} onChange={(v) => set({ nic: v })}>{nics.map((x) => <option key={x.name} value={x.name}>{`${x.name} · ${x.direct ? n.dNic : x.ip}`}</option>)}</Select></Line>
           {nic?.direct && <Line title={x.inet} sub={x.inetSub}><Switch label={x.inet} on={pr.internet} set={() => set({ internet: !pr.internet })} /></Line>}
-          <Line title={x.upd} sub={x.updSub}><Switch label={x.upd} on={pr.updates} set={() => set({ updates: !pr.updates })} /></Line>
           <Line title={n.port}><input type="number" aria-label={n.port} min={1} max={65535} value={pr.port} disabled={on} onChange={(e) => set({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 8080)) })} /></Line>
           <Line title={n.fw} sub={n.fwSub}><Switch label={n.fw} on={pr.fw} disabled={on} set={() => set({ fw: !pr.fw })} /></Line></div>}
         {sec === "store" && <div className="card"><h3>{x.store}</h3>

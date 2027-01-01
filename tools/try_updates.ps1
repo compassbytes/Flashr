@@ -1,7 +1,8 @@
 # Runs src-tauri/netboot/updates.ps1 in Windows PowerShell with a made-up Windows Update, BitLocker and charger: nothing on this PC changes.
 # Checks what a virtual PC cannot show: a BIOS update only with the charger connected and with BitLocker paused, and never a second try.
 $ErrorActionPreference = "Stop"
-$text = (Get-Content src-tauri\netboot\updates.ps1 -Raw) -replace '\$p = \[System\.Windows[^\r\n]*', '$p = Power'
+$common = (Get-Content src-tauri\netboot\winupdate.ps1 -Raw) -replace '(?s)function Power \{.*?\n\}', ''
+$text = (Get-Content src-tauri\netboot\updates.ps1 -Raw).Replace("@COMMON@", $common)
 $script:bad = 0
 function check($what, $ok) { if ($ok) { "ok   $what" } else { "FAIL $what"; $script:bad++ } }
 function Power { $script:sleeps++; if ($script:charger -and $script:sleeps -gt 3) { $script:power = "Online" }; [pscustomobject]@{ PowerLineStatus = $script:power; BatteryLifePercent = 0.8 } }
@@ -9,7 +10,7 @@ function Start-Sleep($n) { if (++$script:naps -gt 20) { throw "END" } }
 function Invoke-WebRequest($u) { if ($u -match "/say/(.*)") { [void]$script:said.Add([uri]::UnescapeDataString($Matches[1])) } else { throw "no time" } }
 function sc.exe { [void]$script:did.Add("service $($args[0])") }
 function Get-CimInstance { if ($script:lock -ge 0) { [pscustomobject]@{ v = 1 } } }
-function Invoke-CimMethod($v, $name) { if ($name -eq "DisableKeyProtectors") { [void]$script:did.Add("pause"); if (-not $script:stuck) { $script:lock = 0 } } else { [pscustomobject]@{ ProtectionStatus = $script:lock } } }
+function Invoke-CimMethod($v, $name) { if ($name -eq "DisableKeyProtectors") { [void]$script:did.Add("pause"); if (-not $script:stuck) { $script:lock = 0 } } else { [pscustomobject]@{ ProtectionStatus = $script:lock; ConversionStatus = 1 } } }
 function New-Object($name, $ComObject) {
   if ($ComObject -eq "Microsoft.Update.UpdateColl") { return ,[Collections.ArrayList]::new() }
   $o = [pscustomobject]@{}
@@ -46,4 +47,13 @@ $script:offer = @($fw); $script:lock = 1; $script:stuck = $true; $script:power =
 check "no BIOS update when BitLocker does not pause" ($order -eq "pause,service delete")
 $script:offer = @(); $script:lock = -1; start_pc
 check "nothing to do: gone at once" ($order -eq "service delete")
+
+# The app asks this PC itself: what is it, and what does the real Windows Update have for it. Nothing is installed
+Remove-Item function:New-Object, function:Get-CimInstance, function:Invoke-CimMethod, function:Power, function:Invoke-WebRequest, function:Start-Sleep
+$app = (Get-Content src-tauri\netboot\pc.ps1 -Raw).Replace("@COMMON@", (Get-Content src-tauri\netboot\winupdate.ps1 -Raw))
+$i = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "`$mode='info'; $($app.Replace('"', '\"'))"; $i
+$i = $i | ConvertFrom-Json
+check "the app knows this PC" ($i.model -and $i.system -match "Windows" -and $i.bios -and $i.plugged -is [bool])
+$l = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "`$mode='find'; $($app.Replace('"', '\"'))"; "$l"
+check "the app gets a list" ("$l".StartsWith("[") -and $LASTEXITCODE -eq 0)
 exit $bad
