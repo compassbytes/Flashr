@@ -1,7 +1,7 @@
 # Flashr: runs in a Windows 10 or 11 that was just installed with FlashrNet, or that got it from Updates in the FlashrNet menu. Gets the drivers and the BIOS update for this PC from
 # Windows Update, once someone has answered the first questions of Windows. After that this script and its service are gone.
 # It never restarts the PC by itself: a BIOS update is ready then, and the PC installs it at its next restart.
-param($Me = $PSCommandPath, $Server = "@SRV@", $What = "both")
+param($Me = $PSCommandPath, $Server = "@SRV@", $What = "@WHAT@")
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 $name = "FlashrUpdates"
 if (-not $Me) {
@@ -21,6 +21,7 @@ function Finish($text) { Say $text; [void](& sc.exe delete $name); Remove-Item $
 # What was tried already, also before a restart: one line for each time
 function Times($u) { @(Get-Content $list -ErrorAction SilentlyContinue | Where-Object { $_ -eq $u.Identity.UpdateID }).Count }
 @COMMON@
+@CLIENT@
 # Not during the first questions: a new network driver would break the connection there
 while ($true) { $x = Get-ItemProperty HKLM:\SYSTEM\Setup; if ($x.OOBEInProgress -ne 1 -and $x.SystemSetupInProgress -ne 1) { break }; Start-Sleep 15 }
 if (-not (Test-Path $list)) {
@@ -37,6 +38,8 @@ function Hold { if (Pause-BitLocker) { Say "BitLocker is paused until the next r
 $restart = $false; $staged = $false; $told = ""
 while ($true) {
   if ([math]::Abs(((Get-Date).ToUniversalTime() - $since).TotalDays) -gt 14) { Finish "stopped looking for drivers and BIOS after two weeks"; return }
+  $client = Client
+  if ($What -eq "client") { if ($client) { Finish "this Windows is ready"; return }; Start-Sleep 60; continue }
   try {
     $session = Session; $all = @(Find-Updates $session)
   } catch {
@@ -52,7 +55,7 @@ while ($true) {
     foreach ($u in $drivers) { Add-Content $list $u.Identity.UpdateID; try { if (Install $session $u) { $restart = $true }; Say "driver installed: $($u.Title)" } catch { Say "driver $($u.Title) failed: $($_.Exception.Message)"; Start-Sleep 60 } }
     continue
   }
-  if (-not $bios) { break }
+  if (-not $bios) { if ($client -or $restart) { break }; Start-Sleep 60; continue }
   if (-not (Plugged)) {
     if ($told -ne "power") { $told = "power"; Say "a BIOS update is waiting: connect the charger of this PC (battery at least 30%)" }
     Start-Sleep 60; continue

@@ -16,6 +16,8 @@ fn main() {
         #[cfg(windows)]
         Some("--client-watch") => std::process::exit(flashr_app_lib::client_watch()),
         #[cfg(windows)]
+        Some("--client-install") => std::process::exit(flashr_app_lib::client_install_quiet(&std::env::args().nth(2).unwrap_or_default())),
+        #[cfg(windows)]
         Some("--client-remove") => std::process::exit(flashr_app_lib::client_remove()),
         Some("--client") => true,
         _ => false,

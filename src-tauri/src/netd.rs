@@ -57,6 +57,7 @@ struct Cfg {
     /// Laptops met de Flashr-Client die al gekoppeld zijn, en het programma dat een nieuwe laptop krijgt.
     #[serde(default)] clients: Vec<crate::client::Paired>,
     #[serde(default)] client_exe: Option<String>,
+    #[serde(default)] client_key: Option<String>,
     /// Programma's die laptops zelf mogen kiezen
     #[serde(default)] offer: Vec<crate::client::App>,
     #[serde(default)] opts: Opts,
@@ -84,6 +85,8 @@ struct Opts {
     #[serde(default)] internet: bool,
     /// Na een gewone installatie van Windows 10 of 11 haalt die pc zelf drivers en de BIOS-update op bij Windows Update.
     #[serde(default)] updates: bool,
+    /// Nieuwe Windows krijgt de Flashr-Client meteen mee.
+    #[serde(default)] client: bool,
     /// Per pc het soort menu: "gfx" = altijd grafisch, "text" = altijd tekst, leeg = automatisch.
     #[serde(default)] styles: HashMap<String, String>,
     /// Uiterlijk van het grafische menu: "light" of "dark", zoals op een stick.
@@ -219,7 +222,7 @@ pub fn main() -> i32 {
     }
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
-        cfg: cfg.clone(), seats: crate::client::Seats::new(cfg.clients.clone(), hostname()), client_exe: Mutex::new(cfg.client_exe.clone()), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
+        cfg: cfg.clone(), seats: crate::client::Seats::new(cfg.clients.clone(), hostname(), cfg.client_key.as_deref().and_then(crate::client::Me::from)), client_exe: Mutex::new(cfg.client_exe.clone()), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
         stop: false.into(), silent: Mutex::new(HashMap::new()), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
@@ -240,6 +243,8 @@ pub fn main() -> i32 {
     }); }
     { let s = srv.clone(); std::thread::spawn(move || idle_watch(s)); }
     { let s = srv.clone(); std::thread::spawn(move || diag_watch(s)); }
+    { let s = srv.clone(); std::thread::spawn(move || client_find(s)); }
+    if srv.opts.lock().unwrap().client { need_client(&srv); }
     #[cfg(windows)]
     { let s = srv.clone(); std::thread::spawn(move || firewall_watch(s)); }
     let guard = own.map(|o| { let s = srv.clone(); std::thread::spawn(move || direct_guard(s, o)) });
@@ -1008,9 +1013,35 @@ fn upd_host(it: &[Item]) -> Option<usize> {
     it.iter().position(|x| ok(x) && x.c.name.contains("11")).or_else(|| it.iter().position(ok))
 }
 const PESHL: &[u8] = b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n";
-fn updates_ps1(s: &Srv) -> String { UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@SRV@", &s.srv()) }
-/// Alleen als het aanstaat, en niet voor Windows Server. Of het Windows 10 of nieuwer is, ziet win_cmd op de pc zelf.
-fn updates_on(s: &Srv, name: &str) -> bool { s.opts.lock().unwrap().updates && !name.to_lowercase().contains("server") }
+fn updates_ps1(s: &Srv, what: &str, client: &str) -> String { UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@CLIENT@", client).replace("@WHAT@", what).replace("@SRV@", &s.srv()) }
+/// Voor een nieuwe Windows: haalt de Flashr-Client hier op en installeert hem. Leeg als dat niet aanstaat.
+/// De controle van het bestand gaat mee: later zit die laptop misschien op een ander netwerk met hetzelfde adres.
+fn client_ps1(s: &Srv) -> String {
+    let none = "function Client { $true }".to_string();
+    if !s.opts.lock().unwrap().client { return none; }
+    let (Some(me), Some(exe)) = (&s.seats.me, s.client_exe.lock().unwrap().clone()) else { need_client(s); s.log("The Flashr Client is not ready yet, so this PC starts without it"); return none };
+    let Some(sum) = sha_of(&exe) else { return none };
+    include_str!("../netboot/client-get.ps1").trim_end().replace("@HOME@", &me.home()).replace("@SHA@", &sum)
+}
+fn sha_of(p: &str) -> Option<String> {
+    use sha2::Digest;
+    static DONE: Mutex<Option<(String, String)>> = Mutex::new(None);
+    let mut d = DONE.lock().unwrap();
+    if let Some((_, h)) = d.as_ref().filter(|x| x.0 == p) { return Some(h.clone()); }
+    let (mut f, mut h) = (std::fs::File::open(p).ok()?, sha2::Sha256::new()); std::io::copy(&mut f, &mut h).ok()?;
+    let h = hex::encode(h.finalize()); *d = Some((p.into(), h.clone())); Some(h)
+}
+fn need_client(s: &Srv) { if s.client_exe.lock().unwrap().is_none() { s.ev(serde_json::json!({"ev":"client-need"})); } }
+/// Laptops met de Client vragen op het netwerk waar hun FlashrNet is; het adres van deze pc kan veranderen.
+fn client_find(s: Arc<Srv>) {
+    let Some(me) = &s.seats.me else { return };
+    // Op Linux komt een bericht aan iedereen alleen binnen als er geen adres gekozen is
+    let Ok(u) = UdpSocket::bind((if cfg!(windows) { s.cfg.ip.as_str() } else { "0.0.0.0" }, crate::client::FIND)) else { s.log("Laptops cannot look this PC up: the port for it is in use"); return };
+    let _ = u.set_read_timeout(Some(Duration::from_secs(1))); let mut b = [0u8; 512];
+    while !s.stop.load(std::sync::atomic::Ordering::Relaxed) { if let Ok((n, from)) = u.recv_from(&mut b) { if let Some(a) = me.here(&b[..n], s.cfg.port) { let _ = u.send_to(a.as_bytes(), from); } } }
+}
+/// Alleen als drivers en BIOS of de Flashr-Client aanstaat, en niet voor Windows Server. Of het Windows 10 of nieuwer is, ziet win_cmd op de pc zelf.
+fn updates_on(s: &Srv, name: &str) -> bool { let on = { let o = s.opts.lock().unwrap(); o.updates || o.client }; on && !name.to_lowercase().contains("server") }
 
 /// Drivers voor netwerkkaarten die Windows Setup zelf niet kent (nieuwe laptops): de namen in de map die de app vult.
 fn lan_files(s: &Srv) -> Vec<String> {
@@ -1319,7 +1350,7 @@ fn firewall(s: &Srv, on: bool) {
     {
         let fw = |a: &[&str]| std::process::Command::new("firewall-cmd").args(a).output().map(|o| o.status.success()).unwrap_or(false);
         let ufw = |a: &[&str]| std::process::Command::new("ufw").args(a).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())).unwrap_or((false, String::new()));
-        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.extend(["68/udp", "53/udp", "123/udp", "80/tcp", "443/tcp"].map(String::from)); } p };
+        let ports_ufw = |s: &Srv| { let mut p = vec!["67/udp".to_string(), "69/udp".into(), format!("{}/udp", crate::client::FIND), "4011/udp".into(), format!("{}/tcp", s.cfg.port)]; if s.cfg.direct { p.extend(["68/udp", "53/udp", "123/udp", "80/tcp", "443/tcp"].map(String::from)); } p };
         if !fw(&["--state"]) {
             // Ubuntu/Mint: ufw in plaats van firewalld
             if ufw(&["status"]).1.contains("Status: active") {
@@ -1330,7 +1361,7 @@ fn firewall(s: &Srv, on: bool) {
             return;
         }
         let flag = if on { "--add-port" } else { "--remove-port" };
-        let mut ports = vec!["67/udp".to_string(), "69/udp".into(), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
+        let mut ports = vec!["67/udp".to_string(), "69/udp".into(), format!("{}/udp", crate::client::FIND), "4011/udp".into(), format!("{}/tcp", s.cfg.port)];
         if s.cfg.direct { ports.extend(["68/udp", "53/udp", "123/udp", "80/tcp", "443/tcp"].map(String::from)); } // 53, 123, 80 en 443: internet en de tijd doorgeven. 68: antwoord van een router, om te zien of die er is
         for p in &ports { fw(&[&format!("{flag}={p}")]); }
         if on { s.log(format!("Firewall: opened {} until you stop", ports.join(", "))); }
@@ -1636,7 +1667,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             return match f {
                 "winpeshl.ini" => send_bytes(c, "text/plain", PESHL, head),
                 "flashr.cmd" => send_bytes(c, "text/plain", include_str!("../netboot/updates.cmd").replace("@NAME@", k.0).replace("@WHAT@", k.1).replace("\r\n", "\n").replace('\n', "\r\n").as_bytes(), head),
-                "flashr-updates.ps1" => send_bytes(c, "text/plain", updates_ps1(s).as_bytes(), head),
+                "flashr-updates.ps1" => send_bytes(c, "text/plain", updates_ps1(s, "both", "function Client { $true }").as_bytes(), head),
                 _ => not_found(c),
             };
         }
@@ -1648,13 +1679,13 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             return match (f, zip) {
                 ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
                 ("flashr.cmd", z) => send_bytes(c, "text/plain", pe_cmd(s, n, z.is_some()).as_bytes(), head),
-                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@SRV@", &s.srv()).as_bytes(), head),
+                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@CLIENT@", &client_ps1(s)).replace("@SRV@", &s.srv()).as_bytes(), head),
                 ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
             };
         }
         if f == "winpeshl.ini" { return send_bytes(c, "text/plain", PESHL, head); }
-        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&updates_ps1(s)).as_bytes(), head); }
+        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&updates_ps1(s, if s.opts.lock().unwrap().updates { "both" } else { "client" }, &client_ps1(s))).as_bytes(), head); }
         if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n).as_bytes(), head); }
         return not_found(c);
     }

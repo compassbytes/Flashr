@@ -2,14 +2,16 @@
 """Flashr Client against the FlashrNet server, both for real on this PC: page, download, connecting with a code, sending a job.
    python3 tools/try_client.py <flashr program>
    Linux: as root (network ports), nothing is installed. Windows: as administrator; really installs the Client and an app, and removes the Client."""
-import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 EXE = os.path.abspath(sys.argv[1]); PORT = 18080; WIN = os.name == "nt"; IP = "127.0.0.1"
 if WIN:
     # Windows does not let a server use its network ports on 127.0.0.1. Nothing is sent here, this only asks for the own address
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u: u.connect(("8.8.8.8", 53)); IP = u.getsockname()[0]
 APP = {"id": "PuTTY.PuTTY", "name": "PuTTY"} if WIN else {"id": "x & calc", "name": "no"}
 DIR = r"C:\Program Files\Flashr Client"; DATA = r"C:\ProgramData\Flashr Client"
-def ps(c): return subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip()
+# Started from PowerShell 7, Windows PowerShell cannot find its own modules
+CLEAN = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+def ps(c): return subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True, env=CLEAN).stdout.strip()
 def local(q):
     with socket.create_connection(("127.0.0.1", 47811), 5) as c:
         c.sendall(f"FLASHR {q}\n".encode()); b = b""
@@ -24,10 +26,10 @@ def until(what, f, secs=40):
         time.sleep(.3)
     raise SystemExit(f"FAILED: {what}")
 class Server:
-    def __init__(s, clients):
+    def __init__(s, clients, ip=IP, port=PORT):
         s.p = subprocess.Popen([EXE, "--netserver"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         s.seen, s.paired = {}, None
-        s.say({"ip": IP, "port": PORT, "items": [], "clients": clients, "client_exe": EXE}); threading.Thread(target=s.read, daemon=True).start()
+        s.say({"ip": ip, "port": port, "items": [], "clients": clients, "client_exe": EXE, "client_key": SEED}); threading.Thread(target=s.read, daemon=True).start()
     def say(s, v): s.p.stdin.write(json.dumps(v) + "\n"); s.p.stdin.flush()
     def read(s):
         for l in s.p.stdout:
@@ -37,7 +39,8 @@ class Server:
             elif v["ev"] in ("log", "error"): print("    ", v["msg"])
     def stop(s): s.say({"cmd": "stop"}); s.p.wait(20)
 def get(p): return urllib.request.urlopen(f"http://{IP}:{PORT}/{p}", timeout=10)
-with tempfile.TemporaryDirectory() as d:
+SEED, HOME = "11" * 32, "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
     env = {**os.environ, "FLASHR_CLIENT_DIR": d}
     start = lambda: subprocess.Popen([EXE, "--client-agent"], env=env)
     srv, agent = Server([]), None if WIN else start()
@@ -82,12 +85,29 @@ with tempfile.TemporaryDirectory() as d:
             assert mine["state"] == "ok" and mine["version"]
             srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 8, "apps": [APP], "update": True}}); t0 = time.time()
             until("sent again: skipped", lambda: (x := srv.seen[key["id"]]["report"])["job"] == 8 and x["step"] in ("done", "restart") and not x["failed"], 120); print(f"     {time.time() - t0:.0f} s")
+        if not WIN:
+            # Another address for the PC with FlashrNet: the laptop looks it up
+            srv.stop(); srv = Server([key], port=PORT + 1); until("found at another address", lambda: local("state")["online"] and local("state")["server"].endswith(f":{PORT + 1}"), 90)
+            srv.stop(); srv = Server([key]); until("back at the first address", lambda: get("client"))
         for bad in (b"{}", b"x", b"\xff" * 100):
             try: urllib.request.urlopen(f"http://{IP}:{PORT}/client/poll", bad, 5); raise SystemExit("FAILED: nonsense accepted")
             except urllib.error.HTTPError as e: assert e.code == 403
         print("ok   nonsense is refused")
         if WIN:
             subprocess.run([DIR + r"\Flashr-Client.exe", "--client-remove"]); until("removed again", lambda: not os.path.exists(DIR) and not os.path.exists(DATA) and not ps("Get-ScheduledTask 'Flashr Client' -ErrorAction SilentlyContinue"))
+        # Now the way it comes along with a new Windows: no address, only which FlashrNet it belongs to
+        srv.stop(); srv = Server([])
+        if WIN:
+            get_it = open(os.path.join(os.path.dirname(__file__), "../src-tauri/netboot/client-get.ps1")).read().replace("@HOME@", HOME).replace("@SHA@", hashlib.sha256(open(EXE, "rb").read()).hexdigest())
+            out = ps(f"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $Server='{IP}:{PORT}'; function Say($t) {{ Write-Output \"said: $t\" }}\n{get_it}\nClient"); print("    ", out); assert out.endswith("True")
+        else:
+            agent.kill(); agent.wait(); env["FLASHR_CLIENT_DIR"] = d + "/new"; os.mkdir(d + "/new"); open(d + "/new/client.json", "w").write(json.dumps({"home": "22" * 32})); agent = start()
+            until("the client answers", lambda: local("state")); time.sleep(5); assert not srv.seen and not local("state")["server"]; print("ok   it does not go to another FlashrNet")
+            agent.kill(); agent.wait(); open(d + "/new/client.json", "w").write(json.dumps({"home": HOME})); agent = start()
+        code = until("it found its FlashrNet by itself", lambda: local("state")["code"], 60)
+        seat = until("it waits in the Updater", lambda: next((x for x in srv.seen.values() if x["code"] == code), None))
+        srv.say({"cmd": "client-ok", "id": seat["id"]}); until("connected with one click", lambda: local("state")["paired"])
+        if WIN: subprocess.run([DIR + r"\Flashr-Client.exe", "--client-remove"]); until("removed again", lambda: not os.path.exists(DIR) and not os.path.exists(DATA))
     finally:
         if agent: agent.kill()
         srv.stop() if srv.p.poll() is None else None

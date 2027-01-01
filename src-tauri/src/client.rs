@@ -5,7 +5,7 @@
 //! kanten, en de laptop legt zijn sleutel vast voordat hij die van de server ziet: wie ertussen zit, krijgt dus een andere code.
 //! Daarna draagt elk bericht een handtekening met de gedeelde sleutel. De server stuurt nooit een programma of opdrachtregel,
 //! alleen wát er bijgewerkt moet worden; de laptop haalt het zelf bij de officiële bron.
-use ring::{agreement, digest, hmac, rand::{SecureRandom, SystemRandom}};
+use ring::{agreement, digest, hmac, rand::{SecureRandom, SystemRandom}, signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 
@@ -53,7 +53,7 @@ pub struct Report {
 #[serde(default)]
 pub struct Hello { pub id: String, pub name: String, /** Vastgelegde sleutel, zie boven. */ pub commit: String, pub pc: Pc }
 #[derive(Serialize, Deserialize, Default, Debug)]
-pub struct Welcome { pub key: String, pub host: String }
+pub struct Welcome { pub key: String, pub host: String, /** Handtekening van deze FlashrNet, zie `Me`. */ #[serde(default)] pub sig: String }
 #[derive(Serialize, Deserialize, Default, Debug)]
 pub struct Show { pub id: String, pub key: String }
 /// Een bericht met handtekening. `n` loopt altijd op, dus een oud bericht telt niet nog eens.
@@ -62,7 +62,7 @@ pub struct Signed { #[serde(default)] pub id: String, pub n: u64, pub body: Stri
 /// Het antwoord aan een gekoppelde laptop.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(default)]
-pub struct Answer { pub job: Option<Job>, /** Code van Quick Assist, als de beheerder wil meekijken. */ pub help: String, pub host: String, /** Programma's die de gebruiker van de laptop zelf mag kiezen. */ pub offer: Vec<App>, /** Waarvan de beheerder wil weten of het er al op staat. */ pub look: Vec<App> }
+pub struct Answer { pub job: Option<Job>, /** Code van Quick Assist, als de beheerder wil meekijken. */ pub help: String, pub host: String, /** Programma's die de gebruiker van de laptop zelf mag kiezen. */ pub offer: Vec<App>, /** Waarvan de beheerder wil weten of het er al op staat. */ pub look: Vec<App>, /** Herkenning van deze FlashrNet, om hem later terug te vinden. */ pub home: String }
 
 // ---------- Sleutels ----------
 
@@ -109,6 +109,56 @@ fn tidy(s: &str) -> String { s.chars().filter(|c| !c.is_control()).take(80).coll
 /// Alleen namen die in de lijst van winget kunnen staan.
 pub fn good_app(id: &str) -> bool { id.len() <= 128 && id.contains('.') && !id.contains("..") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b)) }
 
+// ---------- Welke FlashrNet? ----------
+
+/// Poort waar een laptop op het eigen netwerk vraagt waar zijn FlashrNet is.
+pub const FIND: u16 = 47810;
+
+/// De vaste sleutel van deze FlashrNet. De openbare helft (`home`) mag iedereen zien: die gaat mee met een Client die Flashr
+/// zelf installeert. Zo'n laptop koppelt dus nooit met een andere server, en er staat geen geheim op de stick.
+pub struct Me(Ed25519KeyPair);
+impl Me {
+    pub fn from(seed: &str) -> Option<Me> { Ed25519KeyPair::from_seed_unchecked(&hex::decode(seed.trim()).ok()?).ok().map(Me) }
+    pub fn home(&self) -> String { hex::encode(self.0.public_key().as_ref()) }
+    fn sign(&self, what: &str) -> String { hex::encode(self.0.sign(what.as_bytes()).as_ref()) }
+    /// Antwoord op `question`; niets als het geen goede vraag is.
+    pub fn here(&self, q: &[u8], port: u16) -> Option<String> {
+        let n = std::str::from_utf8(q).ok()?.strip_prefix("FLASHR-CLIENT? ")?.get(..32).filter(|n| good_id(n))?;
+        // De vraag is altijd groter dan het antwoord: zo is dit niet te misbruiken om anderen te bestoken
+        (q.len() >= ASK).then(|| format!("FLASHR-CLIENT! {port} {}", self.sign(&format!("here|{n}|{port}"))))
+    }
+}
+const ASK: usize = 200;
+pub fn good_home(h: &str) -> bool { h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()) }
+fn by(home: &str, what: &str, sig: &str) -> bool {
+    good_home(home) && hex::decode(sig).is_ok_and(|s| UnparsedPublicKey::new(&ED25519, hex::decode(home).unwrap_or_default()).verify(what.as_bytes(), &s).is_ok())
+}
+pub fn question(n: &str) -> String { format!("{:<ASK$}", format!("FLASHR-CLIENT? {n}")) }
+/// Poort van de server, als dit antwoord echt van `home` komt.
+pub fn found(home: &str, n: &str, a: &[u8]) -> Option<u16> {
+    let (port, sig) = std::str::from_utf8(a).ok()?.strip_prefix("FLASHR-CLIENT! ")?.split_once(' ')?;
+    let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
+    by(home, &format!("here|{n}|{port}"), sig).then_some(port)
+}
+/// Is dit welkom van `home`? `commit` is wat de laptop net zelf stuurde, dus een oud antwoord past nooit.
+pub fn from_home(home: &str, commit: &str, w: &Welcome) -> bool { by(home, &format!("welcome|{commit}|{}", w.key), &w.sig) }
+
+/// Leest de vaste sleutel van deze pc, of maakt hem.
+pub fn me(dir: &std::path::Path) -> Result<String, String> {
+    let p = dir.join("flashrnet-key");
+    if let Some(s) = std::fs::read_to_string(&p).ok().filter(|s| Me::from(s).is_some()) { return Ok(s.trim().into()); }
+    let s = hex::encode(random::<32>()); let _ = std::fs::create_dir_all(dir);
+    write_own(&p, s.as_bytes())?; Ok(s)
+}
+/// Schrijft een bestand dat alleen deze gebruiker mag lezen.
+pub fn write_own(p: &std::path::Path, b: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let new = p.with_extension("new"); let mut o = std::fs::OpenOptions::new(); o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+    o.open(&new).and_then(|mut f| f.write_all(b)).and_then(|_| std::fs::rename(&new, p)).map_err(|e| e.to_string())
+}
+
 // ---------- De server ----------
 
 /// Een gekoppelde laptop, zoals de app hem bewaart.
@@ -119,7 +169,7 @@ pub struct Paired { pub id: String, pub name: String, pub key: String, pub pc: P
 struct Seat { name: String, pc: Pc, key: String, paired: bool, code: String, commit: String, half: Option<Half>, last: Instant, n: u64, job: Option<Job>, help: String }
 
 /// Alle laptops met de Client die de server kent.
-pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, offer: Mutex<Vec<App>>, look: Mutex<Vec<App>> }
+pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, pub me: Option<Me>, offer: Mutex<Vec<App>>, look: Mutex<Vec<App>> }
 
 /// Wat de app over een laptop moet weten.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -127,9 +177,9 @@ pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, offer: Mutex
 pub struct Seen { pub id: String, pub name: String, pub ip: String, /** Leeg = gekoppeld. */ pub code: String, pub pc: Pc, pub report: Option<Report> }
 
 impl Seats {
-    pub fn new(known: Vec<Paired>, host: String) -> Seats {
+    pub fn new(known: Vec<Paired>, host: String, me: Option<Me>) -> Seats {
         let all = known.into_iter().filter(|p| good_id(&p.id)).map(|p| (p.id, Seat { name: p.name, pc: p.pc, key: p.key, paired: true, code: String::new(), commit: String::new(), half: None, last: Instant::now(), n: 0, job: None, help: String::new() })).collect();
-        Seats { all: Mutex::new(all), host, offer: Mutex::new(vec![]), look: Mutex::new(vec![]) }
+        Seats { all: Mutex::new(all), host, me, offer: Mutex::new(vec![]), look: Mutex::new(vec![]) }
     }
     /// Een bericht van een laptop: antwoord, en wat de app moet weten. Geen antwoord = niet geldig.
     pub fn post(&self, what: &str, body: &[u8], ip: &str) -> Option<(String, Option<Seen>)> {
@@ -143,8 +193,9 @@ impl Seats {
                 all.retain(|_, s| s.paired || s.last.elapsed() < Duration::from_secs(600));
                 if all.values().filter(|s| !s.paired).count() >= WAITING && !all.contains_key(&h.id) { return None; }
                 let half = Half::new(); let key = hex::encode(&half.public);
+                let sig = self.me.as_ref().map(|m| m.sign(&format!("welcome|{}|{key}", h.commit))).unwrap_or_default();
                 all.insert(h.id, Seat { name: tidy(&h.name), pc: clean(h.pc), key: String::new(), paired: false, code: String::new(), commit: h.commit, half: Some(half), last: Instant::now(), n: 0, job: None, help: String::new() });
-                Some((serde_json::to_string(&Welcome { key, host: self.host.clone() }).ok()?, None))
+                Some((serde_json::to_string(&Welcome { key, host: self.host.clone(), sig }).ok()?, None))
             }
             "show" => {
                 let h: Show = serde_json::from_slice(body).ok()?;
@@ -168,7 +219,7 @@ impl Seats {
                 for a in &mut r.apps { for x in [&mut a.name, &mut a.version, &mut a.newest, &mut a.state, &mut a.why] { *x = tidy(x); } }
                 s.pc = r.pc.clone();
                 if s.job.as_ref().is_some_and(|j| j.no <= r.job) { s.job = None; }
-                let a = Answer { job: s.job.clone(), help: std::mem::take(&mut s.help), host: self.host.clone(), offer: self.offer.lock().unwrap().clone(), look: self.look.lock().unwrap().clone() };
+                let a = Answer { job: s.job.clone(), help: std::mem::take(&mut s.help), host: self.host.clone(), offer: self.offer.lock().unwrap().clone(), look: self.look.lock().unwrap().clone(), home: self.me.as_ref().map(Me::home).unwrap_or_default() };
                 let seen = Seen { id: m.id.clone(), name: s.name.clone(), ip: ip.into(), code: String::new(), pc: s.pc.clone(), report: Some(r) };
                 Some((serde_json::to_string(&sign(&s.key, "s", &m.id, m.n, &a)).ok()?, Some(seen)))
             }
@@ -221,7 +272,7 @@ mod tests {
     }
     #[test]
     fn pairs_and_works() {
-        let s = Seats::new(vec![], "PC".into()); let (key, code) = joined(&s);
+        let s = Seats::new(vec![], "PC".into(), None); let (key, code) = joined(&s);
         assert!(code.len() == 7 && code.as_bytes()[3] == b' ');
         let r = Report { step: "idle".into(), ..Default::default() };
         // Zonder goedkeuring krijgt hij niets
@@ -236,12 +287,12 @@ mod tests {
         let (a, seen): (Signed, _) = post(&s, "poll", &sign(&key, "c", ID, 3, &Report { job: 1, ..r.clone() })).unwrap();
         assert!(open::<Answer>(&key, "s", ID, &a).unwrap().job.is_none() && seen.unwrap().report.is_some());
         // Na een herstart van de server kent hij hem nog
-        let s = Seats::new(vec![p], "PC".into());
+        let s = Seats::new(vec![p], "PC".into(), None);
         assert!(post::<Signed>(&s, "poll", &sign(&key, "c", ID, 9, &r)).is_some());
     }
     #[test]
     fn refuses_what_is_not_right() {
-        let s = Seats::new(vec![], "PC".into()); let (key, _) = joined(&s); s.accept(ID); let r = Report::default();
+        let s = Seats::new(vec![], "PC".into(), None); let (key, _) = joined(&s); s.accept(ID); let r = Report::default();
         assert!(post::<Signed>(&s, "poll", &sign(&key, "c", ID, 5, &r)).is_some());
         // Oud bericht, verkeerde sleutel, antwoord als vraag, veranderde inhoud
         assert!(post::<Signed>(&s, "poll", &sign(&key, "c", ID, 5, &r)).is_none());
@@ -255,6 +306,17 @@ mod tests {
         assert!(post::<Welcome>(&s, "hello", &Hello { id: other.clone(), commit: a.commit(), ..Default::default() }).is_some());
         assert!(post::<serde_json::Value>(&s, "show", &Show { id: other, key: hex::encode(&b.public) }).is_none());
         for b in [&b""[..], b"{}", b"[1]", b"\xff"] { for w in ["hello", "show", "poll", "x"] { assert!(s.post(w, b, "").is_none()); } }
+    }
+    #[test]
+    fn a_client_from_flashr_knows_its_own_server() {
+        let (me, other) = (Me::from(&"11".repeat(32)).unwrap(), Me::from(&"22".repeat(32)).unwrap()); let (home, n) = (me.home(), "a".repeat(32));
+        let a = me.here(question(&n).as_bytes(), 8080).unwrap();
+        assert_eq!(found(&home, &n, a.as_bytes()), Some(8080)); assert!(a.len() <= question(&n).len());
+        assert!(found(&other.home(), &n, a.as_bytes()).is_none() && found(&home, &"b".repeat(32), a.as_bytes()).is_none() && found(&home, &n, a.replace("8080", "8081").as_bytes()).is_none() && found("", &n, a.as_bytes()).is_none());
+        for q in ["", "FLASHR-CLIENT? ", "FLASHR-CLIENT? é", &format!("FLASHR-CLIENT? {n}")] { assert!(me.here(q.as_bytes(), 1).is_none()); }
+        let s = Seats::new(vec![], "PC".into(), Some(me)); let c = Half::new().commit();
+        let (w, _): (Welcome, _) = post(&s, "hello", &Hello { id: ID.into(), commit: c.clone(), ..Default::default() }).unwrap();
+        assert!(from_home(&home, &c, &w) && !from_home(&other.home(), &c, &w) && !from_home(&home, &"0".repeat(64), &w));
     }
     #[test]
     fn finds_the_server_in_the_name() {

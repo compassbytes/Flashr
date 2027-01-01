@@ -243,7 +243,7 @@ pub struct StartOpts {
 pub struct MenuOpts { #[serde(default)] pub favs: Vec<String>, #[serde(default)] pub pin: String, #[serde(default)] pub banner: String,
     #[serde(default)] pub paused: bool, #[serde(default)] pub autos: std::collections::HashMap<String, String>, #[serde(default)] pub styles: std::collections::HashMap<String, String>,
     #[serde(default)] pub look: String, #[serde(default)] pub once: std::collections::HashMap<String, String>, #[serde(default)] pub approve: bool, #[serde(default)] pub known: Vec<String>,
-    #[serde(default)] pub blocked: Vec<String>, #[serde(default)] pub locks: Vec<String>, #[serde(default)] pub limit: u32, #[serde(default)] pub internet: bool, #[serde(default)] pub updates: bool }
+    #[serde(default)] pub blocked: Vec<String>, #[serde(default)] pub locks: Vec<String>, #[serde(default)] pub limit: u32, #[serde(default)] pub internet: bool, #[serde(default)] pub updates: bool, #[serde(default)] pub client: bool }
 
 fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
     let idx = |k: &String| keys.iter().position(|x| x == k);
@@ -253,7 +253,7 @@ fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
     if locks.is_empty() && !m.locks.is_empty() { locks.push(usize::MAX); }
     serde_json::json!({ "favs": m.favs.iter().filter_map(idx).collect::<Vec<_>>(), "pin": m.pin.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect::<String>(),
         "banner": m.banner.chars().take(80).collect::<String>(), "paused": m.paused, "autos": numbers(&m.autos), "styles": m.styles,
-        "look": m.look, "once": numbers(&m.once), "approve": m.approve, "known": m.known, "blocked": m.blocked, "locks": locks, "limit": m.limit, "internet": m.internet, "updates": m.updates })
+        "look": m.look, "once": numbers(&m.once), "approve": m.approve, "known": m.known, "blocked": m.blocked, "locks": locks, "limit": m.limit, "internet": m.internet, "updates": m.updates, "client": m.client })
 }
 
 // ---------- Laptops met de Flashr-Client ----------
@@ -262,11 +262,7 @@ fn menu_json(keys: &[String], m: &MenuOpts) -> serde_json::Value {
 fn clients_path(app: &AppHandle) -> Option<PathBuf> { builder::data_dir(app).ok().map(|d| d.join("flashrnet-clients.json")) }
 fn clients_load(app: &AppHandle) -> Vec<client::Paired> { clients_path(app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 fn clients_save(app: &AppHandle, v: &[client::Paired]) -> Result<(), String> {
-    let p = clients_path(app).ok_or("No folder for settings")?; let new = p.with_extension("new");
-    let mut o = std::fs::OpenOptions::new(); o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
-    o.open(&new).and_then(|mut f| f.write_all(&serde_json::to_vec_pretty(v)?)).and_then(|_| std::fs::rename(&new, &p)).map_err(|e| e.to_string())
+    client::write_own(&clients_path(app).ok_or("No folder for settings")?, &serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?)
 }
 /// Het programma dat een laptop krijgt: deze Flashr zelf. Op Linux komt de losse Windows-versie van GitHub, zodra een laptop erom vraagt (zie "client-need").
 fn client_exe() -> Option<PathBuf> { if cfg!(windows) { std::env::current_exe().ok() } else { None } }
@@ -358,7 +354,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     let lan = builder::cache_dir(&app)?.join("network-drivers");
     let paired = clients_load(&app);
     let offer: Vec<client::App> = crate::deploy::deploy_load(app.clone()).unwrap_or_default().list.into_iter().filter(|p| p.kind == "winget" && !p.off).map(|p| client::App { id: p.id, name: p.name }).collect();
-    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan, "clients": paired, "client_exe": client_exe(), "offer": offer,
+    let cfg = serde_json::json!({ "ip": opts.ip, "iface": opts.iface, "direct": opts.direct, "port": opts.port, "items": items, "default": default, "timeout": opts.timeout, "macs": macs, "firewall": opts.firewall, "lan": lan, "clients": paired, "client_exe": client_exe(), "client_key": builder::data_dir(&app).and_then(|d| client::me(&d)).ok(), "offer": offer,
         "opts": menu_json(&list.iter().map(|x| x.0.key.clone()).collect::<Vec<_>>(), &opts.menu) });
     let tmpdir = builder::cache_dir(&app)?.join("netboot");
     let st = NbState { starting: true, ip: opts.ip.clone(), port: opts.port, stop_at: if opts.stop_after > 0 { now() + opts.stop_after * 60 } else { 0 }, items: list.iter().map(|(o, _, _)| NbItem {

@@ -41,7 +41,7 @@ pub fn netserver_main() -> i32 { netd::main() }
 pub fn stick_main() -> i32 { stick::main() }
 pub fn client_agent() -> i32 { agent::agent() }
 #[cfg(windows)]
-pub use agent::{install as client_install, is_setup as client_is_setup, remove as client_remove, watch as client_watch};
+pub use agent::{install as client_install, install_quiet as client_install_quiet, is_setup as client_is_setup, remove as client_remove, watch as client_watch};
 
 /// Het venster van de Flashr-Client: dezelfde app, kleiner.
 pub fn run_client() {

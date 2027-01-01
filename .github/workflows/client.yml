@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["**"]
-    paths: [.github/workflows/client.yml, tools/try_client.py, src-tauri/src/client.rs, src-tauri/src/agent.rs, src-tauri/netboot/client.ps1, src-tauri/src/winget.rs]
+    paths: [.github/workflows/client.yml, tools/try_client.py, src-tauri/src/client.rs, src-tauri/src/agent.rs, src-tauri/netboot/client.ps1, src-tauri/netboot/client-get.ps1, src-tauri/src/winget.rs]
 
 concurrency:
   group: client-${{ github.ref }}

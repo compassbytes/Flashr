@@ -101,7 +101,7 @@ export function winCheck(raw: WinSettings): string | null {
 }
 /** Flashr-Deployer: programma's die na Windows vanzelf installeren. */
 export type Pack = { id: string; name: string; version: string; file: string; kind: string; args: string; found: string; bytes: number; restart: boolean; off: boolean };
-export type Deploy = { win: WinSettings; useWin: boolean; list: Pack[]; copy: boolean; reboot: boolean; setups: Setup[] };
+export type Deploy = { win: WinSettings; useWin: boolean; list: Pack[]; copy: boolean; reboot: boolean; setups: Setup[]; /** Flashr-Client mee op de nieuwe pc. */ client: boolean };
 /** Bewaarde keuze voor een volgende pc. */
 export type Setup = { name: string; list: Pack[]; win: WinSettings };
 export type Tried = { ok: boolean; code: number; found: string; version: string; restart: boolean; already: boolean };
@@ -115,7 +115,7 @@ export const DEMO_PACKS = [
   pack("book", "Boekhouding", "4.2", "boekhouding-setup.exe", "", "", PF + "Boekhouding\\app.exe", 210, true),
   pack("office", "Microsoft 365 Apps", "16.0", "Microsoft-365-Apps", "PSADT", "", "", 3200, true),
 ];
-let demoDeploy: Deploy = { win: WIN_EMPTY, useWin: true, list: [DEMO_PACKS[0], DEMO_PACKS[2]], copy: true, reboot: true, setups: [] };
+let demoDeploy: Deploy = { win: WIN_EMPTY, useWin: true, list: [DEMO_PACKS[0], DEMO_PACKS[2]], copy: true, reboot: true, setups: [], client: false };
 const demoOn: Record<string, string> = {};
 /** Namen van programma's op deze pc, en de namen in de lijst van Microsoft die winget zelf herkent. */
 export type Installed = { names: string[]; ids: string[] };
@@ -123,7 +123,7 @@ export async function deployInstalled(): Promise<Installed> {
   if (isDemo) { await sleep(900); return { ids: [], names: ["Google Chrome", "Mozilla Firefox (x64 en-US)", "7-Zip 25.01 (x64)", "VLC media player", "Spotify", "Notepad++ (64-bit x64)", "Microsoft Teams", "Steam", "Bitwarden", "Boekhouding 4.2", "Printer Software"] }; }
   return invoke("deploy_installed");
 }
-export const DEPLOY_EMPTY: Deploy = { win: WIN_EMPTY, useWin: true, list: [], copy: true, reboot: true, setups: [] };
+export const DEPLOY_EMPTY: Deploy = { win: WIN_EMPTY, useWin: true, list: [], copy: true, reboot: true, setups: [], client: false };
 export async function deployLoad(): Promise<Deploy> { return isDemo ? demoDeploy : invoke("deploy_load"); }
 export async function deploySave(state: Deploy): Promise<void> { if (isDemo) { demoDeploy = state; return; } return invoke("deploy_save", { state }); }
 export async function deployLook(path: string): Promise<Pack> {
@@ -682,7 +682,7 @@ export interface NbSession { id?: string; ip: string; name: string; start: numbe
 export interface NbNotify { boot: boolean; dl: boolean; stuck: boolean }
 export interface NbIface { name: string; ip: string; /** Kabel zonder router: Flashr deelt zelf adressen uit. */ direct?: boolean; up?: boolean }
 export interface NbStart { ip: string; iface: string | null; direct: boolean; port: number; keys: string[] | null; defaultKey: string | null; timeout: number; macs: string[]; firewall: boolean; diskId: string | null; whole: boolean; offline: boolean; notify: NbNotify; win: NbWin[]; menu: NbMenu; stopAfter: number }
-export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look: string; once: Record<string, string>; approve: boolean; known: string[]; blocked: string[]; locks: string[]; limit: number; internet: boolean; updates: boolean }
+export interface NbMenu { favs: string[]; pin: string; banner: string; paused: boolean; autos: Record<string, string>; styles: Record<string, string>; look: string; once: Record<string, string>; approve: boolean; known: string[]; blocked: string[]; locks: string[]; limit: number; internet: boolean; updates: boolean; client: boolean }
 export interface NbHealth { free: number | null; portFree: boolean; cache: string; library: number; temp: number }
 export interface NbWin { product: "win10" | "win11"; lang: string }
 

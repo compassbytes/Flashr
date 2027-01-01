@@ -28,7 +28,7 @@ let early: Partial<State> = {};
 if (loading) void api.deployLoad().then((d) => { state = { ...api.DEPLOY_EMPTY, ...d, ...early }; }).catch(() => {}).finally(() => { loading = false; if (Object.keys(early).length) void api.deploySave(state); tell(); });
 const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => state);
 const size = (b: number, loc: string) => { const mb = Math.max(1, Math.round(b / 1048576)); return mb >= 1000 ? `${(mb / 1000).toLocaleString(loc, { maximumFractionDigits: 1 })} GB` : `${mb} MB`; };
-export const winAppsLine = () => state.list.filter((p) => !p.off).map((p) => p.name).join(", ");
+export const winAppsLine = () => [...state.list.filter((p) => !p.off).map((p) => p.name), ...(state.client ? ["Flashr-Client"] : [])].join(", ");
 
 export const useSetup = useStore;
 /** Keuze uit een stickset overnemen; gebruikersnaam en pc-naam blijven die van jezelf. */
@@ -126,15 +126,15 @@ function StickTab() {
     <ol className="wa-list wa-sticks">{disks?.map((d) => { const on = has[d.id], b = busy?.id === d.id ? busy : null; return <li key={d.id}><i><Icon name="usb" /></i><div><b>{d.name}</b><span className="muted small">{b ? b.name || w.busyS : on ? (isos[d.id]?.length ? w.nwLinked.replace("{f}", isos[d.id].map((f) => f.split(/[\\/]/).pop()).join(", ")) : w.nwWait) : isos[d.id]?.length ? isos[d.id].map((f) => f.split(/[\\/]/).pop()).join(", ") : w.nwNone}</span>{!b && d.freeBytes != null && d.freeBytes > 0 && <span className="wh-free"><u style={{ width: `${100 - d.freeBytes / d.sizeBytes * 100}%` }} /><small>{h.free.replace("{f}", gb(d.freeBytes)).replace("{t}", gb(d.sizeBytes))}</small></span>}{b && <span className="fd-bar"><u style={{ width: `${b.p * 100}%` }} /></span>}</div>
       {on && !b && <button className="btn small" disabled={!!busy} onClick={() => write(d.id, false)}>{w.takeOff}</button>}
       {on && !b && !isos[d.id]?.length && <button className="btn small primary" disabled={!!busy} onClick={() => setAsk(d)}>{w.nwGo}</button>}
-      {on !== "same" && !b && !(on && !isos[d.id]?.length) && <button className="btn small primary" disabled={!!busy || !!bad || (!win && !go.length)} onClick={() => put(d)}>{on ? w.upd : w.putOn}</button>}</li>; })}</ol>
+      {on !== "same" && !b && !(on && !isos[d.id]?.length) && <button className="btn small primary" disabled={!!busy || !!bad || (!win && !go.length && !s.client)} onClick={() => put(d)}>{on ? w.upd : w.putOn}</button>}</li>; })}</ol>
     {bad && <p className="warn">{winErr(t, bad)}</p>}{error && <p className="warn">{error}</p>}</section>
-    <div className="wh-right"><section className="card"><div className="wa-ctop"><strong>{w.sum}</strong><CopyList text={[...go.map((p) => p.name), "", win].join("\n").trim()} /></div><dl className="wa-sum"><div><dt><Icon name="monitor" /> {w.t2}</dt><dd>{go.map((p) => p.name).join(" · ") || w.noProg}</dd></div><div><dt><Icon name="windows" /> {w.t1}</dt><dd>{win || w.noSet}</dd></div></dl></section><HowTo /></div></div>;
+    <div className="wh-right"><section className="card"><div className="wa-ctop"><strong>{w.sum}</strong><CopyList text={[...winAppsLine().split(", "), "", win].join("\n").trim()} /></div><dl className="wa-sum"><div><dt><Icon name="monitor" /> {w.t2}</dt><dd>{winAppsLine().split(", ").join(" · ") || w.noProg}</dd></div><div><dt><Icon name="windows" /> {w.t1}</dt><dd>{win || w.noSet}</dd></div></dl><ClientRow /></section><HowTo /></div></div>;
 }
 
 /** In de wizard alleen aan of uit, aanpassen doe je op de eigen pagina. */
 export function WizSetup() {
   const w = useW(); const t = useT(); const s = useStore();
-  const line = [winSummary(t, api.winTrim(s.win)), s.list.some((p) => !p.off) ? winAppsLine() : ""].filter(Boolean).join(" · ");
+  const line = [winSummary(t, api.winTrim(s.win)), winAppsLine()].filter(Boolean).join(" · ");
   return <div className="card wa-wiz"><label className="check"><input type="checkbox" checked={s.useWin} onChange={(e) => put({ useWin: e.target.checked })} /><span><b>{w.wizT}</b><br /><span className="muted small">{line || w.noSet}</span></span></label><button className="btn" onClick={() => window.dispatchEvent(new Event("flashr-programs"))}>{w.wizOpen}</button></div>;
 }
 
@@ -155,6 +155,9 @@ function Programs({ next, onSet }: { next: () => void; onSet: (s: StickSet) => v
 export const Tile = ({ id, name, cat }: { id: string; name: string; cat: string }) => { const l = programLogo(id); return l ? <i className="wa-ic logo"><s style={l} /></i> : <i className={"wa-ic c-" + cat}>{name[0]}</i>; };
 const Ic = ({ p }: { p: Prog }) => <Tile id={p.id} name={p.name} cat={READY.find((a) => a.id === p.id)?.cat ?? "own"} />;
 
+/** De Flashr-Client mee op de nieuwe pc. */
+function ClientRow() { const w = useW(), s = useStore(); return <div className="wa-client"><i className="wa-ic"><Icon name="monitor" /></i><span><b>{w.cli}</b><span className="muted small">{w.cliB}</span></span><button className={"switch" + (s.client ? " on" : "")} aria-pressed={s.client} aria-label={w.cli} onClick={() => put({ client: !s.client })}><span /></button></div>; }
+
 /** Wat er meegaat, in volgorde. */
 function Choice({ show }: { show: () => void }) {
   const w = useW(); const loc = useT().locale; const s = useStore();
@@ -166,6 +169,7 @@ function Choice({ show }: { show: () => void }) {
       <button className="wa-b x" aria-label={w.del} title={w.del} onClick={() => put({ list: s.list.filter((q) => q.id !== p.id) })}><Icon name="close" /></button></li>)}</ol>
     {s.list.length > 0 && <><div className="wa-opts">{(["copy", "reboot"] as const).map((k) => <label key={k} className="check"><input type="checkbox" checked={s[k]} onChange={(e) => put({ [k]: e.target.checked })} /><span>{w[k]}</span></label>)}<p className="muted small">{w.again3}</p></div>
       <button className="btn wa-seeb" onClick={show}><Icon name="play" /> {w.see}</button></>}
+    <ClientRow />
   </section>;
 }
 

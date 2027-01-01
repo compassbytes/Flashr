@@ -40,14 +40,16 @@ pub const READY: &str = "winget";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Deploy { pub win: crate::unattend::Settings, pub use_win: bool, pub list: Vec<Pack>, pub copy: bool, pub reboot: bool, pub setups: Vec<Setup> }
+pub struct Deploy { pub win: crate::unattend::Settings, pub use_win: bool, pub list: Vec<Pack>, pub copy: bool, pub reboot: bool, pub setups: Vec<Setup>,
+    /// De Flashr-Client gaat mee, zodat FlashrNet de nieuwe pc daarna kan bijwerken.
+    pub client: bool }
 
 /// Bewaarde keuze voor een volgende pc.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Setup { pub name: String, pub list: Vec<Pack>, pub win: crate::unattend::Settings }
 impl Default for Deploy {
-    fn default() -> Self { Deploy { win: Default::default(), use_win: true, list: vec![], copy: true, reboot: true, setups: vec![] } }
+    fn default() -> Self { Deploy { win: Default::default(), use_win: true, list: vec![], copy: true, reboot: true, setups: vec![], client: false } }
 }
 
 fn home(app: &AppHandle) -> Result<PathBuf, String> { Ok(crate::builder::data_dir(app)?.join("deploy")) }
@@ -234,6 +236,7 @@ fn stamp(d: &Deploy, texts: &HashMap<String, String>) -> String {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
     h.update(EXE); h.update(config(d, &d.list.iter().filter(|p| !p.off).collect::<Vec<_>>(), texts)); for p in &d.list { if !p.off { h.update(format!("{}{}", p.id, p.bytes)); } }
+    if d.client { h.update(concat!("client ", env!("CARGO_PKG_VERSION"))); }
     h.update(serde_json::to_string(&d.win).unwrap_or_default());
     hex::encode(&h.finalize()[..12])
 }
@@ -283,11 +286,33 @@ async fn gather(dir: &Path, d: &Deploy, on: &mut impl FnMut(f64, &str)) -> Resul
     Ok((out, skipped))
 }
 
+const CLIENT: &str = "Flashr Client";
+/// Het programma voor de Client en bij welke FlashrNet hij hoort. Die sleutel is openbaar: er komt geen geheim op de stick.
+async fn client_for(app: &AppHandle, d: &Deploy) -> Option<Result<(PathBuf, String), String>> {
+    if !d.client { return None; }
+    let get = async {
+        let home = crate::client::Me::from(&crate::client::me(&crate::builder::data_dir(app)?)?).ok_or("no key")?.home();
+        let exe = if cfg!(windows) { std::env::current_exe().map_err(err)? } else { crate::update::windows_exe(app).await? };
+        Ok((exe, home))
+    };
+    Some(get.await)
+}
+
 /// Zet de pakketten op de stick, of haalt ze eraf als er geen meegaan. Leest alles terug.
-async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String>, mut on: impl FnMut(f64, &str)) -> Result<Vec<Skipped>, String> {
+async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String>, client: Option<Result<(PathBuf, String), String>>, mut on: impl FnMut(f64, &str)) -> Result<Vec<Skipped>, String> {
     let to = root.join(DIR);
     let part = if d.list.iter().any(|p| !p.off && p.kind == READY) { 0.6 } else { 0.0 };
-    let (list, skipped) = gather(dir, d, &mut |p, m| on(p * part, m)).await?;
+    let (mut list, mut skipped) = gather(dir, d, &mut |p, m| on(p * part, m)).await?;
+    match client {
+        Some(Ok((exe, home))) => {
+            // Als laatste: eerst de programma's die iemand nodig heeft. Kopie met een vaste naam, want op deze pc heet hij anders
+            let from = dir.join("client"); let _ = std::fs::remove_dir_all(&from); std::fs::create_dir_all(&from).map_err(err)?;
+            let bytes = std::fs::copy(&exe, from.join("Flashr-Client.exe")).map_err(err)?;
+            list.push(Source { pack: Pack { id: "flashr-client".into(), name: CLIENT.into(), version: env!("CARGO_PKG_VERSION").into(), file: "Flashr-Client.exe".into(), kind: "EXE".into(), args: format!("--client-install {home}"), found: r"%ProgramFiles%\Flashr Client\Flashr-Client.exe".into(), bytes, ..Default::default() }, from, with: vec![] });
+        }
+        Some(Err(why)) => skipped.push(Skipped { name: CLIENT.into(), why }),
+        None => {}
+    }
     // Zonder deploy.ini start er niets: een halve kopie doet dus geen kwaad
     let _ = std::fs::remove_file(to.join(CONFIG));
     for e in std::fs::read_dir(to.join("packages")).into_iter().flatten().flatten() {
@@ -344,7 +369,7 @@ async fn put(dir: &Path, root: &Path, d: &Deploy, texts: &HashMap<String, String
 pub async fn with_build(app: &AppHandle, root: &Path, texts: &HashMap<String, String>, on: impl FnMut(f64, &str)) -> Result<Vec<Skipped>, String> {
     let dir = home(app)?; let d = read(&dir);
     crate::unattend::save(root, &d.win)?;
-    put(&dir, root, &d, texts, on).await
+    let c = client_for(app, &d).await; put(&dir, root, &d, texts, c, on).await
 }
 
 // ---------- Opdrachten van de app ----------
@@ -457,7 +482,7 @@ pub async fn deploy_status(app: AppHandle, disk_id: String, texts: HashMap<Strin
     let root = crate::builder::stick_root(&disk_id).await?;
     let d = read(&home(&app)?); let win = crate::unattend::load(&root);
     if !on_stick(&root) && win.is_empty() { return Ok(String::new()); }
-    let progs = if d.list.iter().any(|p| !p.off) { std::fs::read_to_string(root.join(DIR).join("stamp")).is_ok_and(|s| s == stamp(&d, &texts)) && on_stick(&root) } else { !on_stick(&root) };
+    let progs = if d.client || d.list.iter().any(|p| !p.off) { std::fs::read_to_string(root.join(DIR).join("stamp")).is_ok_and(|s| s == stamp(&d, &texts)) && on_stick(&root) } else { !on_stick(&root) };
     Ok(if progs && win == d.win { "same" } else { "old" }.into())
 }
 
@@ -469,7 +494,8 @@ pub async fn deploy_put(app: AppHandle, disk_id: String, on: bool, texts: HashMa
     let root = crate::builder::stick_root(&disk_id).await?;
     let dir = home(&app)?; let d = if on { read(&dir) } else { Deploy::default() };
     crate::unattend::save(&root, &d.win)?;
-    let r = put(&dir, &root, &d, &texts, |p, m| { let _ = app.emit("deploy-progress", Step { progress: p, message: m.into() }); }).await;
+    let c = client_for(&app, &d).await;
+    let r = put(&dir, &root, &d, &texts, c, |p, m| { let _ = app.emit("deploy-progress", Step { progress: p, message: m.into() }); }).await;
     // Ook na een fout: het bootmenu hoort bij wat er echt op staat
     crate::builder::write_config(&root, &crate::catalog::load())?;
     r
@@ -507,7 +533,7 @@ mod tests {
         write(&pc, &d).unwrap();
         assert!(!pc.join("packages/gone-1").exists() && read(&pc).list == d.list);
         let t = HashMap::from([("busy".to_string(), "Even geduld".to_string())]);
-        put(&pc, &stick, &d, &t, |_, _| {}).await.unwrap();
+        put(&pc, &stick, &d, &t, None, |_, _| {}).await.unwrap();
         assert!(on_stick(&stick) && stick.join(DIR).join("packages/git-1/Files/a.bin").metadata().unwrap().len() == 9_000_000);
         let c = config(&d, &d.list.iter().collect::<Vec<_>>(), &t);
         assert!(c.contains("args=|/S \"x\"\r\n") && c.contains("busy=|Even geduld") && std::fs::read(stick.join(DIR).join(CONFIG)).unwrap() == utf16(&c));
@@ -516,8 +542,11 @@ mod tests {
         write(&pc, &kept).unwrap();
         assert!(pc.join("packages/git-1/git.exe").exists() && read(&pc).setups == kept.setups);
         write(&pc, &d).unwrap();
-        d.list[0].off = true;
-        put(&pc, &stick, &d, &t, |_, _| {}).await.unwrap();
+        // De Flashr-Client gaat als laatste mee, ook zonder andere programma's
+        d.list[0].off = true; std::fs::write(base.join("any.exe"), b"MZ client").unwrap();
+        put(&pc, &stick, &d, &t, Some(Ok((base.join("any.exe"), "ab".repeat(32)))), |_, _| {}).await.unwrap();
+        assert!(stick.join(DIR).join("packages/flashr-client/Flashr-Client.exe").exists() && !stick.join(DIR).join("packages/git-1").exists() && String::from_utf16_lossy(&std::fs::read(stick.join(DIR).join(CONFIG)).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).contains("args=|--client-install abab"));
+        put(&pc, &stick, &d, &t, None, |_, _| {}).await.unwrap();
         assert!(!stick.join(DIR).exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
@@ -533,7 +562,8 @@ mod tests {
         list.extend(pick.split(',').map(|i| Pack { id: i.into(), name: i.rsplit('.').next().unwrap().into(), kind: READY.into(), ..Default::default() }));
         let d = Deploy { list, ..Default::default() };
         let t = std::fs::read_to_string(std::env::var("FLASHR_TEXTS").unwrap()).map(|s| serde_json::from_str(&s).unwrap()).unwrap();
-        println!("skipped {:?}", put(&base, Path::new(&to), &d, &t, |_, _| {}).await.unwrap());
+        let c = std::env::var("FLASHR_CLIENT").ok().map(|e| Ok((e.into(), "ab".repeat(32))));
+        println!("skipped {:?}", put(&base, Path::new(&to), &d, &t, c, |_, _| {}).await.unwrap());
     }
 
     /// Echte installers bekijken: FLASHR_LOOK=map met .exe en .msi.

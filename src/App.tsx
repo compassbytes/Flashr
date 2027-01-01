@@ -588,10 +588,10 @@ function Wizard({ catalog, onExit, onMore, onStatus, preset }: { preset?: StickS
   const [os, setOs] = useState("windows");
   useEffect(() => { api.platform().then(setOs).catch(() => {}); }, []);
   // Windows op maat: alleen als er een Windows 10 of 11 bij zit
-  const { win: winSet, useWin, list: winApps } = useSetup(); const wText = useW();
+  const { win: winSet, useWin, list: winApps, client: winClient } = useSetup(); const wText = useW();
   const hasWin = Object.keys(winPicks).length > 0 || custom.some((c) => api.winIso(baseName(c)));
   const winBad = hasWin && useWin ? api.winCheck(winSet) : null;
-  const deploy = hasWin && useWin && (winApps.some((p) => !p.off) || !api.winSame(api.winTrim(winSet), api.WIN_EMPTY)) ? helperTexts(wText) : undefined;
+  const deploy = hasWin && useWin && (winClient || winApps.some((p) => !p.off) || !api.winSame(api.winTrim(winSet), api.WIN_EMPTY)) ? helperTexts(wText) : undefined;
   // Ruimtebewaker in de wizard: OS'en + tools + eigen bestanden tegen de kleinste gekozen stick
   const ownBytes = custom.reduce((a, c) => { const i = imgCache[c]; return a + (i && i !== "err" ? i.sizeBytes : 0); }, 0);
   const totalBytes = chosen.reduce((a, i) => a + i.sizeBytes, 0) + ownBytes;

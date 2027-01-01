@@ -19,7 +19,10 @@ const WINDOW: u16 = 47812;
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default)]
 struct Saved {
-    id: String, server: String, host: String, key: String, paired: bool, n: u64,
+    id: String, server: String, host: String,
+    /// De FlashrNet waar deze laptop bij hoort; die is ook op een nieuw adres terug te vinden.
+    home: String,
+    key: String, paired: bool, n: u64,
     /// Laatste opdracht die aangenomen is, en wat daarvan nog moet (na een herstart gaat hij verder).
     job: u64, todo: Option<Job>,
     /// Er staat een BIOS of driver klaar tot de herstart; het moment waarop deze pc toen gestart was.
@@ -156,17 +159,29 @@ async fn post<T: serde::de::DeserializeOwned>(http: &reqwest::Client, server: &s
 async fn talk(s: Shared) {
     // Het adres is altijd in het eigen netwerk: nooit via een proxy
     let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default();
-    let mut by_name = false;
+    let (mut by_name, mut fails) = (false, 0u32);
     loop {
         let (sv, server) = { let g = s.lock().unwrap(); (g.saved.clone(), g.saved.server.clone()) };
-        let wait = if server.is_empty() { 2 }
-            else if sv.key.is_empty() { join(&http, &s, &sv).await; 2 }
+        let wait = if server.is_empty() && sv.home.is_empty() { 2 }
+            else if sv.key.is_empty() {
+                if (server.is_empty() || !join(&http, &s, &sv, &server).await) && !sv.home.is_empty() {
+                    for a in find(&sv.home).await { if join(&http, &s, &sv, &a).await { break; } }
+                }
+                // Geen Flashr-pc in de buurt: dan niet steeds iedereen vragen
+                if sv.home.is_empty() || s.lock().unwrap().online { 2 } else { 15 }
+            }
             else {
                 // De Flashr-pc kan een nieuw adres hebben gekregen: dan op naam
                 let port = server.rsplit(':').next().unwrap_or("8080");
                 let to = if by_name && !sv.host.is_empty() { format!("{}:{port}", sv.host) } else { server.clone() };
                 let ok = poll(&http, &s, &to).await;
-                if !ok { by_name = !by_name; }
+                if ok { fails = 0 } else {
+                    by_name = !by_name; fails += 1;
+                    if fails % 6 == 2 && !sv.home.is_empty() {
+                        if sv.paired { for a in find(&sv.home).await { if a != to && poll(&http, &s, &a).await { let mut g = s.lock().unwrap(); g.saved.server = a; save(&g.saved); fails = 0; break; } } }
+                        else { let mut g = s.lock().unwrap(); g.saved.key.clear(); g.code.clear(); }
+                    }
+                }
                 let g = s.lock().unwrap(); if !g.saved.paired || g.busy { 2 } else { 5 }
             };
         tokio::time::sleep(Duration::from_secs(wait)).await;
@@ -174,15 +189,32 @@ async fn talk(s: Shared) {
 }
 
 /// Om een koppeling vragen: daarna staat op beide schermen dezelfde code.
-async fn join(http: &reqwest::Client, s: &Shared, sv: &Saved) {
+async fn join(http: &reqwest::Client, s: &Shared, sv: &Saved, to: &str) -> bool {
     let pc = s.lock().unwrap().report.pc.clone();
-    let half = Half::new(); let key = hex::encode(&half.public);
-    let Ok(w) = post::<Welcome>(http, &sv.server, "hello", &Hello { id: sv.id.clone(), name: name(), commit: half.commit(), pc }).await else { s.lock().unwrap().online = false; return };
-    let Some((shared, code)) = hex::decode(&w.key).ok().and_then(|k| half.join(&k, true)) else { return };
-    if post::<serde_json::Value>(http, &sv.server, "show", &Show { id: sv.id.clone(), key }).await.is_err() { return; }
+    let half = Half::new(); let (key, commit) = (hex::encode(&half.public), half.commit());
+    let Ok(w) = post::<Welcome>(http, to, "hello", &Hello { id: sv.id.clone(), name: name(), commit: commit.clone(), pc }).await else { s.lock().unwrap().online = false; return false };
+    // Door Flashr geïnstalleerd: alleen met de FlashrNet die hem installeerde
+    if !sv.home.is_empty() && !from_home(&sv.home, &commit, &w) { s.lock().unwrap().online = false; return false; }
+    let Some((shared, code)) = hex::decode(&w.key).ok().and_then(|k| half.join(&k, true)) else { return false };
+    if post::<serde_json::Value>(http, to, "show", &Show { id: sv.id.clone(), key }).await.is_err() { return false; }
     let mut g = s.lock().unwrap();
-    if g.saved.server != sv.server { return; }
-    g.saved.key = shared; g.saved.host = w.host; g.code = code; g.online = true;
+    if g.saved.server != sv.server { return false; }
+    g.saved.server = to.into(); g.saved.key = shared; g.saved.host = w.host; g.code = code; g.online = true;
+    true
+}
+
+/// Vraagt op het eigen netwerk waar de FlashrNet met deze sleutel is. Alleen die kan goed antwoorden.
+async fn find(home: &str) -> Vec<String> {
+    let n = hex::encode(random::<16>()); let mut all = vec![];
+    let Ok(u) = tokio::net::UdpSocket::bind(("0.0.0.0", 0)).await else { return all };
+    if u.set_broadcast(true).is_err() || u.send_to(question(&n).as_bytes(), ("255.255.255.255", FIND)).await.is_err() { return all; }
+    let end = tokio::time::Instant::now() + Duration::from_millis(1500); let mut b = [0u8; 512];
+    while let Ok(r) = tokio::time::timeout_at(end, u.recv_from(&mut b)).await {
+        // Windows meldt hier ook dat een eerder bericht niet aankwam
+        let Ok((len, from)) = r else { continue };
+        if let Some(port) = found(home, &n, &b[..len]) { let a = format!("{}:{port}", from.ip()); if !all.contains(&a) { all.push(a); } }
+    }
+    all
 }
 
 async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
@@ -209,6 +241,7 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     let mut keep = !paired;
     if !paired { g.saved.paired = true; g.code.clear(); }
     if !a.host.is_empty() && a.host != g.saved.host { g.saved.host = a.host; keep = true; }
+    if good_home(&a.home) && a.home != g.saved.home { g.saved.home = a.home; keep = true; }
     if !a.help.is_empty() { g.help = a.help; }
     if a.offer != g.saved.offer { g.saved.offer = a.offer; keep = true; g.stale = true; }
     if a.look != g.look { g.look = a.look; g.stale = true; }
@@ -432,6 +465,18 @@ mod win {
         if let Some(d) = std::env::var_os("ProgramFiles") { let _ = std::process::Command::new(PathBuf::from(d).join("Flashr Client").join("Flashr-Client.exe")).arg("--client-watch").creation_flags(crate::util::CREATE_NO_WINDOW).spawn(); }
         Ok(())
     }
+    /// Zonder vragen of venster: bij de eerste installatie van Windows, door de Flashr-Deployer of FlashrNet. `home` = bij welke FlashrNet hij hoort.
+    pub fn install_quiet(home: &str) -> i32 {
+        if !good_home(home) { return 87; }
+        let go = || -> Result<(), String> {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            script("stop", "")?; script("install", &exe.display().to_string())?;
+            let old = load();
+            if !old.paired { save(&Saved { id: hex::encode(random::<16>()), home: home.into(), ..Default::default() }); }
+            script("start", "")
+        };
+        match go() { Ok(_) => 0, Err(e) => { eprintln!("{e}"); 1 } }
+    }
     pub fn remove() -> i32 { match script("remove", "") { Ok(_) => 0, Err(_) => 1 } }
 
     /// Opent het venster als er hulp gevraagd wordt of als de BIOS klaarstaat. Zelf heeft dit geen venster en bijna geen geheugen nodig.
@@ -450,7 +495,7 @@ mod win {
     pub fn first() -> Option<std::net::TcpListener> { std::net::TcpListener::bind(("127.0.0.1", WINDOW)).ok() }
 }
 #[cfg(windows)]
-pub use win::{first, install, remove, watch};
+pub use win::{first, install, install_quiet, remove, watch};
 
 #[cfg(test)]
 mod tests {
