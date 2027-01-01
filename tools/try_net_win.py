@@ -75,6 +75,22 @@ if LAN not in ('none', 'ask'):
         time.sleep(20); s.sendall(b'system_powerdown\n'); time.sleep(60); vm.kill(); vm.wait()
         got = sh(f'L=$(losetup -fP --show {d}/disk.raw); mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls {d}/w/Windows/Temp | grep flashr; cat {d}/w/Windows/Temp/flashr-updates.log; umount {d}/w; losetup -d $L', check=False)
         print(got); ok = end and 'driver installed' in got and 'flashr-updates.ps1' not in got.split('\n20')[0]
+    if ok:
+        # The same PC again, now with Updates from the menu: that puts it in the Windows that is there, and Windows does the rest at its next start
+        print('Updates from the menu'); log.clear(); ok = False; vm = start('-action', 'reboot=shutdown,shutdown=pause'); time.sleep(2); s = socket.socket(socket.AF_UNIX); s.connect(d + '/m'); t0 = time.time()
+        while time.time() - t0 < 180 and not has('loaded the Flashr menu'): time.sleep(.5)
+        for k in ('down', 'down', 'ret', 'ret'): time.sleep(1.5); s.sendall(f'sendkey {k}\n'.encode())
+        done = False
+        while not done and time.time() - t0 < 600:
+            time.sleep(4); done = stopped(); t = screen()
+            if t != old: print(f'{time.time() - begin:.0f} s: {t[-300:]}', flush=True); old = t
+        vm.kill(); vm.wait()
+        got = sh(f'L=$(losetup -fP --show {d}/disk.raw); mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls {d}/w/Windows | grep flashr; umount {d}/w; losetup -d $L', check=False); print('on the disk:', got.strip())
+        if done and has('starts Updates') and 'flashr-updates.ps1' in got:
+            vm = start('-netdev', 'user,id=i', '-device', 'e1000e,netdev=i'); t0 = time.time()
+            while time.time() - t0 < 1200 and not ok: time.sleep(5); ok = has('up to date, as far as')
+            vm.kill(); vm.wait()
+        print('ok   ' if ok else 'FAIL', 'Updates from the menu')
 app.stdin.close(); time.sleep(3); app.kill()
 print('ok  ' if ok else 'FAIL', 'Windows over the network,', {'none': 'without drivers', 'ask': 'questions of Setup'}.get(LAN, 'with drivers and updates'))
 sys.exit(not ok)

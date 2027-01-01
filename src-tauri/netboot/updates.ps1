@@ -1,7 +1,7 @@
-# Flashr: runs in a Windows 10 or 11 that was just installed with FlashrNet. Gets the drivers and the BIOS update for this PC from
+# Flashr: runs in a Windows 10 or 11 that was just installed with FlashrNet, or that got it from Updates in the FlashrNet menu. Gets the drivers and the BIOS update for this PC from
 # Windows Update, once someone has answered the first questions of Windows. After that this script and its service are gone.
 # It never restarts the PC by itself: a BIOS update is ready then, and the PC installs it at its next restart.
-param($Me = $PSCommandPath, $Server = "@SRV@")
+param($Me = $PSCommandPath, $Server = "@SRV@", $What = "both")
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 $name = "FlashrUpdates"
 if (-not $Me) {
@@ -27,8 +27,9 @@ if (-not (Test-Path $list)) {
   # A new Windows can be hours off, and Windows Update does not work then
   try {
     $now = [DateTimeOffset]::FromUnixTimeSeconds([long]"$((Invoke-WebRequest "http://$Server/time" -UseBasicParsing -TimeoutSec 10).Content)")
-    if ([math]::Abs(($now - [DateTimeOffset]::UtcNow).TotalSeconds) -gt 30) { [void](Set-Date $now.LocalDateTime); (Get-Item $Me).LastWriteTimeUtc = $since = $now.UtcDateTime }
+    if ([math]::Abs(($now - [DateTimeOffset]::UtcNow).TotalSeconds) -gt 30) { [void](Set-Date $now.LocalDateTime) }
   } catch { }
+  (Get-Item $Me).LastWriteTimeUtc = $since = (Get-Date).ToUniversalTime()
   Set-Content $list "start"
 }
 
@@ -43,6 +44,7 @@ while ($true) {
     if ($told -ne "net") { $told = "net"; Say "waiting for internet to look up drivers and the BIOS update" }
     Start-Sleep 60; continue
   }
+  if ($What -eq "drivers") { $all = @($all | Where-Object { -not (Bios $_) }) } elseif ($What -eq "bios") { $all = @($all | Where-Object { Bios $_ }) }
   $drivers = @($all | Where-Object { -not (Bios $_) -and (Times $_) -lt 2 })
   # Once only: a BIOS that refuses an update does so the next time too
   $bios = @($all | Where-Object { (Bios $_) -and (Times $_) -lt 1 })

@@ -23,10 +23,10 @@ function New-Object($name, $ComObject) {
   $o
 }
 function update($title, $class, $works) { [pscustomobject]@{ Title = $title; DriverClass = $class; Works = $works; Bios = $class -eq "Firmware"; EulaAccepted = $true; Identity = [pscustomobject]@{ UpdateID = [guid]::NewGuid().ToString() } } }
-function start_pc($keep) {
+function start_pc($keep, $what = "both") {
   $script:said = [Collections.ArrayList]::new(); $script:did = [Collections.ArrayList]::new(); $script:naps = $script:sleeps = 0
   $f = "$env:TEMP\flashr-try.ps1"; if (-not $keep) { Remove-Item "$env:TEMP\flashr-try.*"; "x" | Set-Content $f }
-  try { & ([scriptblock]::Create($text)) -Me $f } catch { if ("$_" -ne "END") { throw } }
+  try { & ([scriptblock]::Create($text)) -Me $f -What $what } catch { if ("$_" -ne "END") { throw } }
   "  did: $($script:did -join ", ")"; $script:said | ForEach-Object { "  said: $_" }
   $script:order = $script:did -join ","
 }
@@ -45,6 +45,10 @@ check "goes on once the charger is in" ($order -eq "install $($fw.Title)")
 
 $script:offer = @($fw); $script:lock = 1; $script:stuck = $true; $script:power = "Online"; start_pc
 check "no BIOS update when BitLocker does not pause" ($order -eq "pause,service delete")
+$script:stuck = $false; $script:lock = 0; $script:offer = @($fw, $net); start_pc $false "drivers"
+check "drivers only: the BIOS stays as it is" ($order -eq "install $($net.Title),service delete")
+$script:offer = @($fw, $net); start_pc $false "bios"
+check "BIOS only: no drivers" ($order -eq "install $($fw.Title)")
 $script:offer = @(); $script:lock = -1; start_pc
 check "nothing to do: gone at once" ($order -eq "service delete")
 

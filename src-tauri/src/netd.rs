@@ -996,6 +996,18 @@ static AUTOPILOT: &str = include_str!("../netboot/autopilot.ps1");
 
 /// Gaat in het antwoordbestand mee naar een gewone Windows 10 of 11.
 static UPDATES: &str = include_str!("../netboot/updates.ps1");
+/// Map Updates: voor een pc waar al Windows op staat. Die start dan even de Windows PE van een Windows-ISO uit dit menu, zie updates.cmd.
+/// De nummers staan los van die van de systemen.
+const UPD_PICK: usize = 9000;
+const UPD_KINDS: [(&str, &str, &str); 3] = [("Drivers and BIOS", "both", "upd-both"), ("Drivers only", "drivers", "upd-drivers"), ("BIOS and firmware only", "bios", "upd-bios")];
+fn upd_kind(n: usize) -> Option<&'static (&'static str, &'static str, &'static str)> { n.checked_sub(UPD_PICK).and_then(|k| UPD_KINDS.get(k)) }
+/// De Windows-ISO die daarvoor start: liefst Windows 11, anders een andere die klaarstaat.
+fn upd_host(it: &[Item]) -> Option<usize> {
+    let ok = |x: &Item| matches!(&x.st, St::Ready(r) if matches!(r.boot, Boot::Windows { .. }));
+    it.iter().position(|x| ok(x) && x.c.name.contains("11")).or_else(|| it.iter().position(ok))
+}
+const PESHL: &[u8] = b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n";
+fn updates_ps1(s: &Srv) -> String { UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@SRV@", &s.srv()) }
 /// Alleen als het aanstaat, en niet voor Windows Server. Of het Windows 10 of nieuwer is, ziet win_cmd op de pc zelf.
 fn updates_on(s: &Srv, name: &str) -> bool { s.opts.lock().unwrap().updates && !name.to_lowercase().contains("server") }
 
@@ -1607,7 +1619,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         return send_bytes(c, "application/octet-stream", f, head);
     }
     if let Some(n) = p.strip_prefix("pick/").and_then(|x| x.parse::<usize>().ok()) {
-        let name = s.items.lock().unwrap().get(n).map(|x| clean(&x.c.name)).unwrap_or_default();
+        let name = upd_kind(n).map(|k| k.0.to_string()).or_else(|| s.items.lock().unwrap().get(n).map(|x| clean(&x.c.name))).unwrap_or_default();
         s.picks.lock().unwrap().insert(peer.to_string(), (n, Instant::now()));
         return send_bytes(c, "text/plain", format!("Starting {name}...\n").as_bytes(), head);
     }
@@ -1618,6 +1630,14 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(rest) = p.strip_prefix("w/") {
         let (n, f) = rest.split_once('/').unwrap_or((rest, ""));
         let n: usize = n.parse().unwrap_or(usize::MAX);
+        if let Some(k) = upd_kind(n) {
+            return match f {
+                "winpeshl.ini" => send_bytes(c, "text/plain", PESHL, head),
+                "flashr.cmd" => send_bytes(c, "text/plain", include_str!("../netboot/updates.cmd").replace("@NAME@", k.0).replace("@WHAT@", k.1).replace("\r\n", "\n").replace('\n', "\r\n").as_bytes(), head),
+                "flashr-updates.ps1" => send_bytes(c, "text/plain", updates_ps1(s).as_bytes(), head),
+                _ => not_found(c),
+            };
+        }
         if f == "flashriso.exe" { return send_bytes(c, "application/octet-stream", include_bytes!("../netboot/flashriso.exe"), head); }
         if lan_files(s).iter().any(|x| x == f) { if let Ok(b) = std::fs::read(std::path::Path::new(s.cfg.lan.as_deref().unwrap_or("")).join(f)) { return send_bytes(c, "application/octet-stream", &b, head); } }
         if f == "nodisc" { if !head && s.slow.lock().unwrap().insert(n) { s.log(format!("{peer}: connecting the ISO as a drive did not work, the next start does it another way")); } return send_bytes(c, "text/plain", b"ok", head); }
@@ -1631,8 +1651,8 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
                 _ => not_found(c),
             };
         }
-        if f == "winpeshl.ini" { return send_bytes(c, "text/plain", b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n", head); }
-        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@SRV@", &s.srv())).as_bytes(), head); }
+        if f == "winpeshl.ini" { return send_bytes(c, "text/plain", PESHL, head); }
+        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&updates_ps1(s)).as_bytes(), head); }
         if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n).as_bytes(), head); }
         return not_found(c);
     }
@@ -1763,6 +1783,8 @@ fn menu(s: &Srv, peer: &str) -> String {
         let c = it.iter().filter(|x| x.c.folder == k).count();
         if c > 0 { o += &format!("item dir_{k} {t}  ({c})\n"); }
     }
+    let upd = upd_host(&it).is_some();
+    if upd { o += &format!("item dir_updates Updates  ({})\n", UPD_KINDS.len()); }
     o += "item --gap\nitem local Start this PC from its own disk\nitem reboot Restart this PC\n";
     match dt {
         Some((d, t)) if t > 0 => o += &format!("choose --default s{d} --timeout {} sel || goto top\n", t as u64 * 1000),
@@ -1775,9 +1797,14 @@ fn menu(s: &Srv, peer: &str) -> String {
         for (i, x) in it.iter().enumerate().filter(|(_, x)| x.c.folder == k) { o += &format!("item s{i} {}\n", label(i, x)); }
         o += "item --gap\nitem top < Back\nchoose sel || goto top\ngoto ${sel}\n";
     }
+    if upd {
+        o += ":dir_updates\nmenu Updates\n";
+        for (k, x) in UPD_KINDS.iter().enumerate() { o += &format!("item s{} {}\n", UPD_PICK + k, x.0); }
+        o += "item --gap\nitem top < Back\nchoose sel || goto top\ngoto ${sel}\n";
+    }
     let pin = clean(op.pin.trim());
     let ask = |i: usize| if !needs_code(s, &op, peer, i) { String::new() } else { format!("echo Enter the access code (any user name).\nlogin || goto top\niseq ${{password}} {pin} || goto badpin\n") };
-    for i in 0..it.len() { o += &format!(":s{i}\n{}chain --replace http://${{srv}}/boot/{i} || goto failed\n", ask(i)); }
+    for i in (0..it.len()).chain(if upd { UPD_PICK..UPD_PICK + UPD_KINDS.len() } else { 0..0 }) { o += &format!(":s{i}\n{}chain --replace http://${{srv}}/boot/{i} || goto failed\n", ask(i)); }
     o += ":badpin\necho Wrong access code.\nsleep 2\ngoto top\n";
     o += ":failed\necho Starting failed. Press a key to go back to the menu.\nprompt\ngoto top\n";
     o
@@ -1846,6 +1873,18 @@ fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
     // Losse scripts eerst uit het geheugen, die komen anders in de initrd.
     let clean_up = format!("imgfree autoexec.ipxe ||\n{fresh}");
     let mut it = s.items.lock().unwrap();
+    if let Some(k) = upd_kind(n) {
+        let Some(h) = upd_host(&it) else { return format!("#!ipxe\n{back}") };
+        it[h].last = Instant::now();
+        let St::Ready(r) = &it[h].st else { return format!("#!ipxe\n{back}") };
+        let Boot::Windows { wim, bcd, sdi, .. } = &r.boot else { return format!("#!ipxe\n{back}") };
+        drop_log(s, format!("{peer} starts Updates: {}", k.0));
+        let id = who(s, peer); s.clients.lock().unwrap().remove(&id);
+        s.ev(serde_json::json!({"ev":"boot","id":id,"mac":mac_of(s, peer),"ip":peer,"n":h,"name":format!("Updates: {}", k.0),"total":load_size(r)}));
+        let more: String = ["winpeshl.ini", "flashr.cmd", "flashr-updates.ps1"].iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} {f} || goto failed\n")).collect();
+        return format!("#!ipxe\n{clean_up}echo Starting Updates...\nkernel http://{srv}/wimboot gui || goto failed\n{more}\
+initrd --name BCD http://{srv}/m/{h}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{h}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{h}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}");
+    }
     let Some(x) = it.get_mut(n) else { return format!("#!ipxe\n{back}") };
     x.last = Instant::now();
     let name = clean(&x.c.name);
@@ -2239,6 +2278,11 @@ fn grub_menu(s: &Srv, peer: &str, efi: bool) -> String {
         }
         o += "}\n";
     }
+    if upd_host(&it).is_some() {
+        o += &format!("submenu \"Updates  ({})\" --class folder-updates{un} {{\n", UPD_KINDS.len());
+        for (k, x) in UPD_KINDS.iter().enumerate() { let i = UPD_PICK + k; o += &format!("  menuentry \"{}\" --class {} --id pick{i}{} {{\n{}  }}\n", x.0, x.2, if pin.is_empty() || needs_code(s, &op, peer, i) { "" } else { un }, go(i)); }
+        o += "}\n";
+    }
     let (local, restart) = if efi { ("flashrpick local; exit", "flashrpick restart; exit") } else { ("exit", "cat (http,$srv)/pick/restart; reboot") };
     o += &format!("menuentry \"Start this PC from its own disk\" --class vtoyret --unrestricted {{ {local} }}\nmenuentry \"Restart this PC\" --class vtoyret --unrestricted {{ {restart} }}\n");
     o
@@ -2468,6 +2512,14 @@ mod tests {
         assert!(a.by_name("OSDCloud/Automate/Start-OSDCloudGUI.json").is_ok());
         assert!(osdcloud_zip(&pe(Some(d.join("osdcloud").to_string_lossy().to_string())), None, "").is_none());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn updates_cmd_is_whole() {
+        let c = include_str!("../netboot/updates.cmd");
+        assert!(c.is_ascii() && !c.contains('\r'));
+        for l in c.lines().filter_map(|l| l.split("goto ").nth(1)) { let n = l.split_whitespace().next().unwrap(); assert!(c.contains(&format!("\n:{n}\n")), "{n}"); }
+        for (k, x) in UPD_KINDS.iter().enumerate() { assert_eq!(upd_kind(UPD_PICK + k).unwrap().1, x.1); assert!(crate::builder::THEME.get_file(format!("icons/{}.png", x.2)).is_some()); }
+        assert!(upd_kind(0).is_none() && upd_kind(usize::MAX).is_none());
     }
     #[test]
     fn menu_fits_in_grub() {
