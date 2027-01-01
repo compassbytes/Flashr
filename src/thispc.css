@@ -1,0 +1,11 @@
+.thispc { display: flex; flex-direction: column; gap: 16px; } .page.thispc > .card + .card { margin-top: 0; }
+.tp-head { display: flex; align-items: center; gap: 10px; }
+.tp-pc { display: flex; align-items: center; gap: 20px; } .tp-pc h3 { margin: 0 0 8px; } .tp-pc dl { display: flex; flex-wrap: wrap; gap: 6px 30px; margin: 0; } .tp-pc dt { font-size: 13px; color: var(--muted); } .tp-pc dd { margin: 0; font-weight: 600; }
+.tp-ic { width: 72px; height: 72px; flex: none; display: grid; place-items: center; border-radius: 24px; background: var(--blue); color: #fff; } .tp-ic .icon { width: 34px; height: 34px; }
+.tp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .tp-box { display: flex; flex-direction: column; gap: 12px; margin: 0; } .tp-box p { margin: 0; } .tp-box > .btn { margin-top: auto; align-self: flex-start; }
+.tp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 17px; }
+.tp-box ul { list-style: none; margin: 0; padding: 0; } .tp-box li { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 6px 0; } .tp-box li + li { border-top: 1px solid var(--line); } .tp-checks li + li { border: 0 !important; } .tp-box li .grow { display: grid; }
+.tp-ok, .tp-note { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--ok-soft); color: var(--ok); } .tp-note { background: var(--fill); color: var(--text); } .tp-ok .icon, .tp-note .icon { width: 14px; height: 14px; }
+.tp-good { display: flex; align-items: center; gap: 8px; margin-top: auto !important; min-height: 44px; font-weight: 600; color: var(--ok); } .tp-good .icon { width: 18px; height: 18px; flex: none; }
+.tp-spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--blue); animation: tp-spin .8s linear infinite; } @keyframes tp-spin { to { transform: rotate(360deg); } }
+.tp-wait { min-height: 200px; display: grid; place-items: center; } .tp-foot { margin: 0; }

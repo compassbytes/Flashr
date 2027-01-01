@@ -25,12 +25,13 @@ import { FlashrNetPage } from "./FlashrNet";
 import { NetKeeper, type NbPrefs } from "./net";
 import { StickFit, roomOn, useF } from "./StickFit";
 import { StickFill, StickKey, useParts } from "./StickKey";
+import { ThisPcPage, usePc } from "./ThisPc";
 import { keyTexts } from "./stickKeyTexts";
 import { BackupPage, BackupPill, BackupReadyChip, DemoSave, FilesText, PickHost } from "./Files";
 import type { Catalog, Item, Progress, UsbDisk } from "./api";
 import { LANGS, STRINGS, fill, initialLang, type Lang, type Strings } from "./i18n";
 
-type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "about" | "log";
+type Page = "home" | "wizard" | "catalog" | "backup" | "repair" | "netboot" | "about" | "log" | "pc";
 const BUILD_STEPS = ["engine", "prepare", "theme", "downloads", "custom", "finish"] as const;
 const BUILD_LABEL: Record<string, keyof Strings> = { engine: "bEngine", prepare: "bPrepare", theme: "bTheme", downloads: "bDownloads", custom: "bCustom", finish: "bFinish" };
 
@@ -185,7 +186,7 @@ function MainApp() {
         </div>
         <nav className="dock">
           <span className="dock-ind" />
-          <NavBtn icon="home" label={t.navHome} active={page === "home"} onClick={() => go("home")} />
+          <NavBtn icon="home" label={t.navHome} active={page === "home" || page === "pc"} onClick={() => go("home")} />
           <NavBtn icon="usb" label={t.navNew} active={page === "wizard"} onClick={() => go("wizard")} />
           <NavBtn icon="store" label={t.navStore} active={page === "catalog"} onClick={() => go("catalog")} />
           <NavBtn icon="share" label={t.nb.nav} active={page === "netboot"} onClick={() => go("netboot")} />
@@ -213,7 +214,8 @@ function MainApp() {
         <div className="body">
           {page !== "home" && <Blocks />}
           <main className="main">
-            {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} onSet={() => setSetsOpen(true)} />}
+            {page === "home" && <Home key={homeKey} onStart={() => go("wizard")} onCatalog={() => go("catalog")} catalog={catalog} onStick={openProfile} onSet={() => setSetsOpen(true)} onPc={() => go("pc")} />}
+            {page === "pc" && <ThisPcPage onBack={() => go("home")} />}
             {page === "backup" && <FilesText lang={lang}><BackupPage /></FilesText>}
             {page === "log" && <LogPage />}
             <NetKeeper />
@@ -409,8 +411,8 @@ function FootStick({ disk, items, catalog, onPick }: { disk: UsbDisk; items: Ite
 /** Percentage 0–100, nooit erboven of eronder. */
 const pc = (f: number) => Math.round(Math.min(1, Math.max(0, f || 0)) * 100);
 
-function Home({ onStart, onCatalog, catalog, onStick, onSet }: { onSet: () => void; onStart: () => void; onCatalog: () => void; catalog: Catalog | null; onStick: (d: UsbDisk, all: UsbDisk[]) => void }) {
-  const t = useT(); const gb = useGb(); const rt = useR();
+function Home({ onStart, onCatalog, catalog, onStick, onSet, onPc }: { onPc: () => void; onSet: () => void; onStart: () => void; onCatalog: () => void; catalog: Catalog | null; onStick: (d: UsbDisk, all: UsbDisk[]) => void }) {
+  const t = useT(); const gb = useGb(); const rt = useR(); const pc = usePc();
   const [disks, setDisks] = useState<UsbDisk[] | null>(null);
   const refresh = () => { setDisks(null); api.listDisks().then(setDisks).catch(() => setDisks([])); };
   useEffect(refresh, []);
@@ -491,6 +493,12 @@ function Home({ onStart, onCatalog, catalog, onStick, onSet }: { onSet: () => vo
           <span className="grow"><strong>{rt.open}</strong><span className="muted small">{rt.openSub}</span></span>
           <span className="arrow"><Icon name="chevR" /></span>
         </button>
+        {/* Alleen in de demo tot het echt werkt */}
+        {api.isDemo && <button className="card panel upd-card rc-home" onClick={onPc}>
+          <span className="upd-dot"><Icon name="monitor" /></span>
+          <span className="grow"><strong>{pc.btn}</strong><span className="muted small">{pc.btnSub}</span></span>
+          <span className="arrow"><Icon name="chevR" /></span>
+        </button>}
         <section className="card panel note">
           <Blocks kind="small" />
           <strong>{t.alwaysChecked}</strong>
