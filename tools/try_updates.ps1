@@ -2,7 +2,7 @@
 # Checks what a virtual PC cannot show: a BIOS update only with the charger connected and with BitLocker paused, and never a second try.
 $ErrorActionPreference = "Stop"
 $common = (Get-Content src-tauri\netboot\winupdate.ps1 -Raw) -replace '(?s)function Power \{.*?\n\}', ''
-$text = (Get-Content src-tauri\netboot\updates.ps1 -Raw).Replace("@COMMON@", $common)
+$text = (Get-Content src-tauri\netboot\updates.ps1 -Raw).Replace("@COMMON@", $common).Replace("@CLIENT@", 'function Client { $true }')
 $script:bad = 0
 function check($what, $ok) { if ($ok) { "ok   $what" } else { "FAIL $what"; $script:bad++ } }
 function Power { $script:sleeps++; if ($script:charger -and $script:sleeps -gt 3) { $script:power = "Online" }; [pscustomobject]@{ PowerLineStatus = $script:power; BatteryLifePercent = 0.8 } }

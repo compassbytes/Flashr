@@ -5,8 +5,9 @@ import os, re, shutil, socket, subprocess, sys, tempfile, time
 STICK, ISO, MODE = sys.argv[1:4]; d = tempfile.mkdtemp()
 def sh(c, check=True): return subprocess.run(c, shell=True, check=check, text=True, capture_output=True).stdout
 # A disk with just enough of a real Windows: its registry and the files that are looked for
-sh(f'''set -e; cd {d}; mkdir i w; mount -o loop,ro "{os.path.abspath(ISO)}" i; W=$(ls i/sources/install.*); truncate -s 3G disk.raw; sgdisk -n 1:0:0 -t 1:0700 disk.raw
-L=$(losetup -fP --show disk.raw); mkntfs -Q -q ${{L}}p1; mount -t ntfs-3g ${{L}}p1 w; wimlib-imagex extract $W 1 /Windows/System32/config/SYSTEM /Windows/explorer.exe --dest-dir=w --preserve-dir-structure; umount w i; losetup -d $L''')
+print(sh(f'''set -e; cd {d}; mkdir i w; mount -o loop,ro "{os.path.abspath(ISO)}" i; W=$(ls i/sources/install.*); truncate -s 3G disk.raw; sgdisk -n 1:0:0 -t 1:0700 disk.raw
+L=$(losetup -fP --show disk.raw); mkntfs -Q -q ${{L}}p1; mount -t ntfs-3g ${{L}}p1 w; mkdir -p w/Windows/System32/config
+for f in System32/config/SYSTEM explorer.exe; do wimlib-imagex extract $W 1 /Windows/$f --to-stdout > w/Windows/$f; done; ls -lR w; umount w i; losetup -d $L'''))
 cmd = ['qemu-system-x86_64', '-m', '6144', '-smp', '4', '-accel', 'kvm', '-cpu', 'host', '-machine', 'q35,smm=on', '-display', 'none', '-net', 'none', '-no-reboot', '-monitor', f'unix:{d}/m,server,nowait', '-device', 'qemu-xhci',
     '-drive', f'file={STICK},format=raw,if=none,id=s,snapshot=on', '-device', 'usb-storage,drive=s,removable=on,bootindex=0', '-drive', f'file={d}/disk.raw,format=raw,if=none,id=t', '-device', 'ide-hd,drive=t,bus=ide.0']
 if MODE != 'bios':

@@ -7,8 +7,9 @@ color f1
 echo.
 echo   Flashr - @NAME@
 echo.
-wpeinit
 set S=%SystemRoot%\System32
+rem From a stick the Windows PE is ready already, and wpeinit would run the answer file that started this once more
+if /i "%F%"=="%S%\" wpeinit
 set OK=
 call :all
 if defined OK goto good

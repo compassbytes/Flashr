@@ -218,7 +218,7 @@ pub fn run_once(script: &str) -> String {
 /// over een schijf of versie, dus zonder dat script vraagt Setup gewoon alles.
 pub fn only_run(lang: Option<&str>, script: &str) -> String {
     let lang = lang.map(|l| component("Microsoft-Windows-International-Core-WinPE", &format!("      <SetupUILanguage>\n        <UILanguage>{l}</UILanguage>\n      </SetupUILanguage>\n      <UILanguage>{l}</UILanguage>\n"))).unwrap_or_default();
-    let run = format!("cmd /c (for %d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist %d:\\{script} start /wait cmd /c %d:\\{script}) & wpeutil reboot");
+    let run = format!("cmd /q /c (for %d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist %d:\\{script} cmd /q /c %d:\\{script}) & wpeutil reboot");
     let run = component("Microsoft-Windows-Setup", &format!("      <RunSynchronous>\n        <RunSynchronousCommand wcm:action=\"add\">\n          <Order>1</Order>\n          <Path>{}</Path>\n        </RunSynchronousCommand>\n      </RunSynchronous>\n      <UserData>\n        <AcceptEula>true</AcceptEula>\n      </UserData>\n", run.replace('&', "&amp;")));
     format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<unattend xmlns=\"urn:schemas-microsoft-com:unattend\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\n  <settings pass=\"windowsPE\">\n{lang}{run}  </settings>\n</unattend>\n")
 }

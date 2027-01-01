@@ -2549,7 +2549,7 @@ mod tests {
     }
     #[test]
     fn updates_cmd_is_whole() {
-        let c = include_str!("../netboot/updates.cmd");
+        let c = include_str!("../netboot/updates.cmd").replace("\r\n", "\n");
         assert!(c.is_ascii());
         for l in c.lines().filter_map(|l| l.split("goto ").nth(1)) { let n = l.split_whitespace().next().unwrap(); assert!(c.contains(&format!("\n:{n}\n")), "{n}"); }
         for (k, x) in UPD_KINDS.iter().enumerate() { assert_eq!(upd_kind(UPD_PICK + k).unwrap().1, x.1); assert!(crate::builder::THEME.get_file(format!("icons/{}.png", x.2)).is_some()); }
