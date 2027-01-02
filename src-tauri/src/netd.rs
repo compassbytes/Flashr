@@ -1914,6 +1914,7 @@ fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
         it[h].last = Instant::now();
         let St::Ready(r) = &it[h].st else { return format!("#!ipxe\n{back}") };
         let Boot::Windows { wim, bcd, sdi, .. } = &r.boot else { return format!("#!ipxe\n{back}") };
+        forget_said(s, peer);
         drop_log(s, format!("{peer} starts Updates: {}", k.0));
         let id = who(s, peer); s.clients.lock().unwrap().remove(&id);
         s.ev(serde_json::json!({"ev":"boot","id":id,"mac":mac_of(s, peer),"ip":peer,"n":h,"name":format!("Updates: {}", k.0),"total":load_size(r)}));
@@ -1943,6 +1944,7 @@ chain --autofree http://boot.netboot.xyz/ipxe/netboot.xyz.lkrn || goto failed\ng
         if same && step <= 100 { ansi("${esc:string}[H${esc:string}[?25l") } else { fresh.clone() }, wait_text(&col, &name, &what, Some(step).filter(|p| *p <= 100), &ip));
     match &x.st {
         St::Ready(r) => {
+            forget_said(s, peer);
             drop_log(s, format!("{peer} starts {}", x.c.name));
             let id = who(s, peer);
             s.clients.lock().unwrap().remove(&id);
@@ -2004,6 +2006,8 @@ fn seen(s: &Srv, peer: &str, n: Option<usize>, name: &str) {
     s.ev(serde_json::json!({"ev":"client","id":who(s, peer),"mac":mac_of(s, peer),"ip":peer,"n":n,"name":name,"bytes":0,"file":"","step":if n.is_some() { "get" } else { "menu" }}));
 }
 
+/// Een nieuwe start: wat deze pc de vorige keer meldde mag nu weer in het logboek.
+fn forget_said(s: &Srv, peer: &str) { s.online.lock().unwrap().retain(|k| !k.starts_with(&format!("{peer} said "))); }
 fn drop_log(s: &Srv, m: String) {
     // Niet loggen onder de items-lock vandaan: stdout is apart, dus dit mag.
     s.ev(serde_json::json!({"ev":"log","msg":m}));
