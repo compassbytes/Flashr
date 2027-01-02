@@ -76,7 +76,7 @@ if LAN not in ('none', 'ask'):
             if t != old: print(f'{time.time() - begin:.0f} s: {t[-200:]}', flush=True); old = t
             if has('restart this PC to finish') and not again: again = True; print('restart'); time.sleep(20); s.sendall(b'system_powerdown\n'); time.sleep(90); vm.kill(); vm.wait(); vm = start('-netdev', 'user,id=i', '-device', 'e1000e,netdev=i', '-device', 'virtio-balloon-pci', '-device', 'virtio-serial-pci', '-device', 'virtio-rng-pci'); time.sleep(2); s = socket.socket(socket.AF_UNIX); s.connect(d + '/m')
         time.sleep(20); s.sendall(b'system_powerdown\n'); time.sleep(60); vm.kill(); vm.wait()
-        got = sh(f'L=$(losetup -fP --show {d}/disk.raw); mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls {d}/w/Windows/Temp | grep flashr; cat {d}/w/Windows/Temp/flashr-updates.log; umount {d}/w; losetup -d $L', check=False)
+        got = sh(f'exec 2>&1; L=$(losetup -fP --show {d}/disk.raw); sleep 1; mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w || lsblk -f $L; ls {d}/w/Windows/Temp | grep flashr; cat {d}/w/Windows/Temp/flashr-updates.log; umount {d}/w; losetup -d $L', check=False)
         print(got); ok = end and 'driver installed' in got and 'flashr-updates.ps1' not in got.split('\n20')[0]
     if ok:
         # The same PC again, now with Updates from the menu: that puts it in the Windows that is there, and Windows does the rest at its next start
