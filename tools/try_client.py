@@ -94,9 +94,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         # Reinstall. Here nothing is wiped: Linux only pretends, and a PC of GitHub has no network card that can start
         if WIN:
             about = until("what this PC tells about itself", lambda: (a := srv.seen[key["id"]]["report"]["about"])["disk"] and a, 120); print("    ", {**about, "serial": bool(about["serial"])})
-            again(20, net=True, free=True); print("     network:", until("this PC cannot start from the network", lambda: step() in ("kept:NO_CABLE", "kept:NO_NET_BOOT") and step(), 120))
-            again(21, net=False, free=True); print("     reset:", until("it knows if Windows can reset itself", lambda: (step().startswith("kept:NO_RE") or step() == "wipe") and step(), 120))
-            srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 22, "stop": True}}); until("and it can be stopped", lambda: step() != "wipe")
+            again(20, net=True, free=True); print("     network:", until("it knows if this PC can start from the network", lambda: step() in ("kept:NO_CABLE", "kept:NO_NET_BOOT", "wipe") and step(), 180))
+            srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 21, "stop": True}}); until("and that can be stopped", lambda: step() != "wipe")
+            again(22, net=False, free=True); print("     reset:", until("it knows if Windows can reset itself", lambda: (step().startswith("kept:NO_RE") or step() == "wipe") and step(), 120))
+            srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 23, "stop": True}}); until("and it can be stopped", lambda: step() != "wipe")
         else:
             did = lambda: open(d + "/again.log").read().split() if os.path.exists(d + "/again.log") else []
             again(20, net=True, free=True); until("it counts down", lambda: step() == "wipe"); local("keep"); until("the user can say no", lambda: step() == "kept:USER")
