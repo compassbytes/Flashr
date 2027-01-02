@@ -387,7 +387,7 @@ pub async fn nb_start(app: AppHandle, opts: StartOpts) -> Result<(), String> {
     *P.lock().unwrap() = Some(Panel { stdin: None, st, keys: list.iter().map(|x| x.0.key.clone()).collect(), temps: vec![None; list.len()], seen: Default::default(), offline: opts.offline, live: Default::default(), bios: Default::default() });
     *NOTIFY.lock().unwrap() = opts.notify;
     if let Some(p) = P.lock().unwrap().as_mut() {
-        push_log(p, format!("Flashr {} on {} {}, FlashrNet {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, crate::netd::NETBOOT.trim()));
+        push_log(p, format!("Flashr {} on {} {}, FlashrNet {}", env!("FLASHR_SHOWN"), std::env::consts::OS, std::env::consts::ARCH, crate::netd::NETBOOT.trim()));
         let yes = |b: bool| if b { "on" } else { "off" };
         push_log(p, format!("Network: {} on {}, {}. Internet for other PCs: {}. Firewall rules: {}. {} systems in the menu", opts.ip, opts.iface.as_deref().unwrap_or("?"), if opts.direct { "direct cable" } else { "with a router" }, yes(opts.direct && opts.menu.internet), yes(opts.firewall), list.len()));
     }

@@ -704,7 +704,7 @@ fn write_theme(root: &Path) -> Result<(), String> {
             if let Some(p) = dest.parent() { std::fs::create_dir_all(p).map_err(|e| e.to_string())?; }
             // Versienummer in het bootmenu invullen
             let bytes = if f.path().file_name().map_or(false, |n| n == "theme.txt") {
-                String::from_utf8_lossy(f.contents()).replace("@FLASHR_VERSION@", env!("CARGO_PKG_VERSION")).into_bytes()
+                String::from_utf8_lossy(f.contents()).replace("@FLASHR_VERSION@", env!("FLASHR_SHOWN")).into_bytes()
             } else { f.contents().to_vec() };
             std::fs::write(&dest, bytes).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
         }
@@ -1949,7 +1949,7 @@ mod library_tests {
             for part in ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"] { assert!(t.join(format!("select_{part}.png")).exists(), "{id} {part}"); }
             assert!(t.join("icons/netserver.png").exists());
             let txt = std::fs::read_to_string(t.join("theme.txt")).unwrap();
-            assert!(txt.contains(&format!("({id})")) && txt.contains(concat!("\"Flashr v", env!("CARGO_PKG_VERSION"), "\"")));
+            assert!(txt.contains(&format!("({id})")) && txt.contains(concat!("\"Flashr v", env!("FLASHR_SHOWN"), "\"")));
             std::fs::remove_dir_all(&root).unwrap();
         }
         assert_eq!((norm_style("nope"), norm_style("navy")), ("light", "dark"));

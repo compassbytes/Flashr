@@ -198,7 +198,7 @@ function MainApp() {
           <NavBtn icon="wrench" label={t.navRepair} active={page === "repair"} onClick={() => go("repair")} />
           <span className="dock-fill" />
           <NavBtn icon="history" label={t.navLog} active={page === "log"} onClick={() => go("log")} />
-          <NavBtn icon="info" dot={!!waiting} label={waiting ? `${t.navAbout} · ${fill(t.spNew, { v: waiting.version })}` : t.navAbout} active={page === "about"} onClick={() => go("about")} />
+          <NavBtn icon="info" dot={!!waiting} label={waiting ? `${t.navAbout} · ${fill(t.spNew, { v: shown(waiting.version) })}` : t.navAbout} active={page === "about"} onClick={() => go("about")} />
           <div className="lang-wrap">
             <button className={"nav-btn lang-btn" + (langOpen ? " open" : "")} onClick={() => setLangOpen(!langOpen)}>
               <span className="lang-code">{lang.toUpperCase()}</span>{!langOpen && <span className="tip">{t.navLang}</span>}
@@ -285,7 +285,7 @@ export function StickSplash({ onDone }: { onDone: () => void }) {
     let result = t.bootReady;
     const check = Promise.race([
       api.startupCheck().then((r) => {
-        if (r.update) { found = r.update; result = fill(t.bootNew, { v: r.update.version }); }
+        if (r.update) { found = r.update; result = fill(t.bootNew, { v: shown(r.update.version) }); }
         else if (r.catalog === "updated") result = t.bootCat;
         else if (r.catalog === "offline" || (r.catalog !== "off" && !r.checked)) result = t.bootOff;
       }).catch(() => { result = t.bootOff; }),
@@ -1178,7 +1178,9 @@ function ErrorNote({ err, onOwnIso }: { err: string; onOwnIso?: () => void }) {
 }
 
 /* Wat is nieuw: korte lijst na een update van Flashr (en in de demo één keer) */
-const APP_VERSION: string = __APP_VERSION__;
+/** 27.1.0 is shown as 27.1, a fix as 27.1.1. */
+const shown = (v: string) => v.replace(/^(\d+\.\d+)\.0(?=$| )/, "$1");
+const APP_VERSION: string = shown(__APP_VERSION__);
 /** Resttijd leesbaar: "nog 40 s" / "nog 12 min". */
 function eta(t: Strings, sec: number) { return sec < 90 ? fill(t.etaS, { n: String(Math.max(1, Math.round(sec))) }) : fill(t.etaM, { n: String(Math.round(sec / 60)) }); }
 function WhatsNew({ onClose }: { onClose: () => void }) {
@@ -1225,7 +1227,7 @@ function AppUpdateDialog({ u, onClose }: { u: api.AppUpdate; onClose: () => void
     <Overlay>
       <div className="sheet-back center" onClick={() => pct === null && onClose()}>
         <div className="dialog whatsnew" onClick={(e) => e.stopPropagation()}>
-          <div className="wn-head"><span className="wn-badge"><Icon name="gift" /></span><div><h2>{fill(t.upTitle, { v: u.version })}</h2><span className="target-chip">Flashr {APP_VERSION} → {u.version}</span></div></div>
+          <div className="wn-head"><span className="wn-badge"><Icon name="gift" /></span><div><h2>{fill(t.upTitle, { v: shown(u.version) })}</h2><span className="target-chip">Flashr {APP_VERSION} → {shown(u.version)}</span></div></div>
           {sac ? <div className="up-sac" role="alert"><span className="action-icon"><Icon name="shield" /></span><div><strong>{t.sacT}</strong><p>{t.sacA}</p><p>{t.sacB}</p><button onClick={() => api.openLink("https://support.microsoft.com/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions")}>{t.sacMore} ↗</button></div></div>
             : <p className="muted">{t.upText}</p>}
           {(() => {
@@ -2213,7 +2215,7 @@ function UpdateCard() {
   const now = () => {
     setBusy(true); setNote("");
     api.checkUpdates().then((r) => {
-      if (r.update) { setNote(fill(t.spNew, { v: r.update.version })); api.updateLater(r.update); }
+      if (r.update) { setNote(fill(t.spNew, { v: shown(r.update.version) })); api.updateLater(r.update); }
       else setNote(r.blocked ? fill(t.spBlocked, { v: r.blocked }) : r.checked ? t.spOk : t.spNoCheck);
     }).catch(() => setNote(t.spNoCheck)).finally(() => setBusy(false));
   };
@@ -2246,7 +2248,7 @@ function About({ catalog, waiting, onUpdate, onNews, lang, setLang }: { waiting:
       </section>
       <div className="ab-cols">
         <div>
-          {waiting && <button className="card panel upd-card" onClick={onUpdate}><span className="upd-dot"><Icon name="refresh" /></span><strong>{fill(t.spNew, { v: waiting.version })}</strong><span className="arrow"><Icon name="chevR" /></span></button>}
+          {waiting && <button className="card panel upd-card" onClick={onUpdate}><span className="upd-dot"><Icon name="refresh" /></span><strong>{fill(t.spNew, { v: shown(waiting.version) })}</strong><span className="arrow"><Icon name="chevR" /></span></button>}
           <UpdateCard />
           <LibraryCard catalog={catalog} />
         </div>

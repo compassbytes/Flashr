@@ -2322,7 +2322,7 @@ fn net_theme(s: &Srv, peer: &str, txt: &str) -> String {
     let safe = safe_gfx(s, peer);
     let ink = txt.split("item_color = \"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("#0A1020").to_string();
     let mut t = txt.replace("@VTOY_HOTKEY_TIP@", "Arrows: choose   Enter: start   Esc: back").replace("@VTOY_MEM_DISK@", "")
-        .replace("@FLASHR_VERSION@", env!("CARGO_PKG_VERSION"))
+        .replace("@FLASHR_VERSION@", env!("FLASHR_SHOWN"))
         // Aftellen gaat naar rechtsboven in de kaart, want rechtsonder staat het adres
         .replace("left = 82% top = 88%+1", "left = 82% top = 16%+4");
     if safe {

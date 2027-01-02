@@ -266,4 +266,4 @@ jobs:
             grep -v ' version.json' release/SHA256SUMS.txt
             printf '```\n'
           } > /tmp/notes.md
-          gh release create "v$V" release/* --draft --target "$GITHUB_SHA" --title "Flashr $V" --notes-file /tmp/notes.md
+          gh release create "v$V" release/* --draft --target "$GITHUB_SHA" --title "Flashr ${V%.0}" --notes-file /tmp/notes.md
