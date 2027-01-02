@@ -60,9 +60,10 @@ Linux packages: `npx tauri build --bundles rpm,deb,appimage`.
 
 ### Release
 
-1. `python3 tools/set_version.py 0.1.89` and update `release-notes.json`.
+1. `python3 tools/set_version.py 27.1.0` and update `release-notes.json`. FlashrNet gets 27.1; a fix like 27.1.1 keeps it.
 2. Push to `main` and run the **Release** workflow with `draft_release` on.
 3. Test the files in the draft release and publish it. The app and the website then find it by themselves.
+4. New FlashrNet? Run `python3 tools/set_flashrnet.py <checksum of the ISO>` and push the catalog to `main`.
 
 The app reads `src-tauri/catalog.json` from `main`, so a change there reaches users right away.
 

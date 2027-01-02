@@ -21,7 +21,12 @@ env:
   OUT: src-tauri/target/x86_64-pc-windows-gnu/release
 
 jobs:
+  # FlashrNet for a stick. Only a new 27.x takes it along; a fix like 27.1.1 keeps the one of 27.1
+  flashrnet:
+    uses: ./.github/workflows/flashrnet.yml
+
   windows:
+    needs: flashrnet
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
@@ -45,7 +50,15 @@ jobs:
           C=$(node -p "require('./src-tauri/tauri.conf.json').version")
           R=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
           if [ "$V" != "$C" ] || [ "$V" != "$R" ]; then echo "Versions differ: $V / $C / $R"; exit 1; fi
+          N=$(cat netboot-image/rootfs/lib/flashr/version)
+          if [ "${V%.*}" != "$N" ]; then echo "FlashrNet is $N and Flashr is $V"; exit 1; fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: flashrnet
+          path: flashrnet
+      - run: python3 tools/set_flashrnet.py flashrnet/*.iso
 
       - name: Install build tools
         run: |
@@ -181,6 +194,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: flashrnet
     # The oldest supported Ubuntu, so the packages also run on older systems.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -198,6 +212,11 @@ jobs:
           rustup toolchain install "$RUST" --profile minimal
           rustup default "$RUST"
       - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: flashrnet
+          path: flashrnet
+      - run: python3 tools/set_flashrnet.py flashrnet/*.iso
       - name: Write software store page
         run: python3 tools/build_metainfo.py
       - name: Build packages
@@ -228,6 +247,14 @@ jobs:
           pattern: files-*
           merge-multiple: true
           path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: flashrnet
+          path: flashrnet
+      - name: Add FlashrNet, not for a fix
+        env:
+          V: ${{ needs.windows.outputs.version }}
+        run: case "$V" in *.0) cp flashrnet/*.iso release/;; esac
       - name: Pack the setup for Intune
         env:
           V: ${{ needs.windows.outputs.version }}
@@ -262,6 +289,7 @@ jobs:
             printf '\n**Windows:** `Flashr_%s_x64-setup.exe` (installer), `Flashr_%s_x64.msi` or `Flashr-%s-portable.exe`\n' "$V" "$V" "$V"
             printf '**Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Mint, Debian) or `.AppImage`\n'
             printf '**Intune:** `.intunewin`, steps on https://flashr.compassbytes.com/enterprise.html\n'
+            case "$V" in *.0) printf '**FlashrNet for a stick:** `FlashrNet-%s.iso`, Flashr downloads it by itself\n' "${V%.0}";; esac
             printf '\n## SHA-256\n\nCompare a download with `Get-FileHash <file>` (Windows) or `sha256sum <file>` (Linux).\n\n```\n'
             grep -v ' version.json' release/SHA256SUMS.txt
             printf '```\n'

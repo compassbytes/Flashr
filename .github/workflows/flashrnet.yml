@@ -1,14 +1,10 @@
 name: FlashrNet
 
-# Builds the FlashrNet server for a stick, starts it in a virtual PC, and puts it in a draft release when asked.
-# The version is in netboot-image/rootfs/lib/flashr/version. After publishing: put the link and checksum in src-tauri/catalog.json.
+# Builds the FlashrNet server for a stick and starts it in a virtual PC. It comes out together with Flashr, see release.yml.
+# The version is in netboot-image/rootfs/lib/flashr/version and is set by tools/set_version.py: 27.1, never a fix like 27.1.1.
 on:
   workflow_dispatch:
-    inputs:
-      draft_release:
-        description: Make a draft release with the ISO
-        type: boolean
-        default: false
+  workflow_call:
   push:
     branches-ignore: [main]
     paths: [netboot-image/**, .github/workflows/flashrnet.yml]
@@ -25,8 +21,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.build.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -48,9 +42,8 @@ jobs:
           cd /tmp/ksmbd-tools && { ./autogen.sh && ./configure --prefix=/usr --sysconfdir=/etc --with-rundir=/run --disable-krb5 && make -j"$(nproc)" && make install DESTDIR=/tmp/w/ksmbd; } > /tmp/ksmbd.log 2>&1 || { tail -30 /tmp/ksmbd.log; exit 1; }
           cp "$GITHUB_WORKSPACE/src-tauri/netboot/wimboot" /tmp/w/
       - name: Build the ISO
-        id: build
         run: |
-          V=$(cat netboot-image/rootfs/lib/flashr/version); echo "version=$V" >> "$GITHUB_OUTPUT"
+          V=$(cat netboot-image/rootfs/lib/flashr/version)
           mkdir out && sh netboot-image/build.sh /tmp/w "out/FlashrNet-$V.iso"
           test "$(stat -c %s "out/FlashrNet-$V.iso")" -gt 40000000
           for d in lib/firmware/rtl_nic lib/firmware/bnx2 lib/firmware/bnx2x lib/firmware/tigon; do test -d "/tmp/w/rootfs/$d"; done
@@ -91,24 +84,3 @@ jobs:
         with:
           name: flashrnet
           path: out
-  draft:
-    if: inputs.draft_release
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: flashrnet
-          path: out
-      # Always a pre-release: otherwise the app and the website see it as the newest Flashr
-      - name: Create draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          V: ${{ needs.build.outputs.version }}
-        run: |
-          if gh release view "netserver-$V" > /dev/null 2>&1; then echo "FlashrNet $V is already there"; exit 1; fi
-          printf 'The FlashrNet server for a Flashr stick. Flashr downloads this file by itself.\n\n## SHA-256\n\n```\n%s\n```\n' "$(cd out && sha256sum -- *.iso)" > /tmp/notes.md
-          gh release create "netserver-$V" out/*.iso --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "FlashrNet $V" --notes-file /tmp/notes.md
