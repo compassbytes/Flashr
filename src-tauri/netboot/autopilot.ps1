@@ -8,7 +8,8 @@ $since = (Get-Item $PSCommandPath).LastWriteTimeUtc
 $clock = $false
 function Say($text) { try { [void](Invoke-WebRequest "http://$Server/say/$([uri]::EscapeDataString($text))" -UseBasicParsing -TimeoutSec 5) } catch { } }
 @CLIENT@
-$sent = $false; $client = $false
+@READY@
+$sent = $false; $client = $false; $ready = $false
 while ([math]::Abs(((Get-Date).ToUniversalTime() - $since).TotalHours) -lt 24) {
   if (-not $clock) {
     try {
@@ -19,6 +20,7 @@ while ([math]::Abs(((Get-Date).ToUniversalTime() - $since).TotalHours) -lt 24) {
       $clock = $true
     } catch { }
   }
+  if (-not $ready) { $ready = Ready }
   if (-not $client) { $client = Client }
   if (-not $sent) { try {
     $hash = (Get-CimInstance -Namespace root/cimv2/mdm/dmmap -ClassName MDM_DevDetail_Ext01 -Filter "InstanceID='Ext' AND ParentID='./DevDetail'").DeviceHardwareData
@@ -29,7 +31,7 @@ while ([math]::Abs(((Get-Date).ToUniversalTime() - $since).TotalHours) -lt 24) {
       if ("$((Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 10).Content)" -match "ok") { $sent = $true }
     }
   } catch { } }
-  if ($sent -and $client) { break }
+  if ($sent -and $client -and $ready) { break }
   Start-Sleep 20
 }
 [void](& sc.exe delete FlashrAutopilot)

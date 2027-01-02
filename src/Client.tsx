@@ -8,6 +8,7 @@ import { clientTexts } from "./clientTexts";
 import logoDark from "./assets/brand/logo-dark.svg";
 import logoLight from "./assets/brand/logo-light.svg";
 import "./thispc.css";
+import { againTexts } from "./Reinstall";
 import "./client.css";
 
 /* Flashr-Client: de kleine versie van de app, voor op een laptop die updates krijgt van FlashrNet.
@@ -17,9 +18,9 @@ type Act = { check: () => void; app: (id: string) => void; server: (a: string) =
 const put = (s: string, a: string | number, b: string | number = "") => s.replace("{a}", String(a)).replace("{b}", String(b));
 const MOVING = ["look", "drv", "app", "bios", "power"];
 
-function ClientWindow({ v, err, act, lang, setLang, dark, setDark }: { /** Nog niets gehoord = null. */ v: api.ClientView | null; err: string; act: Act; lang: Lang; setLang: (l: Lang) => void; dark: boolean; setDark: (d: boolean) => void }) {
+function ClientWindow({ wipe = 0, stop, v, err, act, lang, setLang, dark, setDark }: { /** Nog alleen in de demo: over hoeveel seconden deze laptop gewist wordt. */ wipe?: number; stop?: () => void; /** Nog niets gehoord = null. */ v: api.ClientView | null; err: string; act: Act; lang: Lang; setLang: (l: Lang) => void; dark: boolean; setDark: (d: boolean) => void }) {
   const [page, setPage] = useState<Page>("home"), [late, setLate] = useState(false), [addr, setAddr] = useState(""), [bad, setBad] = useState(false);
-  const t = STRINGS[lang], x = clientTexts(lang), r = v?.report, linked = !!v?.paired, help = v?.help ?? "", step = r?.step ?? "idle";
+  const t = STRINGS[lang], x = clientTexts(lang), g = againTexts(lang), r = v?.report, linked = !!v?.paired, help = v?.help ?? "", step = r?.step ?? "idle";
   const busy = MOVING.includes(step), ready = step === "restart", host = v?.host || v?.server || "";
   // Komt er iets binnen, dan meteen de pagina waar het staat
   useEffect(() => { if (help) setPage("help"); }, [help]);
@@ -51,6 +52,8 @@ function ClientWindow({ v, err, act, lang, setLang, dark, setDark }: { /** Nog n
     <div className="body"><Blocks /><main className="main">
       {err ? <div className="page cl" key="err"><Header title="Flashr Client" sub={err === "NO_AGENT" ? x.noAgent : err} /></div>
       : !v ? null
+      : wipe > 0 ? <div className="page cl" key="wipe"><Header title={g.cT} sub={g.cS.replace("{a}", host).replace("{b}", `${Math.floor(wipe / 60)}:${String(wipe % 60).padStart(2, "0")}`)} />
+        <section className="card cl-help"><span className="tp-ic"><Icon name="refresh" /></span><p>{g.cB}</p><div className="cl-act"><button className="btn primary" onClick={stop}>{g.cNo}</button></div></section></div>
       : !linked && !v.server ? <form className="page cl" key="srv" onSubmit={join}><Header title={x.noSrvT} sub={x.noSrvSub} />
         <section className="card cl-srv"><label><span className="muted small">{x.addr}</span><input autoFocus value={addr} maxLength={60} spellCheck={false} onChange={(e) => { setAddr(e.target.value); setBad(false); }} /></label><button className="btn primary" disabled={!addr.trim()}>{x.go}</button></section>
         {bad && <p className="warn">{x.badAddr}</p>}</form>
@@ -102,21 +105,22 @@ export function ClientApp() {
 /* Voorbeeld voor de demo */
 const DRV = ["Intel Wi-Fi 6E AX211", "Intel Iris Xe Graphics", "Realtek Audio"], APPS: api.App[] = [{ id: "7zip.7zip", name: "7-Zip" }, { id: "VideoLAN.VLC", name: "VLC" }], FREE: api.App = { id: "Google.Chrome", name: "Google Chrome" }, N = DRV.length + APPS.length;
 export function ClientDemo() {
-  const look = useLook(location.hash.includes("nl") ? "nl" : initialLang(), location.hash.includes("dark")), x = clientTexts(look.lang);
+  const look = useLook(location.hash.includes("nl") ? "nl" : initialLang(), location.hash.includes("dark")), x = clientTexts(look.lang), g = againTexts(look.lang), [wipe, setWipe] = useState(0);
+  useEffect(() => { if (!wipe) return; const id = setTimeout(() => setWipe(wipe - 1 || 300), 1000); return () => clearTimeout(id); }, [wipe]);
   const [linked, setLinked] = useState(false), [n, setN] = useState(-1), [ask, setAsk] = useState(false), [got, setGot] = useState(false), [scale, setScale] = useState(1), [key, setKey] = useState(0);
   useEffect(() => { const f = () => setScale(Math.min(1.25, (innerWidth - 32) / 860, (innerHeight - 110) / 560)); f(); addEventListener("resize", f); return () => removeEventListener("resize", f); }, []);
   const busy = n >= 0 && n < N, ready = n >= N, d = DRV.length;
   useEffect(() => { if (!busy) return; const id = setTimeout(() => setN(n + 1), 1800); return () => clearTimeout(id); }, [n, busy]);
-  const start = () => { setLinked(true); setAsk(false); setN(0); };
-  const rest = () => { setLinked(true); setAsk(false); setN(-1); setKey((k) => k + 1); };
+  const start = () => { setWipe(0); setLinked(true); setAsk(false); setN(0); };
+  const rest = () => { setWipe(0); setLinked(true); setAsk(false); setN(-1); setKey((k) => k + 1); };
   const [since] = useState(() => Date.now() / 1000);
   const report: api.ClientReport = { pc: { maker: "Lenovo", model: "ThinkPad T14 Gen 4", system: "Windows 11 Pro", bios: n < 0 ? "1.24" : "1.18", biosDate: "", battery: 80, plugged: true, locked: true }, failed: [], apps: [], job: 1, checked: since, next: n < 0 ? "" : "1.24",
     ...(!busy ? { step: ready ? "restart" : "idle", at: 0, of: 0, name: "" } : n < d ? { step: "drv", at: n + 1, of: d, name: DRV[n] } : { step: "app", at: n - d + 1, of: APPS.length, name: APPS[n - d].name }) };
   const v: api.ClientView = { server: "192.168.1.20:8080", host: "WERKPLAATS-PC", paired: linked, online: true, code: linked ? "" : "482 913", help: ask ? "7K3QPX" : "", report, apps: [...(n < 0 ? APPS : APPS.slice(0, Math.max(0, n - d))), ...(got ? [FREE] : [])], offer: [FREE] };
   const act: Act = { check: start, app: () => setGot(true), server: async () => {}, helped: () => setAsk(false), restart: rest, assist: () => setAsk(!ask) };
-  const MODES: [string, boolean, () => void][] = [[x.mNew, !linked, () => { rest(); setLinked(false); }], [x.mRest, linked && n < 0 && !ask, rest], [x.mRun, linked && n >= 0 && !ask, start], [x.mHelp, ask, () => { rest(); setAsk(true); }]];
+  const MODES: [string, boolean, () => void][] = [[x.mNew, !linked && !wipe, () => { rest(); setLinked(false); }], [x.mRest, linked && n < 0 && !ask && !wipe, rest], [x.mRun, linked && n >= 0 && !ask, start], [x.mHelp, ask, () => { rest(); setAsk(true); }], [g.cMode, wipe > 0, () => { rest(); setWipe(300); }]];
   return <div className="desktop client-desk">
-    <div className="cl-fit" style={{ width: 860 * scale, height: 560 * scale }}><div className="window client" style={{ transform: `scale(${scale})` }}><ClientWindow key={key} v={v} err="" act={act} {...look} /></div></div>
+    <div className="cl-fit" style={{ width: 860 * scale, height: 560 * scale }}><div className="window client" style={{ transform: `scale(${scale})` }}><ClientWindow key={key} wipe={wipe} stop={rest} v={v} err="" act={act} {...look} /></div></div>
     <div className="seg cl-modes">{MODES.map(([l, on, f]) => <button key={l} className={on ? "on" : ""} onClick={f}>{l}</button>)}</div>
   </div>;
 }

@@ -57,8 +57,17 @@ function Autopilot {
   } finally { [gc]::Collect(); [gc]::WaitForPendingFinalizers(); [void](& reg.exe unload HKLM\FlashrSys) }
 }
 
+# After "Reinstall" without Autopilot: the file that gives this PC to an organization does not stay in the new Windows
+function Clear-Json {
+  if (-not @FREE@) { return }
+  $f = "$Root\Windows\Provisioning\Autopilot\AutopilotConfigurationFile.json"
+  Get-Item $f, "$Root\OSDCloud\Autopilot\Profiles\*.json", "$Root\OSDCloud\Config\AutopilotJSON\*.json" -Force -ErrorAction SilentlyContinue | Remove-Item -Force
+  if (Test-Path $f) { Say "the Autopilot file could not be removed" } else { Say "there is no Autopilot file in the new Windows" }
+}
+
 try {
   if (-not (Test-Path "$Root\Windows\System32\ntoskrnl.exe")) { exit 0 }
+  try { Clear-Json } catch { Say "the Autopilot file could not be removed: $($_.Exception.Message)" }
   try { Autopilot } catch { Say "no Autopilot hash from this PC: $($_.Exception.Message)" }
   [Net.ServicePointManager]::SecurityProtocol = "Tls12"
   $build = (Get-Item "$Root\Windows\System32\ntoskrnl.exe").VersionInfo.FileBuildPart

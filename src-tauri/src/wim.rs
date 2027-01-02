@@ -18,6 +18,22 @@ const PACKED: u8 = 4;
 const XPRESS: u32 = 0x20000;
 const LZX: u32 = 0x40000;
 
+/// De edities in een install.wim of install.esd, in volgorde (de eerste heeft nummer 1).
+pub fn editions(f: File) -> Option<Vec<String>> {
+    let size = f.metadata().ok()?.len();
+    let mut w = Wim { f, parts: vec![(0, size)], table: vec![], meta: vec![], boot_at: 0, chunk: 0, kind: 0 };
+    let h = w.read(0, 208)?;
+    if !h.starts_with(b"MSWIM\0\0\0") { return None; }
+    // De beschrijving is nooit ingepakt
+    let r = res(&h, 72)?; if r.flags & PACKED != 0 || r.size > 8 << 20 { return None; }
+    let x: Vec<u16> = w.read(r.at, r.size as usize)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    Some(names(&String::from_utf16_lossy(&x)))
+}
+fn names(xml: &str) -> Vec<String> {
+    let mut v: Vec<(usize, String)> = xml.split("<IMAGE INDEX=\"").skip(1).filter_map(|i| Some((i.split('"').next()?.parse().ok()?, i.split("<EDITIONID>").nth(1).and_then(|e| e.split('<').next()).unwrap_or("").to_string()))).collect();
+    v.sort(); v.into_iter().map(|x| x.1).collect()
+}
+
 impl Wim {
     pub fn open(f: File, parts: Vec<(u64, u64)>) -> Option<Wim> {
         let mut w = Wim { f, parts, table: vec![], meta: vec![], boot_at: 0, chunk: 0, kind: 0 };
@@ -275,6 +291,10 @@ fn lzx(c: &[u8], want: usize) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn knows_the_editions_of_an_iso() {
+        assert_eq!(super::names("<WIM><IMAGE INDEX=\"2\"><WINDOWS><EDITIONID>Professional</EDITIONID></WINDOWS></IMAGE><IMAGE INDEX=\"1\"><WINDOWS><EDITIONID>Core</EDITIONID></WINDOWS></IMAGE></WIM>"), ["Core", "Professional"]);
+    }
     #[test]
     fn own_start_of_winpe_is_kept() {
         let with = |x: Option<&[u8]>| super::shell_with(x, "flashr.cmd").lines().skip(2).collect::<Vec<_>>().join("|");

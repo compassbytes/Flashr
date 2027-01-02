@@ -214,6 +214,35 @@ pub fn run_once(script: &str) -> String {
         base64::engine::general_purpose::STANDARD.encode(script))
 }
 
+/// Taal van een ISO, uit sources/lang.ini ("nl-nl = 3").
+pub fn iso_lang(ini: &str) -> Option<String> {
+    let l = ini.lines().skip_while(|l| !l.to_lowercase().contains("[available ui languages]")).nth(1)?.split('=').next()?.trim().to_string();
+    (l.len() <= 12 && l.contains('-') && l.bytes().all(|b| b == b'-' || b.is_ascii_alphanumeric())).then_some(l)
+}
+/// Algemene sleutels van Microsoft per editie, zie EDITIONS: ze activeren niets, dat doet de licentie van de laptop zelf.
+const KEYS: [(&str, &str); 5] = [("Core", "YTMG3-N6DKC-DKB77-7M9GH-8HVX7"), ("Professional", "VK7JG-NPHTM-C97JM-9MPGT-3V66T"), ("Education", "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"), ("Enterprise", "NPPR9-FWDCX-D2C8J-H872K-2YT43"), ("ProfessionalWorkstation", "NRG8B-VKK3Q-CXVCJ-9G2XF-6Q84J")];
+/// Opnieuw inspoelen: alles wat Setup wil weten, ook welke schijf hij wist. Alleen gebruiken nadat die schijf herkend is.
+/// Niets als de ISO de editie van deze laptop niet heeft: dan vraagt Setup het gewoon.
+pub fn wipe(disk: u32, lang: &str, a: &crate::again::About, isos: &[String]) -> Option<String> {
+    let has = |e: &str| isos.iter().position(|x| x == e);
+    // Enterprise is meestal een Pro met een abonnement: dat komt na het aanmelden vanzelf terug
+    let (i, key) = [a.edition.as_str(), if matches!(a.edition.as_str(), "Enterprise" | "Education" | "ProfessionalWorkstation") { "Professional" } else { "" }].iter()
+        .find_map(|e| Some((has(e)? + 1, if e.ends_with("Eval") { "" } else { KEYS.iter().find(|k| k.0 == *e)?.1 })))?;
+    // Een proefversie van Microsoft heeft geen sleutel
+    let key = if key.is_empty() { String::new() } else { format!("        <ProductKey>\n          <Key>{key}</Key>\n          <WillShowUI>OnError</WillShowUI>\n        </ProductKey>\n") };
+    let line = |k: &str, v: &str| if v.is_empty() { String::new() } else { format!("      <{k}>{v}</{k}>\n") };
+    let keys = if a.keys.is_empty() { lang } else { &a.keys }; let here = if a.locale.is_empty() { lang } else { &a.locale };
+    let intl = component("Microsoft-Windows-International-Core-WinPE", &format!("      <SetupUILanguage>\n        <UILanguage>{lang}</UILanguage>\n      </SetupUILanguage>\n{}{}{}{}", line("InputLocale", keys), line("SystemLocale", here), line("UILanguage", lang), line("UserLocale", here)));
+    let part = |n: u32, kind: &str, size: &str| format!("            <CreatePartition wcm:action=\"add\">\n              <Order>{n}</Order>\n              <Type>{kind}</Type>\n              {size}\n            </CreatePartition>\n");
+    let form = |n: u32, what: &str| format!("            <ModifyPartition wcm:action=\"add\">\n              <Order>{n}</Order>\n              <PartitionID>{n}</PartitionID>\n{what}            </ModifyPartition>\n");
+    let disks = format!("      <DiskConfiguration>\n        <Disk wcm:action=\"add\">\n          <DiskID>{disk}</DiskID>\n          <WillWipeDisk>true</WillWipeDisk>\n          <CreatePartitions>\n{}{}{}          </CreatePartitions>\n          <ModifyPartitions>\n{}{}{}          </ModifyPartitions>\n        </Disk>\n      </DiskConfiguration>\n",
+        part(1, "EFI", "<Size>300</Size>"), part(2, "MSR", "<Size>16</Size>"), part(3, "Primary", "<Extend>true</Extend>"),
+        form(1, "              <Format>FAT32</Format>\n"), form(2, ""), form(3, "              <Format>NTFS</Format>\n"));
+    let image = format!("      <ImageInstall>\n        <OSImage>\n          <InstallFrom>\n            <MetaData wcm:action=\"add\">\n              <Key>/IMAGE/INDEX</Key>\n              <Value>{i}</Value>\n            </MetaData>\n          </InstallFrom>\n          <InstallTo>\n            <DiskID>{disk}</DiskID>\n            <PartitionID>3</PartitionID>\n          </InstallTo>\n        </OSImage>\n      </ImageInstall>\n");
+    let user = format!("      <UserData>\n{key}        <AcceptEula>true</AcceptEula>\n      </UserData>\n");
+    Some(format!("  <settings pass=\"windowsPE\">\n{intl}{}  </settings>\n", component("Microsoft-Windows-Setup", &format!("{disks}{image}{user}"))))
+}
+
 /// Antwoordbestand voor een stick: start alleen dit script (een pad op de stick) in de Windows PE en daarna de pc opnieuw. Er staat niets in
 /// over een schijf of versie, dus zonder dat script vraagt Setup gewoon alles.
 pub fn only_run(lang: Option<&str>, script: &str) -> String {
@@ -300,6 +329,17 @@ mod tests {
         assert_eq!(language("Win11_25H2_Chinese_Simplified_x64.iso"), Some("zh-CN"));
         assert_eq!(language("Windows11_Client_x64_en-us_26300.9457.iso"), Some("en-US"));
         assert_eq!(language("Win11.iso"), None);
+    }
+
+    #[test]
+    fn wipes_only_with_all_answers() {
+        let isos: Vec<String> = ["Core", "CoreN", "Professional"].map(String::from).to_vec();
+        let a = crate::again::About { edition: "Enterprise".into(), locale: "nl-NL".into(), keys: "0413:00020409".into(), ..Default::default() };
+        let x = wipe(2, "en-US", &a, &isos).unwrap();
+        assert!(x.matches("<DiskID>2</DiskID>").count() == 2 && x.contains("<Value>3</Value>") && x.contains("VK7JG") && x.contains("<InputLocale>0413:00020409<") && x.contains("<UserLocale>nl-NL<") && x.matches("<UILanguage>en-US<").count() == 2);
+        assert!(wipe(0, "en-US", &crate::again::About { edition: "ServerStandard".into(), ..a.clone() }, &isos).is_none() && wipe(0, "en-US", &a, &[]).is_none());
+        assert_eq!(iso_lang("[Available UI Languages]\r\nnl-nl = 3\r\n\r\n[Fallback Languages]\r\nnl-nl = en-us\r\n").as_deref(), Some("nl-nl"));
+        assert!(iso_lang("").is_none() && iso_lang("[Available UI Languages]\n<x>-y = 3").is_none());
     }
 
     #[test]

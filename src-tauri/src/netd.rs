@@ -120,9 +120,17 @@ struct EfiTry { signed: bool, at: Instant, ok: bool }
 
 struct Client { n: usize, bytes: u64, last_emit: Instant }
 
+/// Een laptop die opnieuw ingespoeld wordt via het netwerk.
+struct Again { id: String, name: String, n: usize, free: bool, about: crate::again::About, /** Alleen de nieuwe Windows kent dit, zo meldt die dat hij klaar is. */ token: String,
+    /// Vanaf wanneer hij zo van het netwerk start, en wanneer hij dat deed.
+    armed: Option<Instant>, booted: Option<Instant>, peer: String, pct: u32 }
+
 struct Srv {
     cfg: Cfg,
     seats: crate::client::Seats,
+    again: Mutex<Vec<Again>>,
+    /// Serienummer per pc, zoals iPXE het doorgaf.
+    serials: Mutex<HashMap<String, String>>,
     client_exe: Mutex<Option<String>>,
     items: Mutex<Vec<Item>>,
     clients: Mutex<HashMap<String, Client>>,
@@ -222,7 +230,7 @@ pub fn main() -> i32 {
     }
     let items = cfg.items.iter().cloned().map(|c| Item { c, st: St::Missing, last: Instant::now(), active: 0, told_idle: false }).collect();
     let srv = Arc::new(Srv {
-        cfg: cfg.clone(), seats: crate::client::Seats::new(cfg.clients.clone(), hostname(), cfg.client_key.as_deref().and_then(crate::client::Me::from)), client_exe: Mutex::new(cfg.client_exe.clone()), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
+        cfg: cfg.clone(), seats: crate::client::Seats::new(cfg.clients.clone(), hostname(), cfg.client_key.as_deref().and_then(crate::client::Me::from)), client_exe: Mutex::new(cfg.client_exe.clone()), again: Mutex::new(vec![]), serials: Mutex::new(HashMap::new()), items: Mutex::new(items), clients: Mutex::new(HashMap::new()), out: Mutex::new(std::io::stdout()),
         stop: false.into(), silent: Mutex::new(HashMap::new()), smb_pass: password(), host: hostname(), mounted: Mutex::new(vec![]), smb: false.into(), discs: Mutex::new(HashMap::new()), macs: Mutex::new(HashMap::new()), waiting: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), pace: Mutex::new(Instant::now()), slow: Mutex::new(Default::default()), picks: Mutex::new(HashMap::new()), opts: Mutex::new(cfg.opts.clone()), gtry: Mutex::new(HashMap::new()), textonly: Mutex::new(Default::default()), gstage: Mutex::new(HashMap::new()), gfail: Mutex::new(HashMap::new()), gshown: Mutex::new(Default::default()), gslow: Mutex::new(Default::default()), gok: Mutex::new(Default::default()), offered: Mutex::new(HashMap::new()), bootfile: Mutex::new(HashMap::new()), last_tftp: Mutex::new(None), efi_try: Mutex::new(HashMap::new()), online: Mutex::new(Default::default()), hw: Mutex::new(Default::default()), last_efi: Mutex::new(HashMap::new()), sb: Mutex::new(Default::default()),
         dhcp: LINK.into(), leases: Mutex::new(vec![]), own_mac, link_no: 0.into(),
     });
@@ -266,7 +274,7 @@ pub fn main() -> i32 {
             },
             // Laptops met de Flashr-Client
             "client-ok" => if let Some(p) = srv.seats.accept(v["id"].as_str().unwrap_or("")) { srv.log(format!("{} is connected with the Flashr Client", p.name)); srv.ev(serde_json::json!({"ev":"paired","client":p})); },
-            "client-job" => if let Ok(j) = serde_json::from_value::<crate::client::Job>(v["job"].clone()) { srv.seats.give(v["id"].as_str().unwrap_or(""), j); },
+            "client-job" => if let Ok(j) = serde_json::from_value::<crate::client::Job>(v["job"].clone()) { let id = v["id"].as_str().unwrap_or(""); again_ask(&srv, id, &j, v["item"].as_u64().map(|n| n as usize)); srv.seats.give(id, j); },
             "client-help" => srv.seats.help(v["id"].as_str().unwrap_or(""), v["code"].as_str().unwrap_or("")),
             "client-offer" => if let Ok(a) = serde_json::from_value(v["apps"].clone()) { srv.seats.offer(a); },
             "client-look" => if let Ok(a) = serde_json::from_value(v["apps"].clone()) { srv.seats.look(a); },
@@ -1014,7 +1022,9 @@ fn upd_host(it: &[Item]) -> Option<usize> {
 }
 const PESHL: &[u8] = b"[LaunchApps]\r\n\"%SYSTEMROOT%\\System32\\cmd.exe\", \"/c %SYSTEMROOT%\\System32\\flashr.cmd\"\r\n";
 fn updates_ps1(s: &Srv, what: &str, client: &str) -> String { updates_script(what, client, &s.srv()) }
-pub fn updates_script(what: &str, client: &str, srv: &str) -> String { UPDATES.replace("@COMMON@", crate::pc::COMMON).replace("@CLIENT@", client).replace("@WHAT@", what).replace("@SRV@", srv) }
+/// Niets te melden aan FlashrNet.
+const NO_READY: &str = "function Ready { $true }";
+pub fn updates_script(what: &str, client: &str, srv: &str) -> String { UPDATES.replace("@READY@", NO_READY).replace("@COMMON@", crate::pc::COMMON).replace("@CLIENT@", client).replace("@WHAT@", what).replace("@SRV@", srv) }
 /// Voor een nieuwe Windows: haalt de Flashr-Client hier op en installeert hem. Leeg als dat niet aanstaat.
 /// De controle van het bestand gaat mee: later zit die laptop misschien op een ander netwerk met hetzelfde adres.
 fn client_ps1(s: &Srv) -> String {
@@ -1315,11 +1325,12 @@ const UPD: &str = "set UPD=\nset W=0\nfor /f \"tokens=3 delims=.\" %%b in ('ver'
 set UPD=/unattend:%SystemRoot%\\System32\\flashr.xml\nfor %%d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist %%d:\\autounattend.xml set UPD=\n\
 if not defined UPD echo   This PC has an answer file of its own: Flashr does not update its drivers and BIOS.\n:upno\n";
 
-fn win_cmd(s: &Srv, n: usize) -> String {
+/// `pick`: opdrachten die de schijf van deze laptop zoeken, zie again_disk.
+fn win_cmd(s: &Srv, n: usize, pick: &str) -> String {
     // Eerst de ISO als dvd-station; lukt dat niet, dan de gedeelde map
     format!("@echo off\ntitle Flashr network install\ncolor f1\necho.\necho   Flashr - Windows network install\necho   Connecting to the Flashr server {ip} ...\nwpeinit\n{lan}{attach}\
 if defined ISO if exist %ISO%\\setup.exe goto go\nif defined NONET goto fail\nset ISO=Z:\nset n=0\n:retry\n\
-net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n{UPD}\
+net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n{UPD}{pick}\
 echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe %DRV% %UPD%\nif not defined UPD exit\n\
 rem With an answer file Setup of Windows 11 stops without a word on a PC that does not meet its requirements. Without one it says so. There is no findstr here.\n\
 type X:\\$WINDOWS.~BT\\Sources\\Panther\\setuperr.log 2>nul | find \"ExecuteSysReqScan\" >nul || exit\n%ISO%\\setup.exe %DRV%\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
@@ -1530,7 +1541,7 @@ fn http_conn(s: &Arc<Srv>, mut c: TcpStream) -> std::io::Result<()> {
             let Some(what) = url.strip_prefix("/client/").filter(|_| size <= crate::client::MAX) else { not_found(&mut c)?; return Ok(()); };
             let mut body = vec![0; size]; r.read_exact(&mut body)?;
             match s.seats.post(what, &body, &peer) {
-                Some((a, seen)) => { if let Some(x) = seen { s.ev(serde_json::json!({"ev":"seat","seat":x})); } send_bytes(&mut c, "application/json", a.as_bytes(), false)?; }
+                Some((a, seen)) => { if let Some(x) = seen { again_seen(s, &x); s.ev(serde_json::json!({"ev":"seat","seat":x})); } send_bytes(&mut c, "application/json", a.as_bytes(), false)?; }
                 None => write!(c, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")?,
             }
             if close { return Ok(()); }
@@ -1597,6 +1608,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
         let id = who(s, peer);
         if !head && s.hw.lock().unwrap().insert(id.clone()) {
             let (maker, model, serial) = hardware(x);
+            s.serials.lock().unwrap().insert(id.clone(), serial.clone());
             // Het logboek wordt gedeeld om problemen op te lossen: daar komt het serienummer niet in
             if !(maker.is_empty() && model.is_empty()) { s.log(format!("{peer} is a {}", format!("{maker} {model}").trim())); }
             s.ev(serde_json::json!({"ev":"hw","id":id,"maker":maker,"model":model,"serial":serial,"make":bios_text(x, "m="),"product":bios_text(x, "p=")}));
@@ -1617,6 +1629,13 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     if let Some(x) = p.strip_prefix("say/") {
         let t: String = pct_decode(x).chars().filter(|c| !c.is_control()).take(240).collect();
         if !head { s.log_once(format!("{peer} said {t}"), || format!("{peer}: {t}")); }
+        return send_bytes(c, "text/plain", b"ok\n", head);
+    }
+    // De nieuwe Windows van een laptop die opnieuw ingespoeld is
+    if let Some(t) = p.strip_prefix("again/") {
+        let mut g = s.again.lock().unwrap();
+        let Some(i) = g.iter().position(|a| a.token == t && a.booted.is_some()) else { return not_found(c) };
+        if !head { let a = g.remove(i); s.log(format!("{} is reinstalled and ready", a.name)); again_tell(s, &a.id, "ready", 100); }
         return send_bytes(c, "text/plain", b"ok\n", head);
     }
     // Voor autopilot.ps1: seconden sinds 1970
@@ -1682,14 +1701,19 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             return match (f, zip) {
                 ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
                 ("flashr.cmd", z) => send_bytes(c, "text/plain", pe_cmd(s, n, z.is_some()).as_bytes(), head),
-                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@CLIENT@", &client_ps1(s)).replace("@SRV@", &s.srv()).as_bytes(), head),
+                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@CLIENT@", &client_ps1(s)).replace("@READY@", &ready_ps1(s, peer)).replace("@FREE@", if again_of(s, peer, n, |a| a.free) == Some(true) { "$true" } else { "$false" }).replace("@SRV@", &s.srv()).as_bytes(), head),
                 ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
             };
         }
         if f == "winpeshl.ini" { return send_bytes(c, "text/plain", PESHL, head); }
-        if f == "flashr.xml" { return send_bytes(c, "text/xml", crate::unattend::run_once(&updates_ps1(s, if s.opts.lock().unwrap().updates { "both" } else { "client" }, &client_ps1(s))).as_bytes(), head); }
-        if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n).as_bytes(), head); }
+        if f == "flashr.xml" || f.starts_with("flashr-d") {
+            let run = crate::unattend::run_once(&updates_ps1(s, if s.opts.lock().unwrap().updates { "both" } else { "client" }, &client_ps1(s)).replace(NO_READY, &ready_ps1(s, peer)));
+            // Opnieuw inspoelen: alles ingevuld, ook de schijf
+            let all = f.strip_prefix("flashr-d").and_then(|d| d.trim_end_matches(".xml").parse::<u32>().ok()).map(|d| again_xml(s, peer, n, d));
+            return match all { Some(None) => not_found(c), Some(Some(pe)) => send_bytes(c, "text/xml", run.replacen("  <settings pass=\"specialize\">", &format!("{pe}  <settings pass=\"specialize\">"), 1).as_bytes(), head), None => send_bytes(c, "text/xml", run.as_bytes(), head) };
+        }
+        if f == "flashr.cmd" { return send_bytes(c, "text/plain", win_cmd(s, n, &again_disk(s, peer, n)).as_bytes(), head); }
         return not_found(c);
     }
     // Bestanden: /f/N.iso (hele ISO) of /m/N/<pad in de ISO>
@@ -1758,6 +1782,84 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
     res
 }
 
+// ---------- Opnieuw inspoelen ----------
+
+fn again_tell(s: &Srv, id: &str, stage: &str, pct: u32) { s.ev(serde_json::json!({"ev":"again","id":id,"stage":stage,"pct":pct})); }
+/// Opdracht van de app: onthouden wat deze laptop straks vanaf het netwerk moet starten.
+fn again_ask(s: &Srv, id: &str, j: &crate::client::Job, n: Option<usize>) {
+    let mut g = s.again.lock().unwrap();
+    if j.wipe.is_some() || j.stop { g.retain(|a| a.id != id || (j.stop && a.armed.is_some())); }
+    if let (Some(w), Some(n)) = (j.wipe.filter(|w| w.net), n) {
+        g.push(Again { id: id.into(), name: String::new(), n, free: w.free, about: Default::default(), token: hex::encode(crate::client::random::<16>()), armed: None, booted: None, peer: String::new(), pct: 0 });
+    }
+}
+/// Een laptop meldt zich. Pas als hij zegt dat hij begint, telt zijn volgende start van het netwerk.
+fn again_seen(s: &Srv, x: &crate::client::Seen) {
+    let Some(r) = &x.report else { return };
+    let mut g = s.again.lock().unwrap();
+    let Some(i) = g.iter().position(|a| a.id == x.id) else { return };
+    match r.step.as_str() {
+        "wiping" if g[i].armed.is_none() => { let a = &mut g[i]; a.armed = Some(Instant::now()); a.name = x.name.clone(); a.about = r.about.clone(); s.log(format!("{} is going to be reinstalled and now starts from the network", x.name)); }
+        // Dezelfde Windows is er nog: het ging niet door
+        "kept" => { g.remove(i); }
+        _ => {}
+    }
+}
+/// Welke nieuwe start hoort bij een laptop die erop wacht? Op MAC-adres, of op serienummer als de netwerkkaart er in Windows anders uitziet.
+fn again_script(s: &Srv, peer: &str) -> Option<String> {
+    let mut g = s.again.lock().unwrap();
+    // Wie binnen een half uur niet van het netwerk start, doet dat ook niet meer vanzelf
+    g.retain(|a| a.armed.is_none_or(|t| t.elapsed() < Duration::from_secs(if a.booted.is_some() { 6 * 3600 } else { 1800 })));
+    if !g.iter().any(|a| a.armed.is_some() && a.booted.is_none()) { return None; }
+    let (id, srv) = (who(s, peer), s.srv());
+    let serial = s.serials.lock().unwrap().get(&id).cloned();
+    let Some(a) = g.iter_mut().find(|a| a.armed.is_some() && a.booted.is_none() && (a.about.macs.contains(&id) || serial.as_ref().is_some_and(|x| !x.is_empty() && *x == a.about.serial))) else {
+        // Nog onbekend: eerst het serienummer vragen (first_script zet die vraag ervoor)
+        return (serial.is_none() && s.hw.lock().unwrap().insert(format!("asked {id}"))).then(|| format!("#!ipxe\nchain --replace http://{srv}/first.ipxe\n"));
+    };
+    a.booted = Some(Instant::now()); a.peer = id;
+    s.log(format!("{peer} is {}, its new Windows starts by itself", a.name));
+    again_tell(s, &a.id, "boot", 0);
+    Some(format!("#!ipxe\nchain --replace http://{srv}/boot/{}\n", a.n))
+}
+fn again_of<T>(s: &Srv, peer: &str, n: usize, f: impl FnOnce(&Again) -> T) -> Option<T> { let id = who(s, peer); s.again.lock().unwrap().iter().find(|a| a.booted.is_some() && a.peer == id && a.n == n).map(f) }
+fn again_here(s: &Srv, peer: &str, n: usize) -> bool { again_of(s, peer, n, |_| ()).is_some() }
+/// Zoveel schijven kan een laptop hebben; het antwoordbestand noemt een nummer, en dat weet alleen Windows PE.
+const AGAIN_DISKS: u32 = 4;
+/// Zoekt de schijf waar de Windows van deze laptop op stond, en gebruikt alleen dan het antwoordbestand dat hem wist. Leeg = Setup vraagt alles zelf.
+fn again_disk(s: &Srv, peer: &str, n: usize) -> String {
+    let Some(disk) = again_of(s, peer, n, |a| a.about.disk.clone()).filter(|d| !d.is_empty()) else { return String::new() };
+    if again_xml(s, peer, n, 0).is_none() { return String::new(); }
+    format!("set WD=\nfor /l %%d in (0,1,{}) do (echo select disk %%d& echo uniqueid disk) > X:\\d.txt& diskpart /s X:\\d.txt | find /i \"{disk}\" >nul && set WD=%%d\n\
+if defined UPD if defined WD set UPD=/unattend:%SystemRoot%\\System32\\flashr-d%WD%.xml\n", AGAIN_DISKS - 1)
+}
+/// Het deel voor Setup: taal, editie en de schijf. Niets als de ISO niet heeft wat deze laptop had.
+fn again_xml(s: &Srv, peer: &str, n: usize, disk: u32) -> Option<String> {
+    let about = again_of(s, peer, n, |a| a.about.clone())?;
+    let root = match s.items.lock().unwrap().get(n).map(|x| &x.st) { Some(St::Ready(r)) => match &r.boot { Boot::Windows { root, .. } => root.clone(), _ => return None }, _ => return None };
+    #[cfg(target_os = "linux")]
+    let f = |p: &str| lx::find_ci(&root, p).filter(|p| std::path::Path::new(p).is_file());
+    #[cfg(not(target_os = "linux"))]
+    let f = |p: &str| Some(format!("{root}{}", p.replace('/', "\\"))).filter(|p| std::path::Path::new(p).is_file());
+    let lang = std::fs::read(f("sources/lang.ini")?).ok().and_then(|b| crate::unattend::iso_lang(&String::from_utf8_lossy(&b)))?;
+    let wim = f("sources/install.wim").or_else(|| f("sources/install.esd"))?;
+    crate::unattend::wipe(disk, &lang, &about, &crate::wim::editions(std::fs::File::open(wim).ok()?)?)
+}
+/// Voor de nieuwe Windows: meldt dat hij er is, en haalt zo nodig het Autopilot-bestand weg.
+fn ready_ps1(s: &Srv, peer: &str) -> String {
+    let id = who(s, peer);
+    let Some((token, free)) = s.again.lock().unwrap().iter().find(|a| a.booted.is_some() && a.peer == id).map(|a| (a.token.clone(), a.free)) else { return NO_READY.into() };
+    include_str!("../netboot/ready.ps1").trim_end().replace("@TOKEN@", &token).replace("@FREE@", if free { "$true" } else { "$false" })
+}
+/// Hoe ver Setup is, aan wat hij van de ISO las. Alleen een schatting.
+fn again_pct(s: &Srv, peer_id: &str, n: usize, bytes: u64) {
+    let size = match s.items.lock().unwrap().get(n).map(|x| &x.st) { Some(St::Ready(r)) if matches!(r.boot, Boot::Windows { .. }) => r.size.max(1), _ => return };
+    let mut g = s.again.lock().unwrap();
+    let Some(a) = g.iter_mut().find(|a| a.booted.is_some() && a.peer == peer_id && a.n == n) else { return };
+    let pct = (bytes.saturating_mul(90) / size).min(95) as u32;
+    if pct > a.pct { a.pct = pct; again_tell(s, &a.id, "boot", pct); }
+}
+
 fn touch(s: &Srv, n: usize, d: i32) {
     if let Some(x) = s.items.lock().unwrap().get_mut(n) { x.active = (x.active as i32 + d).max(0) as u32; x.last = Instant::now(); x.told_idle = false; }
 }
@@ -1772,6 +1874,7 @@ fn served(s: &Srv, peer: &str, n: usize, add: u64, name: &str, file: &str) {
         e.last_emit = Instant::now();
         let b = e.bytes;
         drop(cl);
+        again_pct(s, &id, n, b);
         s.ev(serde_json::json!({"ev":"client","id":id,"mac":mac_of(s, peer),"ip":peer,"n":n,"name":name,"bytes":b,"file":file,"step":"load"}));
         if let Some(x) = s.items.lock().unwrap().get_mut(n) { x.last = Instant::now(); }
     }
@@ -1908,6 +2011,7 @@ fn boot_script(s: &Srv, n: usize, peer: &str, old: Option<u32>) -> String {
     let fresh = if old.is_some() { ansi("${esc:string}[2J${esc:string}[H") } else { screen(s) };
     // Losse scripts eerst uit het geheugen, die komen anders in de initrd.
     let clean_up = format!("imgfree autoexec.ipxe ||\n{fresh}");
+    let (ag, mine) = (!again_disk(s, peer, n).is_empty(), again_here(s, peer, n));
     let mut it = s.items.lock().unwrap();
     if let Some(k) = upd_kind(n) {
         let Some(h) = upd_host(&it) else { return format!("#!ipxe\n{back}") };
@@ -1978,7 +2082,10 @@ chain --autofree http://{srv}/m/{n}/EFI/BOOT/BOOTX64.EFI || goto failed\ngoto ba
                     let more: String = files.iter().map(|f| format!("initrd --name {f} http://{srv}/w/{n}/{f} {f} || goto failed\n")).collect();
                     format!("#!ipxe\n{clean_up}echo Starting {name}...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{more}{lan}\
 initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}") }
-                Boot::Windows { wim, bcd, sdi, .. } => { let upd = if updates_on(s, &name) { format!("initrd --name flashr.xml http://{srv}/w/{n}/flashr.xml flashr.xml || goto failed\n") } else { String::new() }; format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{lan}{upd}\
+                Boot::Windows { wim, bcd, sdi, .. } => { let mut upd = String::new();
+                    if ag || updates_on(s, &name) || mine { upd += &format!("initrd --name flashr.xml http://{srv}/w/{n}/flashr.xml flashr.xml || goto failed\n"); }
+                    if ag { for d in 0..AGAIN_DISKS { upd += &format!("initrd --name flashr-d{d}.xml http://{srv}/w/{n}/flashr-d{d}.xml flashr-d{d}.xml || goto failed\n"); } }
+                    format!("#!ipxe\n{clean_up}echo Starting {name} (Windows Setup)...\n{disc}kernel http://{srv}/wimboot gui || goto failed\n{lan}{upd}\
 initrd --name winpeshl.ini http://{srv}/w/{n}/winpeshl.ini winpeshl.ini || goto failed\ninitrd --name flashr.cmd http://{srv}/w/{n}/flashr.cmd flashr.cmd || goto failed\ninitrd --name flashriso.exe http://{srv}/w/{n}/flashriso.exe flashriso.exe || goto failed\n\
 initrd --name BCD http://{srv}/m/{n}/{bcd} BCD || goto failed\ninitrd --name boot.sdi http://{srv}/m/{n}/{sdi} boot.sdi || goto failed\ninitrd --name boot.wim http://{srv}/m/{n}/{wim} boot.wim || goto failed\n{RESET}boot || goto failed\n{fail}") }
             }
@@ -2053,6 +2160,7 @@ fn hardware(p: &str) -> (String, String, String) {
 fn first_step(s: &Srv, peer: &str) -> String {
     let srv = s.srv();
     if is_blocked(s, peer) { return BLOCKED.into(); }
+    if let Some(t) = again_script(s, peer) { return t; }
     if must_wait(s, peer) && !s.opts.lock().unwrap().paused { return format!("#!ipxe\nchain --replace http://{srv}/hold/0 || exit 1\n"); }
     if let Some(t) = pick_script(s, peer) { return t; }
     if s.opts.lock().unwrap().paused { return PAUSED.into(); }

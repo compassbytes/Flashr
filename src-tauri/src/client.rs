@@ -9,7 +9,7 @@ use ring::{agreement, digest, hmac, rand::{SecureRandom, SystemRandom}, signatur
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 
-use crate::{apps::Has, pc::Pc};
+use crate::{again::{About, Wipe}, apps::Has, pc::Pc};
 
 /// Grootste bericht van een laptop.
 pub const MAX: usize = 128 << 10;
@@ -25,6 +25,8 @@ pub struct Job {
     pub apps: Vec<App>,
     /// Ook bijwerken wat er al via Flashr op staat.
     pub update: bool,
+    /// Deze laptop opnieuw inspoelen, en het tegenhouden daarvan.
+    pub wipe: Option<Wipe>, pub stop: bool,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct App { pub id: String, pub name: String }
@@ -34,7 +36,7 @@ pub struct App { pub id: String, pub name: String }
 #[serde(default, rename_all = "camelCase")]
 pub struct Report {
     pub pc: Pc,
-    /// idle, look, drv, app, bios, power, restart, done
+    /// idle, look, drv, app, bios, power, restart, done. Bij opnieuw inspoelen: wipe (nog `at` seconden), wiping en kept (ging niet door, `name` zegt waarom).
     pub step: String,
     /// Waar hij mee bezig is: nummer `at` van `of`, met de naam.
     pub at: usize, pub of: usize, pub name: String,
@@ -47,11 +49,12 @@ pub struct Report {
     pub checked: u64,
     /// Programma's op deze laptop waar het hier om gaat, met hun versie.
     pub apps: Vec<Has>,
+    pub about: About,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(default)]
-pub struct Hello { pub id: String, pub name: String, /** Vastgelegde sleutel, zie boven. */ pub commit: String, pub pc: Pc }
+pub struct Hello { pub id: String, pub name: String, /** Vastgelegde sleutel, zie boven. */ pub commit: String, pub pc: Pc, pub serial: String }
 #[derive(Serialize, Deserialize, Default, Debug)]
 pub struct Welcome { pub key: String, pub host: String, /** Handtekening van deze FlashrNet, zie `Me`. */ #[serde(default)] pub sig: String }
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -164,9 +167,9 @@ pub fn write_own(p: &std::path::Path, b: &[u8]) -> Result<(), String> {
 /// Een gekoppelde laptop, zoals de app hem bewaart.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
-pub struct Paired { pub id: String, pub name: String, pub key: String, pub pc: Pc }
+pub struct Paired { pub id: String, pub name: String, pub key: String, pub pc: Pc, /** Zo herkent Flashr een laptop die opnieuw ingespoeld is. */ pub serial: String }
 
-struct Seat { name: String, pc: Pc, key: String, paired: bool, code: String, commit: String, half: Option<Half>, last: Instant, n: u64, job: Option<Job>, help: String }
+struct Seat { serial: String, name: String, pc: Pc, key: String, paired: bool, code: String, commit: String, half: Option<Half>, last: Instant, n: u64, job: Option<Job>, help: String }
 
 /// Alle laptops met de Client die de server kent.
 pub struct Seats { all: Mutex<HashMap<String, Seat>>, host: String, pub me: Option<Me>, offer: Mutex<Vec<App>>, look: Mutex<Vec<App>> }
@@ -178,7 +181,7 @@ pub struct Seen { pub id: String, pub name: String, pub ip: String, /** Leeg = g
 
 impl Seats {
     pub fn new(known: Vec<Paired>, host: String, me: Option<Me>) -> Seats {
-        let all = known.into_iter().filter(|p| good_id(&p.id)).map(|p| (p.id, Seat { name: p.name, pc: p.pc, key: p.key, paired: true, code: String::new(), commit: String::new(), half: None, last: Instant::now(), n: 0, job: None, help: String::new() })).collect();
+        let all = known.into_iter().filter(|p| good_id(&p.id)).map(|p| (p.id, Seat { serial: p.serial, name: p.name, pc: p.pc, key: p.key, paired: true, code: String::new(), commit: String::new(), half: None, last: Instant::now(), n: 0, job: None, help: String::new() })).collect();
         Seats { all: Mutex::new(all), host, me, offer: Mutex::new(vec![]), look: Mutex::new(vec![]) }
     }
     /// Een bericht van een laptop: antwoord, en wat de app moet weten. Geen antwoord = niet geldig.
@@ -194,7 +197,7 @@ impl Seats {
                 if all.values().filter(|s| !s.paired).count() >= WAITING && !all.contains_key(&h.id) { return None; }
                 let half = Half::new(); let key = hex::encode(&half.public);
                 let sig = self.me.as_ref().map(|m| m.sign(&format!("welcome|{}|{key}", h.commit))).unwrap_or_default();
-                all.insert(h.id, Seat { name: tidy(&h.name), pc: clean(h.pc), key: String::new(), paired: false, code: String::new(), commit: h.commit, half: Some(half), last: Instant::now(), n: 0, job: None, help: String::new() });
+                all.insert(h.id, Seat { serial: About { serial: h.serial, ..Default::default() }.clean().serial, name: tidy(&h.name), pc: clean(h.pc), key: String::new(), paired: false, code: String::new(), commit: h.commit, half: Some(half), last: Instant::now(), n: 0, job: None, help: String::new() });
                 Some((serde_json::to_string(&Welcome { key, host: self.host.clone(), sig }).ok()?, None))
             }
             "show" => {
@@ -212,6 +215,7 @@ impl Seats {
                 let mut r: Report = open(&s.key, "c", &m.id, &m)?;
                 if m.n <= s.n { return None; }
                 s.n = m.n; s.last = Instant::now();
+                r.about = r.about.clean(); if !r.about.serial.is_empty() { s.serial = r.about.serial.clone(); }
                 // Nog niet toegelaten: wachten
                 if !s.paired { let seen = Seen { id: m.id.clone(), name: s.name.clone(), ip: ip.into(), code: s.code.clone(), pc: s.pc.clone(), report: None }; return Some(("{}".into(), Some(seen))); }
                 r.pc = clean(r.pc); r.name = tidy(&r.name); r.next = tidy(&r.next); r.step = tidy(&r.step); r.failed.truncate(20); r.failed.iter_mut().for_each(|f| *f = f.chars().filter(|c| !c.is_control()).take(200).collect());
@@ -230,7 +234,7 @@ impl Seats {
     pub fn accept(&self, id: &str) -> Option<Paired> {
         let mut all = self.all.lock().unwrap(); let s = all.get_mut(id).filter(|s| !s.key.is_empty())?;
         s.paired = true; s.code.clear();
-        Some(Paired { id: id.into(), name: s.name.clone(), key: s.key.clone(), pc: s.pc.clone() })
+        Some(Paired { id: id.into(), name: s.name.clone(), key: s.key.clone(), pc: s.pc.clone(), serial: s.serial.clone() })
     }
     pub fn offer(&self, apps: Vec<App>) { *self.offer.lock().unwrap() = good(apps); }
     pub fn look(&self, apps: Vec<App>) { *self.look.lock().unwrap() = good(apps); }
@@ -286,6 +290,9 @@ mod tests {
         // Aangenomen: dan komt hij niet nog eens
         let (a, seen): (Signed, _) = post(&s, "poll", &sign(&key, "c", ID, 3, &Report { job: 1, ..r.clone() })).unwrap();
         assert!(open::<Answer>(&key, "s", ID, &a).unwrap().job.is_none() && seen.unwrap().report.is_some());
+        // Tegenhouden vervangt de opdracht die nog niet aangenomen is
+        s.give(ID, Job { no: 2, wipe: Some(Wipe { net: true, free: true }), ..Default::default() }); s.give(ID, Job { no: 3, stop: true, ..Default::default() });
+        let (a, _): (Signed, _) = post(&s, "poll", &sign(&key, "c", ID, 4, &r)).unwrap(); let j = open::<Answer>(&key, "s", ID, &a).unwrap().job.unwrap(); assert!(j.stop && j.wipe.is_none());
         // Na een herstart van de server kent hij hem nog
         let s = Seats::new(vec![p], "PC".into(), None);
         assert!(post::<Signed>(&s, "poll", &sign(&key, "c", ID, 9, &r)).is_some());

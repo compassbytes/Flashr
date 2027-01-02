@@ -22,8 +22,9 @@ function Finish($text) { Say $text; [void](& sc.exe delete $name); Remove-Item $
 function Times($u) { @(Get-Content $list -ErrorAction SilentlyContinue | Where-Object { $_ -eq $u.Identity.UpdateID }).Count }
 @COMMON@
 @CLIENT@
+@READY@
 # Not during the first questions: a new network driver would break the connection there
-while ($true) { $x = Get-ItemProperty HKLM:\SYSTEM\Setup; if ($x.OOBEInProgress -ne 1 -and $x.SystemSetupInProgress -ne 1) { break }; Start-Sleep 15 }
+while ($true) { $x = Get-ItemProperty HKLM:\SYSTEM\Setup; if ($x.OOBEInProgress -ne 1 -and $x.SystemSetupInProgress -ne 1) { break }; [void](Ready); Start-Sleep 15 }
 if (-not (Test-Path $list)) {
   # A new Windows can be hours off, and Windows Update does not work then
   try {
@@ -38,7 +39,7 @@ function Hold { if (Pause-BitLocker) { Say "BitLocker is paused until the next r
 $restart = $false; $staged = $false; $told = ""
 while ($true) {
   if ([math]::Abs(((Get-Date).ToUniversalTime() - $since).TotalDays) -gt 14) { Finish "stopped looking for drivers and BIOS after two weeks"; return }
-  $client = Client
+  $client = (Client) -and (Ready)
   if ($What -eq "client") { if ($client) { Finish "this Windows is ready"; return }; Start-Sleep 60; continue }
   try {
     $session = Session; $all = @(Find-Updates $session)

@@ -41,7 +41,9 @@ class Server:
 def get(p): return urllib.request.urlopen(f"http://{IP}:{PORT}/{p}", timeout=10)
 SEED, HOME = "11" * 32, "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-    env = {**os.environ, "FLASHR_CLIENT_DIR": d}
+    env = {**os.environ, "FLASHR_CLIENT_DIR": d, "FLASHR_WIPE_SECS": "6"}
+    step = lambda: (r := (srv.seen.get(key["id"]) or {}).get("report") or {"step": ""})["step"] + (":" + r["name"] if r["step"] == "kept" else "")
+    def again(no, **w): srv.say({"cmd": "client-job", "id": key["id"], "item": 0, "job": {"no": no, "wipe": w}})
     start = lambda: subprocess.Popen([EXE, "--client-agent"], env=env)
     srv, agent = Server([]), None if WIN else start()
     try:
@@ -89,6 +91,21 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             # Another address for the PC with FlashrNet: the laptop looks it up
             srv.stop(); srv = Server([key], port=PORT + 1); until("found at another address", lambda: local("state")["online"] and local("state")["server"].endswith(f":{PORT + 1}"), 90)
             srv.stop(); srv = Server([key]); until("back at the first address", lambda: get("client"))
+        # Reinstall. Here nothing is wiped: Linux only pretends, and a PC of GitHub has no network card that can start
+        if WIN:
+            about = until("what this PC tells about itself", lambda: (a := srv.seen[key["id"]]["report"]["about"])["disk"] and a, 120); print("    ", {**about, "serial": bool(about["serial"])})
+            again(20, net=True, free=True); until("no network card: it does not start", lambda: step() == "kept:NO_CABLE", 120)
+            again(21, net=False, free=True); print("     reset:", until("Windows Server cannot be reset", lambda: step().startswith("kept:NO_RE") and step(), 120))
+        else:
+            did = lambda: open(d + "/again.log").read().split() if os.path.exists(d + "/again.log") else []
+            again(20, net=True, free=True); until("it counts down", lambda: step() == "wipe"); local("keep"); until("the user can say no", lambda: step() == "kept:USER")
+            again(21, net=True, free=True); until("it counts down again", lambda: step() == "wipe"); srv.say({"cmd": "client-job", "id": key["id"], "job": {"no": 22, "stop": True}}); until("the administrator can stop it", lambda: step() == "idle")
+            time.sleep(8); assert "clean" not in did() and "pause" not in did(); print("ok   and then nothing happens")
+            again(23, net=True, free=True); until("it starts", lambda: step() == "wiping"); until("the Autopilot file goes first", lambda: did()[-3:] == ["check-net", "clean", "pause"]); local("keep"); time.sleep(3); assert step() == "wiping"
+            agent.kill(); agent.wait(); agent = start(); until("the same Windows again: it did not start", lambda: step() == "kept:NOT_STARTED")
+            again(24, net=False, free=False); until("Windows resets itself", lambda: step() == "wiping" and did()[-1] == "reset"); assert did()[-2] == "check-reset"
+            agent.kill(); agent.wait(); agent = start(); until("the same Windows again: not reset", lambda: step() == "kept:RESET_FAILED")
+            again(25, net=False, free=False); until("it counts down once more", lambda: step() == "wipe"); srv.stop(); time.sleep(30); srv = Server([key]); until("without FlashrNet it does not start", lambda: step() == "kept:NO_SERVER"); assert did()[-1] == "check-reset"
         for bad in (b"{}", b"x", b"\xff" * 100):
             try: urllib.request.urlopen(f"http://{IP}:{PORT}/client/poll", bad, 5); raise SystemExit("FAILED: nonsense accepted")
             except urllib.error.HTTPError as e: assert e.code == 403

@@ -1,0 +1,66 @@
+name: Reinstall
+
+# A virtual PC with a real Windows and the Flashr Client is reinstalled from FlashrNet, over the network and by Windows itself. Nothing is released.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: [.github/workflows/again.yml, tools/try_again.py, src-tauri/src/again.rs, src-tauri/netboot/again.ps1, src-tauri/netboot/ready.ps1]
+
+concurrency:
+  group: again-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libwebkit2gtk-4.1-dev libgtk-3-dev >/dev/null
+          rustup toolchain install $RUST --profile minimal --target x86_64-pc-windows-gnu; rustup default $RUST
+          npm ci --no-audit --no-fund
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 npx tauri build --target x86_64-pc-windows-gnu --no-bundle
+          (cd src-tauri; cargo build --locked)
+          mkdir out; cp src-tauri/target/x86_64-pc-windows-gnu/release/flashr-app.exe src-tauri/target/debug/flashr-app out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: app, path: out, retention-days: 1 }
+
+  laptop:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { win: WIN11, how: net }
+          - { win: WIN10, how: net }
+          - { win: WIN11, how: reset }
+          - { win: WIN11, how: reset-keep }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: app, path: app }
+      - name: Prepare
+        run: |
+          sudo chmod 666 /dev/kvm; sudo rm -rf /usr/local/lib/android /usr/share/dotnet; chmod +x app/flashr-app
+          curl -fsSL --retry 4 --retry-all-errors -A curl -o win.iso "$(sed -n "s/^${{ matrix.win }} = '\(.*\)'/\1/p" tools/app_stick.py)" &
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 ovmf swtpm gdisk ipxe-qemu mtools dosfstools ntfs-3g imagemagick tesseract-ocr libwebkit2gtk-4.1-0 libgtk-3-0t64 >/dev/null
+          wait $!
+      - run: sudo python3 -u tools/try_again.py app/flashr-app app/flashr-app.exe win.iso ${{ matrix.how }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "screen-${{ matrix.win }}-${{ matrix.how }}", path: screen.png, retention-days: 2 }

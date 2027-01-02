@@ -3,7 +3,7 @@
 //! - `--client-watch`: draait bij de gebruiker en opent het venster als er iets te vragen is.
 //! - `--client`: het venster. Dat heeft geen beheerrechten nodig; het vraagt alles aan de agent, op deze pc zelf.
 use crate::client::*;
-use crate::pc::{self, Pc};
+use crate::{again::{self, Wipe}, pc::{self, Pc}};
 use serde::{Deserialize, Serialize};
 use crate::{apps::{self, Has, Inst, Mark}, winget};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
@@ -29,6 +29,8 @@ struct Saved {
     restart: Option<u64>, next: String, checked: u64,
     /// Programma's die hier via Flashr kwamen, en wat de gebruiker zelf mag kiezen.
     apps: Vec<App>, offer: Vec<App>, marks: HashMap<String, Mark>,
+    /// Bezig met opnieuw inspoelen. Start dezelfde Windows daarna gewoon weer, dan ging het niet door.
+    wiping: String,
 }
 
 /// Stand voor het venster.
@@ -38,7 +40,9 @@ pub struct View { pub server: String, pub host: String, pub paired: bool, /** Pr
 
 struct State { saved: Saved, online: bool, code: String, help: String, report: Report, busy: bool,
     /// Waar de beheerder nu naar vraagt, wat er niet lukte, en of de lijst opnieuw moet.
-    look: Vec<App>, bad: HashMap<String, String>, stale: bool }
+    look: Vec<App>, bad: HashMap<String, String>, stale: bool,
+    /// Loopt de tijd voor opnieuw inspoelen, en de laatste stap die zeker bij FlashrNet aankwam.
+    wipe: bool, told: String }
 type Shared = Arc<Mutex<State>>;
 
 fn dir() -> PathBuf {
@@ -70,12 +74,13 @@ pub fn agent() -> i32 {
         if saved.id.len() != 32 { saved.id = hex::encode(random::<16>()); }
         let restarted = saved.restart.is_some_and(|b| !same_start(b, started()));
         if restarted { saved.restart = None; saved.next.clear(); }
+        let kept = std::mem::take(&mut saved.wiping);
         save(&saved);
-        let step = if saved.restart.is_some() { "restart" } else if restarted { "done" } else { "idle" };
-        let report = Report { step: step.into(), next: saved.next.clone(), job: saved.job, checked: saved.checked, ..Default::default() };
-        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, busy: false, look: vec![], bad: HashMap::new(), stale: true }));
+        let step = if !kept.is_empty() { "kept" } else if saved.restart.is_some() { "restart" } else if restarted { "done" } else { "idle" };
+        let report = Report { step: step.into(), name: kept, next: saved.next.clone(), job: saved.job, checked: saved.checked, ..Default::default() };
+        let s: Shared = Arc::new(Mutex::new(State { saved, online: false, code: String::new(), help: String::new(), report, busy: false, look: vec![], bad: HashMap::new(), stale: true, wipe: false, told: String::new() }));
         let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await else { return 1 };
-        tokio::join!(listen(l, s.clone()), talk(s.clone()), look_at_pc(s.clone()), look_at_apps(s.clone()), async { if let Some(j) = { let g = s.lock().unwrap(); g.saved.todo.clone() } { work(s.clone(), j).await; } });
+        tokio::join!(listen(l, s.clone()), talk(s.clone()), look_at_pc(s.clone()), look_at_apps(s.clone()), look_at_about(s.clone()), async { if let Some(j) = { let g = s.lock().unwrap(); g.saved.todo.clone() } { work(s.clone(), j).await; } });
         0
     })
 }
@@ -100,6 +105,8 @@ async fn answer(c: tokio::net::TcpStream, s: Shared) -> std::io::Result<()> {
         // Alleen wat de beheerder aanbiedt of eerder stuurde
         ("app", id) => { let a = { let g = s.lock().unwrap(); g.saved.offer.iter().chain(&g.saved.apps).find(|a| a.id == id && !g.busy).cloned() }; if let Some(a) = a { tokio::spawn(work(s.clone(), Job { apps: vec![a], ..Default::default() })); } }
         ("helped", _) => s.lock().unwrap().help.clear(),
+        // "Niet nu": de gebruiker houdt het opnieuw inspoelen tegen
+        ("keep", _) => keep(&s, "USER"),
         // Ander adres: alleen zolang hij nog niet gekoppeld is
         ("server", a) => if let Ok(a) = a.parse::<std::net::SocketAddrV4>() { let mut g = s.lock().unwrap(); if !g.saved.paired { g.saved.server = a.to_string(); g.saved.key.clear(); g.code.clear(); save(&g.saved); } },
         _ => {}
@@ -121,6 +128,8 @@ async fn ask(q: &str) -> Result<View, String> {
 pub async fn client_state() -> Result<View, String> { ask("state").await }
 #[tauri::command]
 pub async fn client_check() -> Result<View, String> { ask("check").await }
+#[tauri::command]
+pub async fn client_keep() -> Result<View, String> { ask("keep").await }
 #[tauri::command]
 pub async fn client_app(id: String) -> Result<View, String> { if !good_app(&id) { return Err("NOT_LISTED".into()); } ask(&format!("app {id}")).await }
 /// Opent Quick Assist van Windows. Via explorer, dan draait het als de gebruiker en niet als beheerder.
@@ -190,9 +199,9 @@ async fn talk(s: Shared) {
 
 /// Om een koppeling vragen: daarna staat op beide schermen dezelfde code.
 async fn join(http: &reqwest::Client, s: &Shared, sv: &Saved, to: &str) -> bool {
-    let pc = s.lock().unwrap().report.pc.clone();
+    let (pc, serial) = { let g = s.lock().unwrap(); (g.report.pc.clone(), g.report.about.serial.clone()) };
     let half = Half::new(); let (key, commit) = (hex::encode(&half.public), half.commit());
-    let Ok(w) = post::<Welcome>(http, to, "hello", &Hello { id: sv.id.clone(), name: name(), commit: commit.clone(), pc }).await else { s.lock().unwrap().online = false; return false };
+    let Ok(w) = post::<Welcome>(http, to, "hello", &Hello { id: sv.id.clone(), name: name(), commit: commit.clone(), pc, serial }).await else { s.lock().unwrap().online = false; return false };
     // Door Flashr geïnstalleerd: alleen met de FlashrNet die hem installeerde
     if !sv.home.is_empty() && !from_home(&sv.home, &commit, &w) { s.lock().unwrap().online = false; return false; }
     let Some((shared, code)) = hex::decode(&w.key).ok().and_then(|k| half.join(&k, true)) else { return false };
@@ -218,11 +227,11 @@ async fn find(home: &str) -> Vec<String> {
 }
 
 async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
-    let (id, key, paired, m) = {
+    let (id, key, paired, step, m) = {
         let mut g = s.lock().unwrap();
         g.saved.n = (g.saved.n + 1).max(now() * 1000);
         let r = Report { job: g.saved.job, ..g.report.clone() };
-        (g.saved.id.clone(), g.saved.key.clone(), g.saved.paired, sign(&g.saved.key, "c", &g.saved.id, g.saved.n, &r))
+        (g.saved.id.clone(), g.saved.key.clone(), g.saved.paired, r.step.clone(), sign(&g.saved.key, "c", &g.saved.id, g.saved.n, &r))
     };
     let r = post::<Signed>(http, to, "poll", &m).await;
     let mut g = s.lock().unwrap();
@@ -237,7 +246,7 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     };
     if a.n != m.n { return !paired; }
     let Some(a) = open::<Answer>(&key, "s", &id, &a) else { g.online = false; return false };
-    g.online = true;
+    g.online = true; g.told = step;
     let mut keep = !paired;
     if !paired { g.saved.paired = true; g.code.clear(); }
     if !a.host.is_empty() && a.host != g.saved.host { g.saved.host = a.host; keep = true; }
@@ -245,9 +254,13 @@ async fn poll(http: &reqwest::Client, s: &Shared, to: &str) -> bool {
     if !a.help.is_empty() { g.help = a.help; }
     if a.offer != g.saved.offer { g.saved.offer = a.offer; keep = true; g.stale = true; }
     if a.look != g.look { g.look = a.look; g.stale = true; }
-    if let Some(j) = a.job.filter(|j| j.no > g.saved.job && !g.busy) {
-        g.saved.job = j.no; g.report.job = j.no; g.saved.todo = Some(j.clone()); keep = true;
-        tokio::spawn(work(s.clone(), j));
+    // Stoppen gaat altijd voor
+    let mut job = a.job;
+    if let Some(j) = job.take_if(|j| j.stop && j.no > g.saved.job) { g.saved.job = j.no; g.report.job = j.no; keep = true; if std::mem::take(&mut g.wipe) { g.report.step = "idle".into(); } }
+    if let Some(j) = job.filter(|j| j.no > g.saved.job && !g.busy) {
+        g.saved.job = j.no; g.report.job = j.no; keep = true;
+        if let Some(w) = j.wipe { g.busy = true; tokio::spawn(wipe(s.clone(), w)); }
+        else { g.saved.todo = Some(j.clone()); tokio::spawn(work(s.clone(), j)); }
     }
     if keep { save(&g.saved); }
     true
@@ -258,6 +271,51 @@ async fn look_at_pc(s: Shared) {
         if let Ok(pc) = pc::pc_info().await { s.lock().unwrap().report.pc = pc; }
         tokio::time::sleep(Duration::from_secs(300)).await;
     }
+}
+
+/// Van wie deze laptop is en wat er nodig is om hem opnieuw in te spoelen.
+async fn look_at_about(s: Shared) {
+    loop {
+        if let Ok(a) = again::look().await { s.lock().unwrap().report.about = a; }
+        tokio::time::sleep(Duration::from_secs(900)).await;
+    }
+}
+
+// ---------- Opnieuw inspoelen ----------
+
+fn wait_secs() -> u64 { if cfg!(windows) { again::WAIT } else { std::env::var("FLASHR_WIPE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(again::WAIT) } }
+/// Houdt het tegen zolang het nog niet begonnen is.
+fn keep(s: &Shared, why: &str) { let mut g = s.lock().unwrap(); if std::mem::take(&mut g.wipe) { g.report.step = "kept".into(); g.report.name = why.into(); } }
+
+/// Eerst kijken of het kan, dan vijf minuten wachten, dan pas wissen. De gebruiker en de beheerder kunnen het in die tijd tegenhouden.
+async fn wipe(s: Shared, w: Wipe) {
+    let set = |step: &str, at: u64, name: &str| { let mut g = s.lock().unwrap(); let r = &mut g.report; r.step = step.into(); r.at = at as usize; r.of = again::WAIT as usize; r.name = name.into(); };
+    { let mut g = s.lock().unwrap(); g.wipe = true; g.report.failed.clear(); }
+    let r = async {
+        again::check(w).await?;
+        let end = Instant::now() + Duration::from_secs(wait_secs());
+        loop {
+            { let mut g = s.lock().unwrap(); if !g.wipe { return Ok(()); } let r = &mut g.report; r.step = "wipe".into(); r.name.clear(); r.at = end.saturating_duration_since(Instant::now()).as_secs() as usize; }
+            if Instant::now() >= end { break; }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        // Weg bij de stroom of van het netwerk: dan niet beginnen aan iets dat halverwege kan stoppen
+        if let Ok(p) = pc::pc_info().await { let ok = strong(&p); s.lock().unwrap().report.pc = p; if !ok { return Err("NO_POWER".into()); } }
+        again::check(w).await?;
+        // Vanaf hier kan het niet meer tegengehouden worden
+        { let mut g = s.lock().unwrap(); if !std::mem::take(&mut g.wipe) { return Ok(()); } g.told.clear(); }
+        set("wiping", 0, "");
+        // De server moet weten dat deze laptop zo vanaf het netwerk start
+        let end = Instant::now() + Duration::from_secs(20);
+        while s.lock().unwrap().told != "wiping" { if Instant::now() > end { return Err("NO_SERVER".to_string()); } tokio::time::sleep(Duration::from_millis(200)).await; }
+        { let mut g = s.lock().unwrap(); g.saved.wiping = if w.net { "NOT_STARTED" } else { "RESET_FAILED" }.into(); save(&g.saved); }
+        again::go(w).await?;
+        // Windows start nu zelf opnieuw op. Staat deze laptop er dan nog, dan is het niet gelukt
+        tokio::time::sleep(Duration::from_secs(if w.net { 300 } else { 2700 })).await;
+        Err(if w.net { "NO_RESTART" } else { "RESET_FAILED" }.to_string())
+    }.await;
+    if let Err(e) = r { set("kept", 0, &e); }
+    let mut g = s.lock().unwrap(); g.wipe = false; g.busy = false; g.saved.wiping.clear(); save(&g.saved);
 }
 
 // ---------- Installeren ----------
@@ -485,7 +543,7 @@ mod win {
         let (mut help, mut step) = (String::new(), String::new());
         loop {
             if let Ok(v) = rt.block_on(ask("state")) {
-                let call = (!v.help.is_empty() && v.help != help) || (v.report.step == "restart" && step != "restart") || (v.report.step == "power" && step != "power");
+                let call = (!v.help.is_empty() && v.help != help) || (v.report.step == "restart" && step != "restart") || (["power", "wipe"].contains(&v.report.step.as_str()) && step != v.report.step);
                 help = v.help; step = v.report.step;
                 if call { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--client").creation_flags(crate::util::CREATE_NO_WINDOW).spawn(); } }
             }

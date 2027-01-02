@@ -81,7 +81,11 @@ pub struct NbState {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct Seat { #[serde(flatten)] pub seen: client::Seen, /** Seconden sinds het laatste teken; leeg = nog niet gezien. */ pub ago: Option<u64>, /** Opdracht die nog niet aangenomen is. */ pub waiting: bool, #[serde(skip)] at: Option<std::time::Instant>, #[serde(skip)] job: u64 }
+pub struct Seat { #[serde(flatten)] pub seen: client::Seen, /** Seconden sinds het laatste teken; leeg = nog niet gezien. */ pub ago: Option<u64>, /** Opdracht die nog niet aangenomen is. */ pub waiting: bool, /** Wordt opnieuw ingespoeld. */ pub again: Option<Again>, #[serde(skip)] at: Option<std::time::Instant>, #[serde(skip)] job: u64 }
+
+/// `stage`: leeg = nog bij de laptop zelf, boot = nieuwe Windows wordt geïnstalleerd (`pct`, 0 = onbekend), ready = klaar.
+#[derive(Serialize, Clone, Default)]
+pub struct Again { pub net: bool, pub free: bool, pub stage: String, pub pct: u64 }
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -278,8 +282,27 @@ pub fn client_send(ids: Vec<String>, mut job: client::Job) -> Result<(), String>
     if let Some(a) = job.apps.iter().find(|a| !client::good_app(&a.id)) { return Err(format!("{} cannot be sent", a.name)); }
     job.no = now_ms();
     let mut g = P.lock().unwrap(); let Some(p) = g.as_mut().filter(|p| p.st.running) else { return Err("The server is not running.".into()) };
-    for id in ids { to_seat(p, &id, |s| { s.waiting = true; s.job = job.no; }); send(p, serde_json::json!({"cmd":"client-job","id":id,"job":job})); }
+    for id in ids { to_seat(p, &id, |s| { s.again = None; s.waiting = true; s.job = job.no; }); send(p, serde_json::json!({"cmd":"client-job","id":id,"job":job})); }
     Ok(())
+}
+/// Laptops wissen en opnieuw inspoelen. `key` = wat ze van het menu starten; zonder `net` zet Windows zichzelf terug.
+/// De laptop wacht eerst vijf minuten, zodat de gebruiker het nog kan tegenhouden.
+#[tauri::command]
+pub fn client_again(ids: Vec<String>, wipe: crate::again::Wipe, key: String) -> Result<(), String> {
+    let mut g = P.lock().unwrap(); let Some(p) = g.as_mut().filter(|p| p.st.running) else { return Err("The server is not running.".into()) };
+    let item = p.keys.iter().position(|k| *k == key);
+    if wipe.net && item.is_none() { return Err("This Windows is not in the menu any more.".into()); }
+    let job = client::Job { no: now_ms(), wipe: Some(wipe), ..Default::default() };
+    for id in ids { to_seat(p, &id, |s| { s.waiting = true; s.job = job.no; s.again = Some(Again { net: wipe.net, free: wipe.free, ..Default::default() }); }); send(p, serde_json::json!({"cmd":"client-job","id":id,"job":job,"item":item.filter(|_| wipe.net)})); }
+    Ok(())
+}
+/// Houdt het tegen, zolang de laptop nog niet begonnen is.
+#[tauri::command]
+pub fn client_stop(id: String) {
+    let mut g = P.lock().unwrap(); let Some(p) = g.as_mut() else { return };
+    let job = client::Job { no: now_ms(), stop: true, ..Default::default() };
+    to_seat(p, &id, |s| { s.again = None; s.waiting = false; s.job = job.no; });
+    send(p, serde_json::json!({"cmd":"client-job","id":id,"job":job}));
 }
 /// Wat laptops zelf mogen installeren: de kant-en-klare programma's uit de Deployer.
 #[tauri::command]
@@ -428,9 +451,14 @@ fn on_event(app: &AppHandle, v: &serde_json::Value, cat: &[Src], tmpdir: &Path) 
         },
         "paired" => if let Ok(x) = serde_json::from_value::<client::Paired>(v["client"].clone()) {
             to_seat(p, &x.id, |s| s.seen.code.clear());
-            let mut all = clients_load(app); all.retain(|c| c.id != x.id); all.push(x);
+            let mut all = clients_load(app);
+            // Opnieuw ingespoeld en weer gekoppeld: de oude regel van dezelfde laptop kan weg
+            let old: Vec<String> = all.iter().filter(|c| c.id != x.id && !x.serial.is_empty() && c.serial == x.serial && p.st.seats.iter().any(|s| s.seen.id == c.id && s.again.as_ref().is_some_and(|a| a.stage == "ready"))).map(|c| c.id.clone()).collect();
+            for id in &old { p.st.seats.retain(|s| s.seen.id != *id); send(p, serde_json::json!({"cmd":"client-gone","id":id})); }
+            all.retain(|c| c.id != x.id && !old.contains(&c.id)); all.push(x);
             if let Err(e) = clients_save(app, &all) { push_log(p, format!("The connection with this laptop could not be saved: {e}")); }
         },
+        "again" => to_seat(p, v["id"].as_str().unwrap_or(""), |s| if let Some(a) = s.again.as_mut() { a.stage = v["stage"].as_str().unwrap_or("").into(); a.pct = v["pct"].as_u64().unwrap_or(0); }),
         "item" => if let Some(i) = p.st.items.get_mut(n) { i.status = v["kind"].as_str().unwrap_or("ready").into(); },
         "boot" => {
             let (id, ip) = (v["id"].as_str().unwrap_or("").to_string(), v["ip"].as_str().unwrap_or("").to_string());
