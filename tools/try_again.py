@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """"Reinstall" from FlashrNet on a virtual PC with a real Windows and the Flashr Client. Linux with KVM, as root.
 First Windows comes on it through FlashrNet, with the Client and an old Autopilot file. Then the server asks for a reinstall:
-net = the PC starts from the network by itself and gets a new Windows, on the right one of its two disks. reset = Windows resets itself. reset-keep = the same, but the Autopilot file may stay: does it survive?
+net = the PC starts from the network by itself and gets a new Windows, on the right one of its two disks. reset = Windows resets itself, and that also empties the other disk. reset-keep = the same, but the Autopilot file may stay: does it survive?
 usage: try_again.py program flashr-for-windows.exe windows.iso net|reset|reset-keep"""
 import json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.request, shutil
 EXE, CLIENT, ISO, MODE = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]), sys.argv[4]
@@ -34,8 +34,8 @@ subprocess.Popen(['swtpm', 'socket', '--tpm2', '--tpmstate', 'dir=' + d, '--ctrl
 def start(first):
     if not first: subprocess.Popen(['swtpm', 'socket', '--tpm2', '--tpmstate', 'dir=' + d, '--ctrl', f'type=unixio,path={d}/tpm'])
     time.sleep(1); stick = ['-drive', f'if=none,id=a,format=raw,file={d}/a.img', '-device', 'usb-storage,drive=a,removable=on'] if first else ['-drive', f'if=none,id=o,format=raw,file={d}/other.raw', '-device', 'ide-hd,drive=o,bus=ide.0']
-    p = subprocess.Popen(['qemu-system-x86_64', '-m', '8192', '-smp', '4', '-accel', 'kvm', '-cpu', 'host', '-machine', 'q35,smm=on', '-display', 'none', '-monitor', f'unix:{d}/m,server,nowait',
-        '-global', 'driver=cfi.pflash01,property=secure,value=on', '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.ms.fd', '-drive', f'if=pflash,format=raw,file={d}/v.fd', '-device', 'qemu-xhci', *stick,
+    p = subprocess.Popen(['qemu-system-x86_64', '-m', '8192', '-smp', '4', '-accel', 'kvm', '-cpu', 'host', '-machine', 'q35,smm=on', '-display', 'none', '-monitor', f'unix:{d}/m,server,nowait', '-qmp', f'unix:{d}/q,server,nowait',
+        '-global', 'driver=cfi.pflash01,property=secure,value=on', '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.ms.fd', '-drive', f'if=pflash,format=raw,file={d}/v.fd', '-device', 'qemu-xhci', '-device', 'usb-tablet', *stick,
         '-chardev', f'socket,id=c,path={d}/tpm', '-tpmdev', 'emulator,id=tpm0,chardev=c', '-device', 'tpm-tis,tpmdev=tpm0',
         # The disk comes first, like in any laptop: only an empty disk or the question of the Client starts the network
         '-drive', f'if=none,id=t,format=raw,file={d}/disk.raw,cache=unsafe', '-device', 'ide-hd,drive=t,bus=ide.2,bootindex=1', '-netdev', 'tap,id=n,ifname=cable0,script=no,downscript=no', '-device', 'e1000e,netdev=n,bootindex=2'])
@@ -64,12 +64,21 @@ def disk(run, img='disk', part=3, how='remove_hiberfile'):
 KEYS = {' ': 'spc', ':': 'shift-semicolon', '\\': 'backslash', '.': 'dot', '/': 'slash', '>': 'shift-dot', '&': 'shift-7', '(': 'shift-9', ')': 'shift-0', '%': 'shift-5', '\n': 'ret'}
 def press(*keys):
     for k in keys: s.sendall(f'sendkey {k}\n'.encode()); time.sleep(.15)
+def click():
+    """On the window with the command line: Windows 11 opens it, but keeps typing in its own questions"""
+    words = [l.split('\t') for l in sh(f'tesseract {d}/s.png - --psm 11 tsv', check=False).splitlines()]; hit = next((w for w in words if w[-1].startswith('Microsoft')), None)
+    if not hit: return say('no command line seen')
+    wide, high = map(int, sh(f'identify -format "%w %h" {d}/s.png').split()); q = socket.socket(socket.AF_UNIX); q.connect(d + '/q')
+    ev = lambda *e: json.dumps(dict(execute='input-send-event', arguments=dict(events=list(e))))
+    axis = lambda a, v: dict(type='abs', data=dict(axis=a, value=int(v))); btn = lambda down: dict(type='btn', data=dict(down=down, button='left'))
+    for c in (json.dumps(dict(execute='qmp_capabilities')), ev(axis('x', (int(hit[6]) + 40) * 32767 / wide), axis('y', (int(hit[7]) + 200) * 32767 / high)), ev(btn(True)), ev(btn(False))): q.sendall(c.encode()); time.sleep(.5)
+    say('click:', q.recv(4096).decode()[-300:].replace('\r\n', ' ')); q.close()
 def inside():
     """What is on drive C, asked in the new Windows itself (Shift+F10) and written on the other disk: Windows 11 encrypts its own disk. Then it really shuts down"""
-    ask = 'for %i in (d e f) do if exist %i:\\mine.txt dir /b /a c:\\ c:\\windows\\provisioning\\autopilot c:\\windows\\system32\\ntoskrnl.exe >%i:\\r.txt 2>&1\nshutdown /s /f /t 0\n'
+    ask = 'for %i in (d e f) do if exist %i:\\ dir /b /a c:\\ c:\\windows\\provisioning\\autopilot c:\\windows\\system32\\ntoskrnl.exe >%i:\\r.txt 2>&1\nshutdown /s /f /t 0\n'
     for n in range(3):
-        press('shift-f10'); time.sleep(15)
-        if n: press('alt-tab'); time.sleep(2)
+        if n == 0: press('shift-f10'); time.sleep(15)
+        screen(); click(); time.sleep(2)
         press(*(KEYS.get(k, k) for k in ask)); screen()
         try: vm.wait(150); return
         except subprocess.TimeoutExpired: screen()
@@ -91,6 +100,6 @@ if MODE == 'net':
     t0 = time.time()
     while time.time() - t0 < 600 and not re.search('right country|country or region|start with region|right keyboard|Let.s connect|name your (device|PC)', screen()): time.sleep(5)
 time.sleep(20); inside(); win = disk('cat r.txt', 'other', 1, 'ro'); print('in the new Windows:', win); mine = disk('cat mine.txt', 'other', 1, 'ro').strip()
-left = 'AutopilotConfigurationFile' in win or 'OSDCloud' in win; ok = 'ntoskrnl' in win and 'old.txt' not in win and mine == 'mine' and (MODE == 'reset-keep' or not left)
+left = 'AutopilotConfigurationFile' in win or 'OSDCloud' in win; ok = 'ntoskrnl' in win and 'old.txt' not in win and (mine == 'mine' or MODE != 'net') and (MODE == 'reset-keep' or not left)
 print('the other disk:', mine, '| the Autopilot file is', 'still there' if left else 'gone')
 app.stdin.close(); time.sleep(3); app.kill(); print('ok  ' if ok else 'FAIL', 'reinstall:', MODE); sys.exit(not ok)
