@@ -1321,8 +1321,8 @@ fn win_cmd(s: &Srv, n: usize) -> String {
 if defined ISO if exist %ISO%\\setup.exe goto go\nif defined NONET goto fail\nset ISO=Z:\nset n=0\n:retry\n\
 net use Z: \\\\{ip}\\flashrwin{n} {pw} /user:{host}\\flashrnet >nul 2>&1 && goto go\nset /a n+=1\nif %n% GEQ 40 goto fail\nping -n 3 127.0.0.1 >nul\ngoto retry\n:go\n{UPD}\
 echo   Connected. Starting Windows Setup...\n%ISO%\\setup.exe %DRV% %UPD%\nif not defined UPD exit\n\
-rem With an answer file Setup of Windows 11 stops without a word on a PC that does not meet its requirements. Without one it says so.\n\
-type X:\\$WINDOWS.~BT\\Sources\\Panther\\setuperr.log 2>nul | findstr /c:\"ExecuteSysReqScan\" >nul || exit\n%ISO%\\setup.exe %DRV%\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
+rem With an answer file Setup of Windows 11 stops without a word on a PC that does not meet its requirements. Without one it says so. There is no findstr here.\n\
+type X:\\$WINDOWS.~BT\\Sources\\Panther\\setuperr.log 2>nul | find \"ExecuteSysReqScan\" >nul || exit\n%ISO%\\setup.exe %DRV%\nexit\n:fail\necho.\necho   Could not reach the Flashr server. Check the firewall on the server PC, or this PC's network card may need a driver.\necho   Type \"exit\" to restart.\ncmd\n",
         ip = s.cfg.ip, lan = lan_cmd(&s.cfg.ip), pw = s.smb_pass, host = s.host, attach = crate::iscsi::find_cmd(&s.cfg.ip, s.cfg.port, &n.to_string())).replace('\n', "\r\n")
 }
 
