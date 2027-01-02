@@ -47,21 +47,25 @@ def screen():
     t = re.sub(r'\s*\n\s*', ' | ', sh(f'tesseract {d}/s.png - --psm 11', check=False).strip())
     if t != old: say(t[-240:]); old = t
     return t
+rep = lambda: (seats.get(paired[0]['id']) or {}).get('report') or {}
 def until(what, f, mins):
     t0 = time.time()
     while time.time() - t0 < mins * 60:
         if r := f(screen()): say('ok  ', what); return r
+        if (paired and rep() or {}).get('step') == 'kept': break
         time.sleep(5)
     sh(f'convert {d}/s.ppm screen.png', check=False); say('FAIL', what, json.dumps(seats)[-1500:]); app.kill(); vm.kill(); sys.exit(1)
 def off():
     s.sendall(b'system_powerdown\n')
     try: vm.wait(120)
     except subprocess.TimeoutExpired: vm.kill(); vm.wait()
-def disk(run, img='disk', part=3, how='remove_hiberfile'): return sh(f'exec 2>&1; L=$(losetup -fP --show {d}/{img}.raw); sleep 1; mount -t ntfs-3g -o {how} ${{L}}p{part} {d}/w; cd {d}/w; {run}; cd /; umount {d}/w; losetup -d $L', check=False)
+def disk(run, img='disk', part=3):
+    # A new Windows 11 is already encrypted, with a key that is still open until someone signs in
+    return sh(f'exec 2>&1; L=$(losetup -fP --show {d}/{img}.raw); sleep 1; mkdir -p {d}/k; P=${{L}}p{part}; mount -t ntfs-3g -o remove_hiberfile $P {d}/w 2>/dev/null || {{ dislocker -V $P -c -- {d}/k && mount -t ntfs-3g -o loop,remove_hiberfile {d}/k/dislocker-file {d}/w && echo encrypted; }}; if mountpoint -q {d}/w; then cd {d}/w; {run}; cd /; umount {d}/w; fi; mountpoint -q {d}/k && umount {d}/k; losetup -d $L', check=False)
 seat = until('Windows is installed, with the Client', lambda t: next((v for v in seats.values() if v['code']), None), 60)
 tell(cmd='client-ok', id=seat['id']); until('connected', lambda t: paired, 3); time.sleep(20); off()
 print(disk(f'mkdir -p {os.path.dirname(JSON)} OSDCloud/Autopilot/Profiles; echo \'{{"CloudAssignedTenantDomain":"example.com"}}\' | tee {JSON} > OSDCloud/Autopilot/Profiles/a.json; echo old > old.txt; ls -la {JSON} old.txt'))
-seats.clear(); vm, s = start(False); rep = lambda: (seats.get(seat['id']) or {}).get('report') or {}
+seats.clear(); vm, s = start(False); 
 about = until('the laptop tells about itself', lambda t: (a := rep().get('about') or {}).get('disk') and a, 15); print('    ', about)
 assert about['left'] and not about['org'] and about['macs'] and about['edition'] and re.fullmatch('[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}', about['keys']), about
 tell(cmd='client-job', id=seat['id'], item=0, job=dict(no=int(time.time() * 1000), wipe=dict(net=MODE == 'net', free=MODE != 'reset-keep')))

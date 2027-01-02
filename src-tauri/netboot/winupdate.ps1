@@ -5,15 +5,15 @@ function Bios($u) { $u.DriverClass -eq "Firmware" -or $u.Title -match " - Firmwa
 function Protection {
   $v = Get-CimInstance -Namespace root/cimv2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$env:SystemDrive'"
   if (-not $v) { return 0 }
-  if ((Invoke-CimMethod $v GetProtectionStatus).ProtectionStatus -ne 0) { return 1 }
-  if ((Invoke-CimMethod $v GetConversionStatus).ConversionStatus) { 2 } else { 0 }
+  if ((Invoke-CimMethod -InputObject $v -MethodName GetProtectionStatus).ProtectionStatus -ne 0) { return 1 }
+  if ((Invoke-CimMethod -InputObject $v -MethodName GetConversionStatus).ConversionStatus) { 2 } else { 0 }
 }
 # A BIOS update changes what BitLocker checks at the start. Without a pause until the next restart Windows asks for the recovery key.
 # True when this paused it
 function Pause-BitLocker {
   if ((Protection) -ne 1) { return $false }
   $v = Get-CimInstance -Namespace root/cimv2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$env:SystemDrive'"
-  [void](Invoke-CimMethod $v DisableKeyProtectors -Arguments @{ DisableCount = [uint32]1 })
+  [void](Invoke-CimMethod -InputObject $v -MethodName DisableKeyProtectors -Arguments @{ DisableCount = [uint32]1 })
   if ((Protection) -eq 1) { throw "BitLocker could not be paused" }
   $true
 }
