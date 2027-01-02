@@ -58,7 +58,7 @@ jobs:
           sudo chmod 666 /dev/kvm; sudo rm -rf /usr/local/lib/android /usr/share/dotnet; chmod +x app/flashr-app
           curl -fsSL --retry 4 --retry-all-errors -A curl -o win.iso "$(sed -n "s/^${{ matrix.win }} = '\(.*\)'/\1/p" tools/app_stick.py)" &
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -y -q qemu-system-x86 ovmf swtpm gdisk ipxe-qemu mtools dosfstools ntfs-3g dislocker imagemagick tesseract-ocr libwebkit2gtk-4.1-0 libgtk-3-0t64 >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 ovmf swtpm gdisk ipxe-qemu mtools dosfstools ntfs-3g imagemagick tesseract-ocr libwebkit2gtk-4.1-0 libgtk-3-0t64 >/dev/null
           wait $!
       - run: sudo python3 -u tools/try_again.py app/flashr-app app/flashr-app.exe win.iso ${{ matrix.how }}
       - if: failure()

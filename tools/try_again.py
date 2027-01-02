@@ -27,8 +27,8 @@ own = urllib.request.urlopen('http://10.42.0.1:8099/w/0/flashr.xml').read().deco
 c = lambda name, body: f'<component name="{name}" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">{body}</component>'
 add = own[own.index('  <settings pass="specialize">'):own.index('</unattend>')] + '<settings pass="oobeSystem">' + c('Microsoft-Windows-International-Core', ''.join(f'<{x}>en-US</{x}>' for x in ('InputLocale', 'SystemLocale', 'UILanguage', 'UserLocale'))) + c('Microsoft-Windows-Shell-Setup',
     '<OOBE><HideEULAPage>true</HideEULAPage><HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC></OOBE><UserAccounts><LocalAccounts><LocalAccount wcm:action="add"><Name>try</Name><Group>Administrators</Group><Password><Value></Value><PlainText>true</PlainText></Password></LocalAccount></LocalAccounts></UserAccounts>') + '</settings>'
-# Without fast startup, or this test could not put a file on the disk
-add = add.replace('</RunSynchronousCommand>', '</RunSynchronousCommand><RunSynchronousCommand wcm:action="add"><Order>2</Order><Path>reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f</Path></RunSynchronousCommand>', 1)
+# Without fast startup and encryption, or this test could not put a file on the disk
+add = add.replace('</RunSynchronousCommand>', '</RunSynchronousCommand><RunSynchronousCommand wcm:action="add"><Order>2</Order><Path>reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f</Path></RunSynchronousCommand><RunSynchronousCommand wcm:action="add"><Order>3</Order><Path>reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker /v PreventDeviceEncryption /t REG_DWORD /d 1 /f</Path></RunSynchronousCommand>', 1)
 x = open(HERE + '/boot-engine/test/uefi/autounattend.xml').read(); open(d + '/autounattend.xml', 'w').write(x.replace('</unattend>', add + '</unattend>')); sh(f'mcopy -i {d}/a.img {d}/autounattend.xml ::')
 subprocess.Popen(['swtpm', 'socket', '--tpm2', '--tpmstate', 'dir=' + d, '--ctrl', f'type=unixio,path={d}/tpm'])
 def start(first):
@@ -59,12 +59,24 @@ def off():
     s.sendall(b'system_powerdown\n')
     try: vm.wait(120)
     except subprocess.TimeoutExpired: vm.kill(); vm.wait()
-def disk(run, img='disk', part=3):
-    # A new Windows 11 is already encrypted, with a key that is still open until someone signs in
-    return sh(f'exec 2>&1; L=$(losetup -fP --show {d}/{img}.raw); sleep 1; mkdir -p {d}/k; P=${{L}}p{part}; mount -t ntfs-3g -o remove_hiberfile $P {d}/w 2>/dev/null || {{ dislocker -V $P -c -- {d}/k && mount -t ntfs-3g -o loop,remove_hiberfile {d}/k/dislocker-file {d}/w && echo encrypted; }}; if mountpoint -q {d}/w; then cd {d}/w; {run}; cd /; umount {d}/w; fi; mountpoint -q {d}/k && umount {d}/k; losetup -d $L', check=False)
+def disk(run, img='disk', part=3, how='remove_hiberfile'):
+    return sh(f'exec 2>&1; L=$(losetup -fP --show {d}/{img}.raw); sleep 1; P=${{L}}p{part}; if mount -t ntfs-3g -o {how} $P {d}/w; then cd {d}/w; {run}; cd /; umount {d}/w; else blkid $P; fi; losetup -d $L', check=False)
+KEYS = {' ': 'spc', ':': 'shift-semicolon', '\\': 'backslash', '.': 'dot', '/': 'slash', '>': 'shift-dot', '&': 'shift-7', '(': 'shift-9', ')': 'shift-0', '%': 'shift-5', '\n': 'ret'}
+def press(*keys):
+    for k in keys: s.sendall(f'sendkey {k}\n'.encode()); time.sleep(.15)
+def inside():
+    """What is on drive C, asked in the new Windows itself (Shift+F10) and written on the other disk: Windows 11 encrypts its own disk. Then it really shuts down"""
+    ask = 'for %i in (d e f) do if exist %i:\\mine.txt dir /b /a c:\\ c:\\windows\\provisioning\\autopilot c:\\windows\\system32\\ntoskrnl.exe >%i:\\r.txt 2>&1\nshutdown /s /f /t 0\n'
+    for n in range(3):
+        press('shift-f10'); time.sleep(15)
+        if n: press('alt-tab'); time.sleep(2)
+        press(*(KEYS.get(k, k) for k in ask)); screen()
+        try: vm.wait(150); return
+        except subprocess.TimeoutExpired: screen()
+    sh(f'convert {d}/s.ppm screen.png', check=False); vm.kill(); vm.wait()
 seat = until('Windows is installed, with the Client', lambda t: next((v for v in seats.values() if v['code']), None), 60)
 tell(cmd='client-ok', id=seat['id']); until('connected', lambda t: paired, 3); time.sleep(20); off()
-print(disk(f'mkdir -p {os.path.dirname(JSON)} OSDCloud/Autopilot/Profiles; echo \'{{"CloudAssignedTenantDomain":"example.com"}}\' | tee {JSON} > OSDCloud/Autopilot/Profiles/a.json; echo old > old.txt; ls -la {JSON} old.txt'))
+put = disk(f'mkdir -p {os.path.dirname(JSON)} OSDCloud/Autopilot/Profiles; echo \'{{"CloudAssignedTenantDomain":"example.com"}}\' | tee {JSON} > OSDCloud/Autopilot/Profiles/a.json; echo old > old.txt; ls {JSON} old.txt'); print(put); assert set(put.split()) == {JSON, 'old.txt'}, 'the old files are not on the disk'
 seats.clear(); vm, s = start(False); 
 about = until('the laptop tells about itself', lambda t: (a := rep().get('about') or {}).get('disk') and a, 15); print('    ', about)
 assert about['left'] and not about['org'] and about['macs'] and about['edition'] and re.fullmatch('[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}', about['keys']), about
@@ -75,7 +87,10 @@ if MODE == 'net':
     until('it starts from the network by itself', lambda t: has('its new Windows starts by itself'), 5)
     until('the new Windows is ready', lambda t: ('ready', 100) in stages, 60); assert any(p for st, p in stages if st == 'boot'), stages
 else: until('Windows asks its first questions', lambda t: re.search('right country|country or region|right keyboard|Let.s connect|name your (device|PC)', t) and rep().get('step') == 'wiping', 90)
-time.sleep(10); off(); parts = range(1, 6); got = {p: disk(f'ls old.txt Windows/System32/ntoskrnl.exe {JSON} OSDCloud 2>/dev/null', part=p) for p in parts}; win = next((g for g in got.values() if 'ntoskrnl' in g), ''); print('on the disk:', win)
-mine = disk('cat mine.txt', 'other', 1).strip(); left = 'Autopilot' in win; ok = 'ntoskrnl' in win and 'old.txt' not in win and mine == 'mine' and (MODE == 'reset-keep' or not left)
+if MODE == 'net':
+    t0 = time.time()
+    while time.time() - t0 < 600 and not re.search('right country|country or region|start with region|right keyboard|Let.s connect|name your (device|PC)', screen()): time.sleep(5)
+time.sleep(20); inside(); win = disk('cat r.txt', 'other', 1, 'ro'); print('in the new Windows:', win); mine = disk('cat mine.txt', 'other', 1, 'ro').strip()
+left = 'AutopilotConfigurationFile' in win or 'OSDCloud' in win; ok = 'ntoskrnl' in win and 'old.txt' not in win and mine == 'mine' and (MODE == 'reset-keep' or not left)
 print('the other disk:', mine, '| the Autopilot file is', 'still there' if left else 'gone')
 app.stdin.close(); time.sleep(3); app.kill(); print('ok  ' if ok else 'FAIL', 'reinstall:', MODE); sys.exit(not ok)
