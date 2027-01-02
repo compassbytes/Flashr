@@ -75,27 +75,27 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.11" date="2026-12-23">
+    <release version="27.1.0" date="2027-01-02">
       <description>
         <ul>
-          <li>Put a password on your Backup: files are encrypted, with a recovery key in case you forget it.</li>
-          <li xml:lang="nl">Zet een wachtwoord op je Backup: bestanden worden versleuteld, met een herstelsleutel als je het vergeet.</li>
-          <li xml:lang="de">Schütze dein Backup mit einem Passwort: Dateien werden verschlüsselt, mit Schlüssel für den Notfall.</li>
-          <li xml:lang="fr">Protégez votre Backup par mot de passe : fichiers chiffrés, avec une clé de récupération en cas d'oubli.</li>
-          <li xml:lang="es">Protege tu Backup con contraseña: los archivos se cifran, con una clave de recuperación por si la olvidas.</li>
-          <li xml:lang="it">Proteggi il tuo Backup con una password: i file vengono cifrati, con una chiave di recupero se la dimentichi.</li>
-          <li>Backup now also saves small files correctly on Windows. Run your backup again to add what was missing.</li>
-          <li xml:lang="nl">Backup bewaart nu ook kleine bestanden goed op Windows. Maak je backup opnieuw om aan te vullen wat ontbrak.</li>
-          <li xml:lang="de">Backup speichert unter Windows jetzt auch kleine Dateien richtig. Starte dein Backup neu, um Fehlendes zu ergänzen.</li>
-          <li xml:lang="fr">Backup enregistre aussi correctement les petits fichiers sous Windows. Relancez votre sauvegarde pour compléter.</li>
-          <li xml:lang="es">Backup ya guarda bien los archivos pequeños en Windows. Repite tu backup para completar lo que faltaba.</li>
-          <li xml:lang="it">Backup ora salva bene anche i file piccoli su Windows. Ripeti il backup per aggiungere ciò che mancava.</li>
-          <li>Arrange Backup folders by dragging, with smarter suggestions. Lists match the app, every stick has its button.</li>
-          <li xml:lang="nl">Deel Backup-mappen in door te slepen, met slimmere voorstellen. Keuzelijsten passen bij de app, elke stick heeft zijn knopje.</li>
-          <li xml:lang="de">Ordne Backup-Ordner durch Ziehen, mit besseren Vorschlägen. Auswahllisten passen zur App, jeder Stick hat seinen Knopf.</li>
-          <li xml:lang="fr">Organisez les dossiers de Backup en les glissant, avec de meilleures suggestions. Listes et clés USB plus soignées.</li>
-          <li xml:lang="es">Organiza las carpetas de Backup arrastrándolas, con mejores sugerencias. Listas y memorias con mejor aspecto.</li>
-          <li xml:lang="it">Organizza le cartelle di Backup trascinandole, con suggerimenti migliori. Elenchi e chiavette più curati.</li>
+          <li>New: Update this PC. Flashr gets drivers, BIOS and firmware on Windows and Linux, also from the new Updates folder in the boot menu.</li>
+          <li xml:lang="nl">Nieuw: Deze pc bijwerken. Flashr haalt drivers, BIOS en firmware op Windows en Linux, ook via de nieuwe map Updates in het bootmenu.</li>
+          <li xml:lang="de">Neu: Diesen PC aktualisieren. Flashr holt Treiber, BIOS und Firmware unter Windows und Linux, auch über den neuen Ordner Updates im Bootmenü.</li>
+          <li xml:lang="fr">Nouveau : mettre ce PC à jour. Pilotes, BIOS et firmware sous Windows et Linux, aussi par le nouveau dossier Updates du menu de démarrage.</li>
+          <li xml:lang="es">Nuevo: actualizar este PC. Controladores, BIOS y firmware en Windows y Linux, también desde la nueva carpeta Updates del menú de arranque.</li>
+          <li xml:lang="it">Nuovo: aggiorna questo PC. Driver, BIOS e firmware su Windows e Linux, anche dalla nuova cartella Updates del menu di avvio.</li>
+          <li>New in FlashrNet: the Updater. With the small Flashr Client on your laptops you send drivers, BIOS updates and apps to them.</li>
+          <li xml:lang="nl">Nieuw in FlashrNet: de Updater. Met de kleine Flashr-Client op je laptops stuur je er drivers, BIOS-updates en apps naartoe.</li>
+          <li xml:lang="de">Neu in FlashrNet: der Updater. Mit dem kleinen Flashr-Client auf deinen Laptops schickst du ihnen Treiber, BIOS-Updates und Apps.</li>
+          <li xml:lang="fr">Nouveau dans FlashrNet : l'Updater. Avec le petit Flashr Client sur vos portables, envoyez-leur pilotes, mises à jour du BIOS et apps.</li>
+          <li xml:lang="es">Nuevo en FlashrNet: el Updater. Con el pequeño Flashr Client en tus portátiles les envías controladores, BIOS y aplicaciones.</li>
+          <li xml:lang="it">Nuovo in FlashrNet: l'Updater. Con il piccolo Flashr Client sui tuoi portatili invii driver, aggiornamenti BIOS e app.</li>
+          <li>New: Reinstall. Wipe a laptop from FlashrNet and give it a new Windows, with or without Autopilot.</li>
+          <li xml:lang="nl">Nieuw: Opnieuw inspoelen. Wis een laptop vanuit FlashrNet en zet er een nieuwe Windows op, met of zonder Autopilot.</li>
+          <li xml:lang="de">Neu: Neu installieren. Lösche einen Laptop über FlashrNet und gib ihm ein neues Windows, mit oder ohne Autopilot.</li>
+          <li xml:lang="fr">Nouveau : Réinstaller. Effacez un portable depuis FlashrNet et donnez-lui un nouveau Windows, avec ou sans Autopilot.</li>
+          <li xml:lang="es">Nuevo: Reinstalar. Borra un portátil desde FlashrNet y ponle un Windows nuevo, con o sin Autopilot.</li>
+          <li xml:lang="it">Nuovo: Reinstalla. Cancella un portatile da FlashrNet e dagli un nuovo Windows, con o senza Autopilot.</li>
         </ul>
       </description>
     </release>
