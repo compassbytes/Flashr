@@ -10,7 +10,7 @@ function Start-Sleep($n) { if (++$script:naps -gt 20) { throw "END" } }
 function Invoke-WebRequest($u) { if ($u -match "/say/(.*)") { [void]$script:said.Add([uri]::UnescapeDataString($Matches[1])) } else { throw "no time" } }
 function sc.exe { [void]$script:did.Add("service $($args[0])") }
 function Get-CimInstance { if ($script:lock -ge 0) { [pscustomobject]@{ v = 1 } } }
-function Invoke-CimMethod($v, $name) { if ($name -eq "DisableKeyProtectors") { [void]$script:did.Add("pause"); if (-not $script:stuck) { $script:lock = 0 } } else { [pscustomobject]@{ ProtectionStatus = $script:lock; ConversionStatus = 1 } } }
+function Invoke-CimMethod([Parameter()]$InputObject, $MethodName, $Arguments) { if ($MethodName -eq "DisableKeyProtectors") { [void]$script:did.Add("pause"); if (-not $script:stuck) { $script:lock = 0 } } else { [pscustomobject]@{ ProtectionStatus = $script:lock; ConversionStatus = 1 } } }
 function New-Object($name, $ComObject) {
   if ($ComObject -eq "Microsoft.Update.UpdateColl") { return ,[Collections.ArrayList]::new() }
   $o = [pscustomobject]@{}
