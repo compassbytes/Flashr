@@ -17,7 +17,7 @@ if (-not [IO.File]::Exists("$efi\EFI\Microsoft\Boot\BCD")) { Get-Volume; "FAIL n
 New-Item -ItemType Directory "$efi\EFI\Boot" -Force | Out-Null; Copy-Item "$c\Windows\Boot\EFI\bootmgfw.efi" "$efi\EFI\Boot\bootx64.efi" -Force
 $boot | Set-Partition -GptType "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
 # What OSDCloud runs at its end, with the script for the first start in it
-$n = "$w\drivers.ps1"; (Get-Content src-tauri\netboot\drivers.ps1 -Raw).Replace("@AUTOPILOT@", (Get-Content src-tauri\netboot\autopilot.ps1 -Raw)).Replace("@SRV@", "10.42.0.1:8099") | Set-Content $n -Encoding ascii
+$n = "$w\drivers.ps1"; (Get-Content src-tauri\netboot\drivers.ps1 -Raw).Replace("@AUTOPILOT@", (Get-Content src-tauri\netboot\autopilot.ps1 -Raw)).Replace("@CLIENT@", 'function Client { $true }').Replace("@SRV@", "10.42.0.1:8099") | Set-Content $n -Encoding ascii
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $n -Root $c -Ids "PCI\VEN_1234&DEV_FFFE"
 "Windows is on the disk after $([int]((Get-Date) - (Get-Process -Id $PID).StartTime).TotalMinutes) minutes"
 New-Item -ItemType Directory "$c\Windows\Panther" -Force | Out-Null

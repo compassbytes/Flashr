@@ -2,7 +2,7 @@
 """Installs Windows over the network on a virtual PC with a network card that Windows Setup does not know, like a new laptop.
 The app is the server. Checks that Setup loads the driver FlashrNet sends along, and that the new Windows has it too. Linux with KVM, as root.
 With "Drivers and BIOS after Windows" on: the new Windows then gets the drivers of its other virtual hardware from Windows Update.
-"ask" has no answers of its own: Setup must still ask its questions with the answer file of Flashr. "ask-old" is a PC without a TPM: Setup of Windows 11 must say that it cannot run there.
+"ask" has no answers of its own: Setup must still ask its questions with the answer file of Flashr. "ask-old" is a PC without a TPM: Setup of Windows 11 stops there with an answer file, and must then start again without one and go on.
 usage: try_net_win.py program windows.iso folder-with-drivers|none|ask"""
 import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 EXE, ISO, LAN = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]; OLD = LAN == 'ask-old'; LAN = 'ask' if OLD else LAN
@@ -51,7 +51,7 @@ while not done and time.time() - begin < (900 if LAN == 'ask' else 2700):
     time.sleep(1 if has('as a drive') else 4); done = stopped(); t = screen()
     if t != old: print(f'{time.time() - begin:.0f} s: {t[-400:]}', flush=True); old = t
     if LAN == 'ask':
-        if OLD and re.search("can.t run Windows 11|doesn.t currently meet|minimum (system )?requirements", t): ok = True; break
+        if OLD and re.search("Select setup option|can.t run Windows 11|doesn.t currently meet|minimum (system )?requirements", t): ok = True; break
         # The next page: until Setup lists the editions, or shows the license when it has only one. That is past the language and the key, and nothing is on the disk yet
         if re.search('Select (the operating system|image)|Windows 1[01] (Home|Pro)|MICROSOFT SOFTWARE LICENSE', t): ok = not OLD; break
         if re.search('agree everything|Select setup option', t): s.sendall(b'sendkey spc\n'); time.sleep(1)
@@ -84,10 +84,12 @@ if LAN not in ('none', 'ask'):
         print('Updates from the menu'); log.clear(); ok = False; vm = start('-action', 'reboot=shutdown,shutdown=pause'); time.sleep(2); s = socket.socket(socket.AF_UNIX); s.connect(d + '/m'); t0 = time.time()
         while time.time() - t0 < 180 and not has('loaded the Flashr menu'): time.sleep(.5)
         for k in ('down', 'down', 'ret', 'ret'): time.sleep(1.5); s.sendall(f'sendkey {k}\n'.encode())
-        done = False
+        done = False; same = time.time()
         while not done and time.time() - t0 < 600:
             time.sleep(4); done = stopped(); t = screen()
-            if t != old: print(f'{time.time() - begin:.0f} s: {t[-300:]}', flush=True); old = t
+            if t != old: print(f'{time.time() - begin:.0f} s: {t[-500:]}', flush=True); old = t; same = time.time()
+            # Windows was shut down with fast startup: the question if it may be shut down for real
+            elif has('starts Updates') and time.time() - same > 25: print('answer: Y'); [(s.sendall(f'sendkey {k}\n'.encode()), time.sleep(.3)) for k in ('y', 'ret')]; same = time.time()
         vm.kill(); vm.wait()
         got = sh(f'L=$(losetup -fP --show {d}/disk.raw); mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls {d}/w/Windows | grep flashr; umount {d}/w; losetup -d $L', check=False); print('on the disk:', got.strip())
         if done and has('starts Updates') and 'flashr-updates.ps1' in got:

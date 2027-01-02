@@ -57,8 +57,13 @@ goto again
 :put
 rem Shut down with fast startup: Windows would go on with its old memory and never see the change
 set H=
-if exist %1:\hiberfil.sys set /p H=<%1:\hiberfil.sys
-set H=%H:~0,4%
+if not exist %1:\hiberfil.sys goto awake
+rem Windows lets nobody read this file, also not from here
+%S%\icacls.exe %1:\hiberfil.sys /grant *S-1-5-18:F >nul 2>&1 || %S%\takeown.exe /f %1:\hiberfil.sys >nul 2>&1 && %S%\icacls.exe %1:\hiberfil.sys /grant *S-1-5-18:F >nul 2>&1
+2>nul (set /p H=<%1:\hiberfil.sys)
+if defined H set H=%H:~0,4%
+rem Still not readable: then better safe
+2>nul ((call ) <%1:\hiberfil.sys) || set H=HIBR
 if /i "%H%"=="HIBR" goto asleep
 :awake
 set T=%1:\Windows\flashr-updates
