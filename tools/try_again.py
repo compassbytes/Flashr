@@ -52,7 +52,7 @@ def until(what, f, mins):
     while time.time() - t0 < mins * 60:
         if r := f(screen()): say('ok  ', what); return r
         time.sleep(5)
-    sh(f'convert {d}/s.ppm screen.png', check=False); say('FAIL', what); app.kill(); vm.kill(); sys.exit(1)
+    sh(f'convert {d}/s.ppm screen.png', check=False); say('FAIL', what, json.dumps(seats)[-1500:]); app.kill(); vm.kill(); sys.exit(1)
 def off():
     s.sendall(b'system_powerdown\n')
     try: vm.wait(120)

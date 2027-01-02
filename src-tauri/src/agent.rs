@@ -276,8 +276,9 @@ async fn look_at_pc(s: Shared) {
 /// Van wie deze laptop is en wat er nodig is om hem opnieuw in te spoelen.
 async fn look_at_about(s: Shared) {
     loop {
-        if let Ok(a) = again::look().await { s.lock().unwrap().report.about = a; }
-        tokio::time::sleep(Duration::from_secs(900)).await;
+        let a = again::look().await; let ok = a.is_ok();
+        s.lock().unwrap().report.about = a.unwrap_or_else(|e| again::About { error: e, ..Default::default() });
+        tokio::time::sleep(Duration::from_secs(if ok { 900 } else { 30 })).await;
     }
 }
 
@@ -309,7 +310,7 @@ async fn wipe(s: Shared, w: Wipe) {
         let end = Instant::now() + Duration::from_secs(20);
         while s.lock().unwrap().told != "wiping" { if Instant::now() > end { return Err("NO_SERVER".to_string()); } tokio::time::sleep(Duration::from_millis(200)).await; }
         { let mut g = s.lock().unwrap(); g.saved.wiping = if w.net { "NOT_STARTED" } else { "RESET_FAILED" }.into(); save(&g.saved); }
-        again::go(w).await?;
+        again::go(w, |at| s.lock().unwrap().report.name = at.into()).await?;
         // Windows start nu zelf opnieuw op. Staat deze laptop er dan nog, dan is het niet gelukt
         tokio::time::sleep(Duration::from_secs(if w.net { 300 } else { 2700 })).await;
         Err(if w.net { "NO_RESTART" } else { "RESET_FAILED" }.to_string())

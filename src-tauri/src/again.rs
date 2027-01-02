@@ -23,12 +23,14 @@ pub struct About {
     /// Herkenning van de schijf met Windows (alleen GPT), zodat Setup nooit een andere wist.
     pub disk: String,
     pub edition: String, pub locale: String, pub keys: String,
+    /// Waarom de rest leeg is.
+    pub error: String,
 }
 impl About {
     /// Komt van een andere pc en gaat in een antwoordbestand en opdrachten: alles wat er niet precies zo uitziet als verwacht valt weg.
     pub fn clean(mut self) -> About {
         let text = |s: &str| s.chars().filter(|c| !c.is_control()).take(80).collect::<String>();
-        self.serial = text(&self.serial); if ["o.e.m", "default", "system serial", "not ", "none", "n/a", "invalid"].iter().any(|b| self.serial.to_lowercase().contains(b)) || self.serial.chars().all(|c| "0-. ".contains(c)) { self.serial.clear(); } self.org = text(&self.org);
+        self.serial = text(&self.serial); if ["o.e.m", "default", "system serial", "not ", "none", "n/a", "invalid"].iter().any(|b| self.serial.to_lowercase().contains(b)) || self.serial.chars().all(|c| "0-. ".contains(c)) { self.serial.clear(); } self.org = text(&self.org); self.error = self.error.chars().filter(|c| !c.is_control()).take(300).collect();
         self.macs.truncate(8); self.macs.iter_mut().for_each(|m| *m = m.to_lowercase()); self.macs.retain(|m| mac(m).is_some());
         if !(self.disk.len() == 36 && self.disk.split('-').map(str::len).eq([8, 4, 4, 4, 12]) && self.disk.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit())) { self.disk.clear(); }
         if self.edition.len() > 40 || !self.edition.bytes().all(|b| b.is_ascii_alphanumeric()) { self.edition.clear(); }
@@ -132,7 +134,7 @@ async fn ask<T: serde::de::DeserializeOwned>(mode: &str, _: u64) -> Result<T, St
     serde_json::from_str(&if mode == "look" { std::fs::read_to_string(format!("{d}/about.json")).unwrap_or_else(|_| "{}".into()) } else { "[]".into() }).map_err(|e| e.to_string())
 }
 
-pub async fn look() -> Result<About, String> { ask("look", 120).await }
+pub async fn look() -> Result<About, String> { ask("look", 300).await }
 /// Kan het op deze laptop? Verandert nog niets.
 pub async fn check(w: Wipe) -> Result<(), String> {
     let _up: Vec<String> = ask(if w.net { "check-net" } else { "check-reset" }, 120).await?;
@@ -140,16 +142,20 @@ pub async fn check(w: Wipe) -> Result<(), String> {
     if w.net { win::find(&_up)?; }
     Ok(())
 }
-/// Begint echt. Goed = de laptop start zo opnieuw op.
-pub async fn go(w: Wipe) -> Result<(), String> {
+/// Begint echt. Goed = de laptop start zo opnieuw op. `at` hoort met welke stap hij bezig is.
+pub async fn go(w: Wipe, at: impl Fn(&str)) -> Result<(), String> {
+    at("clean");
     if w.free { ask::<Vec<String>>("clean", 120).await?; }
-    if !w.net { return ask::<Vec<String>>("reset", 1800).await.map(|_| ()); }
+    if !w.net { at("reset"); return ask::<Vec<String>>("reset", 1800).await.map(|_| ()); }
     // Komt hij toch weer in deze Windows terecht, dan vraagt BitLocker niet om de sleutel
+    at("pause");
     ask::<Vec<String>>("pause", 120).await?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        at("network");
         win::next(win::find(&ask::<Vec<String>>("check-net", 120).await?)?)?;
+        at("restart");
         let ok = std::process::Command::new("shutdown").args(["/r", "/f", "/t", "0"]).creation_flags(crate::util::CREATE_NO_WINDOW).status().is_ok_and(|s| s.success());
         if !ok { return Err("NO_RESTART".into()); }
     }
@@ -177,7 +183,7 @@ mod tests {
     }
     #[test]
     fn only_what_looks_right_stays() {
-        let good = About { serial: "PF4XK1".into(), org: "Contoso".into(), left: true, macs: vec!["52:54:00:00:00:01".into()], disk: "0b1c9a2e-1234-4abc-9def-001122334455".into(), edition: "Professional".into(), locale: "nl-NL".into(), keys: "0413:00020409".into() };
+        let good = About { serial: "PF4XK1".into(), org: "Contoso".into(), left: true, macs: vec!["52:54:00:00:00:01".into()], disk: "0b1c9a2e-1234-4abc-9def-001122334455".into(), edition: "Professional".into(), locale: "nl-NL".into(), keys: "0413:00020409".into(), error: String::new() };
         assert_eq!(good.clone().clean(), good);
         let bad = About { disk: "\" & format c: & \"0000000000000000000".into(), edition: "Pro</x>".into(), locale: "nl NL".into(), keys: "0413:0002040<".into(), macs: vec!["x".into(), "00:00:00:00:00:00".into()], ..good }.clean();
         assert!(About { serial: "Default string".into(), ..Default::default() }.clean().serial.is_empty());
