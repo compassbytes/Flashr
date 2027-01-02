@@ -869,13 +869,19 @@ export type App = { id: string; name: string };
 export type Has = App & { version: string; newest: string; state: "ok" | "old" | "gone" | "failed"; why: string; mine: boolean };
 /** Redenen die Flashr zelf geeft, in gewone taal. */
 export const whyNot = (x: { eUser: string; eThere: string; eList: string }, e: string) => e.replace("ONLY_USER", x.eUser).replace("NOT_THERE", x.eThere).replace(/NOT_LISTED|NO_INSTALLER/, x.eList);
-/** idle, look, drv, app, bios, power, restart of done */
-export type ClientReport = { pc: PcInfo; step: string; at: number; of: number; name: string; next: string; failed: string[]; job: number; checked: number; apps: Has[] };
+/** idle, look, drv, app, bios, power, restart of done; bij opnieuw inspoelen wipe (nog `at` seconden), wiping of kept (`name` zegt waarom niet) */
+export type ClientReport = { pc: PcInfo; step: string; at: number; of: number; name: string; next: string; failed: string[]; job: number; checked: number; apps: Has[]; about?: About };
+/** Wat een laptop over zichzelf vertelt voor opnieuw inspoelen. `org` = van wie hij is, `left` = er staat nog een Autopilot-bestand op. */
+export type About = { serial: string; org: string; left: boolean };
+/** `stage`: leeg = nog bij de laptop, boot = nieuwe Windows wordt geïnstalleerd, ready = klaar. */
+export type Again = { net: boolean; free: boolean; stage: string; pct: number };
 /** Een laptop zoals FlashrNet hem ziet. `code` is leeg als hij gekoppeld is. */
-export type Seat = { id: string; name: string; ip: string; code: string; pc: PcInfo; report: ClientReport | null; ago: number | null; waiting: boolean };
+export type Seat = { id: string; name: string; ip: string; code: string; pc: PcInfo; report: ClientReport | null; ago: number | null; waiting: boolean; again?: Again | null };
 export type ClientView = { server: string; host: string; paired: boolean; online: boolean; code: string; help: string; report: ClientReport; apps: App[]; offer: App[] };
 export const clientAccept = (id: string): Promise<void> => invoke("client_accept", { id });
 export const clientSend = (ids: string[], job: { drivers: boolean; bios: boolean; apps: App[]; update: boolean }): Promise<void> => invoke("client_send", { ids, job });
+export const clientAgain = (ids: string[], net: boolean, free: boolean, key: string): Promise<void> => invoke("client_again", { ids, wipe: { net, free }, key });
+export const clientStop = (id: string): Promise<void> => invoke("client_stop", { id });
 export const clientHelp = (id: string, code: string): Promise<void> => invoke("client_help", { id, code });
 export const clientForget = (id: string): Promise<void> => invoke("client_forget", { id });
 /** Vraagt elke laptop of deze apps er al op staan. */
@@ -883,7 +889,7 @@ export const clientLook = (apps: App[]): Promise<void> => isDemo ? Promise.resol
 export const clientOffer = (apps: App[]): Promise<void> => invoke("client_offer", { apps });
 export const quickAssist = async (): Promise<void> => { if (!isDemo) await invoke("quick_assist"); };
 /** In de Client zelf: de stand, en wat de gebruiker vraagt. */
-export const clientDo = (what: "state" | "check" | "helped"): Promise<ClientView> => invoke(`client_${what}`);
+export const clientDo = (what: "state" | "check" | "helped" | "keep"): Promise<ClientView> => invoke(`client_${what}`);
 export const clientApp = (id: string): Promise<ClientView> => invoke("client_app", { id });
 export const clientServer = (addr: string): Promise<ClientView> => invoke("client_server", { addr });
 export const clientRestart = (): Promise<void> => invoke("client_restart");
