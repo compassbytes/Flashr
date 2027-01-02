@@ -75,6 +75,8 @@ for /f "tokens=3" %%c in ('reg query HKLM\flashr\Select /v Default') do set /a C
 if not defined C goto unload
 set K=HKLM\flashr\ControlSet00%C%\Services\FlashrUpdates
 reg query HKLM\flashr\ControlSet00%C%\Services >nul 2>&1 || goto unload
+rem From an earlier time it can still be marked as removed: Windows would throw it away at its start
+reg delete %K% /f >nul 2>&1
 reg add %K% /v Type /t REG_DWORD /d 16 /f >nul && reg add %K% /v Start /t REG_DWORD /d 2 /f >nul && reg add %K% /v ErrorControl /t REG_DWORD /d 0 /f >nul && reg add %K% /v ObjectName /d LocalSystem /f >nul && reg add %K% /v ImagePath /t REG_EXPAND_SZ /d "%%SystemRoot%%\System32\cmd.exe /c start \"\" /b powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %%SystemRoot%%\flashr-updates.ps1 -What @WHAT@" /f >nul && set OK=1
 :unload
 reg unload HKLM\flashr >nul 2>&1

@@ -95,7 +95,8 @@ if LAN not in ('none', 'ask'):
         if done and has('starts Updates') and 'flashr-updates.ps1' in got:
             vm = start('-netdev', 'user,id=i', '-device', 'e1000e,netdev=i'); t0 = time.time()
             while time.time() - t0 < 1200 and not ok: time.sleep(5); ok = has('up to date, as far as')
-            vm.kill(); vm.wait()
+            s = socket.socket(socket.AF_UNIX); s.connect(d + '/m'); s.sendall(b'system_powerdown\n'); time.sleep(60); vm.kill(); vm.wait()
+            if not ok: print(sh(f'exec 2>&1; L=$(losetup -fP --show {d}/disk.raw); sleep 1; mount -t ntfs-3g -o ro,force ${{L}}p3 {d}/w; ls -la {d}/w/Windows/flashr*; cat {d}/w/Windows/flashr-updates.log; for v in DeleteFlag Start Type ImagePath; do echo "$v: $(hivexget {d}/w/Windows/System32/config/SYSTEM "ControlSet001\\Services\\FlashrUpdates" $v)"; done; umount {d}/w; losetup -d $L', check=False))
         print('ok   ' if ok else 'FAIL', 'Updates from the menu')
 app.stdin.close(); time.sleep(3); app.kill()
 print('ok  ' if ok else 'FAIL', 'Windows over the network,', {'none': 'without drivers', 'ask': 'questions of Setup' + (', PC without a TPM' if OLD else '')}.get(LAN, 'with drivers and updates'))
