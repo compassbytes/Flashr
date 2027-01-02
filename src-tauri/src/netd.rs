@@ -1701,7 +1701,7 @@ fn serve(s: &Arc<Srv>, c: &mut TcpStream, peer: &str, path: &str, range: Option<
             return match (f, zip) {
                 ("winpeshl.ini", _) => send_bytes(c, "text/plain", ini.as_bytes(), head),
                 ("flashr.cmd", z) => send_bytes(c, "text/plain", pe_cmd(s, n, z.is_some()).as_bytes(), head),
-                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@CLIENT@", &client_ps1(s)).replace("@READY@", &ready_ps1(s, peer)).replace("@FREE@", if again_of(s, peer, n, |a| a.free) == Some(true) { "$true" } else { "$false" }).replace("@SRV@", &s.srv()).as_bytes(), head),
+                ("flashr.ps1", _) => send_bytes(c, "text/plain", DRIVERS.replace("@AUTOPILOT@", AUTOPILOT).replace("@CLIENT@", &client_ps1(s)).replace("@READY@", &ready_ps1(s, peer)).replace("@FREE@", if again_of(s, peer, n, |a| a.free) == Some(true) { "yes" } else { "no" }).replace("@SRV@", &s.srv()).as_bytes(), head),
                 ("flashr.zip", Some(z)) => send_bytes(c, "application/zip", &z, head),
                 _ => not_found(c),
             };
@@ -1849,7 +1849,7 @@ fn again_xml(s: &Srv, peer: &str, n: usize, disk: u32) -> Option<String> {
 fn ready_ps1(s: &Srv, peer: &str) -> String {
     let id = who(s, peer);
     let Some((token, free)) = s.again.lock().unwrap().iter().find(|a| a.booted.is_some() && a.peer == id).map(|a| (a.token.clone(), a.free)) else { return NO_READY.into() };
-    include_str!("../netboot/ready.ps1").trim_end().replace("@TOKEN@", &token).replace("@FREE@", if free { "$true" } else { "$false" })
+    include_str!("../netboot/ready.ps1").trim_end().replace("@TOKEN@", &token).replace("@FREE@", if free { "yes" } else { "no" })
 }
 /// Hoe ver Setup is, aan wat hij van de ISO las. Alleen een schatting.
 fn again_pct(s: &Srv, peer_id: &str, n: usize, bytes: u64) {

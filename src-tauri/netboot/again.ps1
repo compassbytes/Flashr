@@ -33,7 +33,7 @@ function Cards { @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Wher
 if ($mode -eq "look") {
   $disk = Get-Disk -Number (Get-Partition -DriveLetter $env:SystemDrive[0]).DiskNumber
   $keys = [regex]::Match("$(& dism.exe /online /get-intl)", "\b[0-9a-fA-F]{4}:[0-9a-fA-F]{8}\b").Value
-  @{ serial = "$((Get-CimInstance Win32_BIOS).SerialNumber)".Trim(); org = "$(Org)"; left = [bool](Left); macs = @(Cards | ForEach-Object { $_.MacAddress.Replace("-", ":").ToLower() })
+  @{ serial = "$((Get-CimInstance Win32_BIOS).SerialNumber)".Trim(); org = "$(Org)"; left = [bool](Left); macs = @(Cards | ForEach-Object { $_.MacAddress.Replace("-", ":").ToLower() } | Select-Object -Unique)
     disk = $(if ("$($disk.PartitionStyle)" -eq "GPT") { "$($disk.Guid)".Trim("{}").ToLower() } else { "" }); edition = Read-Key "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" EditionID
     locale = (Get-WinSystemLocale).Name; keys = $keys } | ConvertTo-Json -Compress
 }

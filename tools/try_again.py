@@ -27,6 +27,8 @@ own = urllib.request.urlopen('http://10.42.0.1:8099/w/0/flashr.xml').read().deco
 c = lambda name, body: f'<component name="{name}" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">{body}</component>'
 add = own[own.index('  <settings pass="specialize">'):own.index('</unattend>')] + '<settings pass="oobeSystem">' + c('Microsoft-Windows-International-Core', ''.join(f'<{x}>en-US</{x}>' for x in ('InputLocale', 'SystemLocale', 'UILanguage', 'UserLocale'))) + c('Microsoft-Windows-Shell-Setup',
     '<OOBE><HideEULAPage>true</HideEULAPage><HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC></OOBE><UserAccounts><LocalAccounts><LocalAccount wcm:action="add"><Name>try</Name><Group>Administrators</Group><Password><Value></Value><PlainText>true</PlainText></Password></LocalAccount></LocalAccounts></UserAccounts>') + '</settings>'
+# Without fast startup, or this test could not put a file on the disk
+add = add.replace('</RunSynchronousCommand>', '</RunSynchronousCommand><RunSynchronousCommand wcm:action="add"><Order>2</Order><Path>reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f</Path></RunSynchronousCommand>', 1)
 x = open(HERE + '/boot-engine/test/uefi/autounattend.xml').read(); open(d + '/autounattend.xml', 'w').write(x.replace('</unattend>', add + '</unattend>')); sh(f'mcopy -i {d}/a.img {d}/autounattend.xml ::')
 subprocess.Popen(['swtpm', 'socket', '--tpm2', '--tpmstate', 'dir=' + d, '--ctrl', f'type=unixio,path={d}/tpm'])
 def start(first):

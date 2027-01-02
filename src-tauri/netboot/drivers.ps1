@@ -59,7 +59,7 @@ function Autopilot {
 
 # After "Reinstall" without Autopilot: the file that gives this PC to an organization does not stay in the new Windows
 function Clear-Json {
-  if (-not @FREE@) { return }
+  if ("@FREE@" -ne "yes") { return }
   $f = "$Root\Windows\Provisioning\Autopilot\AutopilotConfigurationFile.json"
   Get-Item $f, "$Root\OSDCloud\Autopilot\Profiles\*.json", "$Root\OSDCloud\Config\AutopilotJSON\*.json" -Force -ErrorAction SilentlyContinue | Remove-Item -Force
   if (Test-Path $f) { Say "the Autopilot file could not be removed" } else { Say "there is no Autopilot file in the new Windows" }
